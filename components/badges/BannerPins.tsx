@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { badgeTier, pinDrawSize, type BadgeDef } from '@/lib/badges'
 import { useBadgeCatalog } from '@/lib/badgeCatalog'
 import { loadBadges, type SharedBadges } from '@/lib/firebase/badges'
+import { useDevBadges } from '@/lib/useDevBadges'
 import { useFriends } from '@/components/friends/FriendsProvider'
 import { toBannerPins, updateProfileDetails, type Profile } from '@/lib/firebase/friends'
 import { PinInspector, preloadPinInspector } from './pinInspectorLoader'
@@ -126,7 +127,9 @@ export function BannerPins({ profile, isMe, onSaved, size, allowed = 3 }: {
     return () => { live = false }
   }, [isMe, anyChosen, canSee, profile.uid])
 
-  const badges = isMe ? myBadges : theirs && theirs !== 'private' ? theirs : null
+  // Dev server only: the Dev panel's "Preview badge progress" over your own badges
+  const devMine = useDevBadges(myBadges, isMe)
+  const badges = isMe ? devMine : theirs && theirs !== 'private' ? theirs : null
   const byId = useMemo(() => new Map(catalog.badges.map((b) => [b.id, b])), [catalog.badges])
   const tierOf = (d: BadgeDef) => (badges ? badgeTier(d, badges.progress[d.id]) : 0)
   const earned = useMemo(

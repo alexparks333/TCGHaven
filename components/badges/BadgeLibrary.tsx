@@ -17,7 +17,7 @@ import { PhoneBook } from './PhoneBook'
 import { BadgePin } from './BadgePin'
 import { badgeAsset } from '@/lib/badgeAssets'
 import { PHONELAND_QUERY, PHONE_UPRIGHT_QUERY } from '@/lib/screens'
-import { DEV_ALL_BADGES_EVENT, readDevBadgePct } from '@/lib/devBadges'
+import { useDevBadges } from '@/lib/useDevBadges'
 
 // The Badges shelf: every Badge Set is its own closed pin book. Click one and it opens: the closed
 // book flies from the shelf to the middle of the page, and its cover swings open on the spine while
@@ -68,33 +68,14 @@ function readCollection(): string {
   try { return localStorage.getItem(COLLECTION_KEY) || HAVEN_COLLECTION } catch { return HAVEN_COLLECTION }
 }
 
-// Dev server only: the Dev panel's "Preview badge progress" (lib/devBadges.ts)
-function useDevBadgePct(): number | null {
-  const [pct, setPct] = useState<number | null>(null)
-  useEffect(() => {
-    if (process.env.NODE_ENV !== 'development') return
-    const read = () => setPct(readDevBadgePct())
-    read()
-    window.addEventListener(DEV_ALL_BADGES_EVENT, read)
-    return () => window.removeEventListener(DEV_ALL_BADGES_EVENT, read)
-  }, [])
-  return pct
-}
-
 export function BadgeLibrary({ ownerName, badges: realBadges, isMe, full = false }: {
   ownerName: string
   badges: SharedBadges | null
   isMe: boolean
   full?: boolean
 }) {
-  const devPct = useDevBadgePct()
-  const { catalog } = useBadgeCatalog()
-  const badges = devPct !== null && isMe
-    ? {
-        earned: Object.fromEntries(catalog.badges.filter(() => devPct >= 100).map((b) => [b.id, realBadges?.earned[b.id] ?? Date.now()])),
-        progress: Object.fromEntries(catalog.badges.map((b) => [b.id, [Math.round((devPct / 100) * b.slots.length), b.slots.length] as [number, number]])),
-      }
-    : realBadges
+  // Dev server only: the Dev panel's "Preview badge progress" over your own badges
+  const badges = useDevBadges(realBadges, isMe)
   const [view, setView] = useState<View>({ mode: 'shelf' })
   // Which collection the shelf shows (remembered on this device; one that no longer exists falls
   // back to Haven Badges)

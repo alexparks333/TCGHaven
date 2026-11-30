@@ -11,6 +11,7 @@ import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 import { cn } from '@/lib/utils'
 import { badgeTier, pinSize, pinDrawSize, type BadgeDef } from '@/lib/badges'
 import { useBadgeCatalog } from '@/lib/badgeCatalog'
+import { useDevBadges } from '@/lib/useDevBadges'
 import type { SharedBadges } from '@/lib/firebase/badges'
 import { PinholeFilter } from './BadgeBook'
 import { BadgePin } from './BadgePin'
@@ -29,7 +30,7 @@ const PinGallery = dynamic(() => import('./PinGallery'), { ssr: false })
 const MAX_PIN = 140
 const COLS = 3 // spots a row in the flat fallback: 6 = two rows of 3 (2026-11-30)
 
-export function BadgeShowcase({ badges, isMe, ownerName, ids, onChange, allowed = 6 }: {
+export function BadgeShowcase({ badges: realBadges, isMe, ownerName, ids, onChange, allowed = 6 }: {
   badges: SharedBadges
   isMe: boolean
   ownerName: string
@@ -41,6 +42,8 @@ export function BadgeShowcase({ badges, isMe, ownerName, ids, onChange, allowed 
 }) {
   const { openPremium } = usePremiumAccess()
   const { catalog } = useBadgeCatalog()
+  // Dev server only: the Dev panel's "Preview badge progress" over your own badges (at 100% every pin can be placed)
+  const badges = useDevBadges(realBadges, isMe)
   const byId = useMemo(() => new Map(catalog.badges.map((b) => [b.id, b])), [catalog.badges])
   const tierOf = (d: BadgeDef) => badgeTier(d, badges.progress[d.id])
   const earned = useMemo(() => catalog.badges.filter((d) => badgeTier(d, badges.progress[d.id]) > 0), [catalog.badges, badges])
