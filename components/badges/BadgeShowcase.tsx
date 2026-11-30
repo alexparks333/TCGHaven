@@ -2,6 +2,9 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import dynamic from 'next/dynamic'
+import { galleryLayout } from './galleryLayout'
+import type { GallerySpot } from './PinGallery'
 import { PinInspector } from './pinInspectorLoader'
 import { Plus, X, Box, Trash2, Search, Sparkles, Crown } from 'lucide-react'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
@@ -19,6 +22,9 @@ import { BadgePin } from './BadgePin'
 // empty place and pick a pin; click a pin to swap it, take it off, or see it in 3D); visitors see
 // only the chosen pins, centred, and can open them in 3D. Saved as `profiles/{uid}.pinDisplay`.
 // Real-object depth on purpose (like the Badges bookshelf); nothing glows or moves.
+
+// The 3D museum gallery (PinGallery.tsx — three.js, loaded only when a Pin Display is on screen)
+const PinGallery = dynamic(() => import('./PinGallery'), { ssr: false })
 
 const MAX_PIN = 140
 const COLS = 4 // spots a row: 8 = two rows of 4 (2026-11-27; was 6 in rows of 3)
@@ -42,6 +48,8 @@ export function BadgeShowcase({ badges, isMe, ownerName, ids, onChange, allowed 
   const shown = ids.map((id, i) => { const d = id && i < allowed ? byId.get(id) : undefined; return d && tierOf(d) > 0 ? d : null })
   const [picking, setPicking] = useState<number | null>(null)
   const [inspect, setInspect] = useState<BadgeDef | null>(null)
+  // WebGL unavailable (or the gallery failed to start): the flat tiles below instead
+  const [flat, setFlat] = useState(false)
 
   const padRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -79,29 +87,37 @@ export function BadgeShowcase({ badges, isMe, ownerName, ids, onChange, allowed 
   // A tile for every spot — the pin floating over its pedestal, its name below
   const tile = { width: pin * 1.25 + 24, height: pin * 1.62 + 40 }
 
+  // The gallery's spots: the owner's whole display (empty spots to fill, a free display's Premium spots
+  // behind a rope), visitors only the pins
+  const spots: GallerySpot[] = places.map(({ def, i }) => def
+    ? { kind: 'pin', key: `${i}-${def.id}`, def, tier: tierOf(def), earnedAt: badges.earned[def.id],
+        label: isMe ? `${def.name} — change or take off` : `${def.name} — view in 3D`,
+        onClick: () => (isMe ? setPicking(i) : setInspect(def)) }
+    : i >= allowed
+      ? { kind: 'locked', key: `${i}-locked`, label: 'More display spots with Haven Premium', onClick: () => openPremium('pin-display') }
+      : { kind: 'empty', key: `${i}-empty`, label: 'Put a pin here', onClick: () => setPicking(i) })
+  const layout = galleryLayout(spots.length, width)
+
   return (
     <div>
       <PinholeFilter />
-      {/* The Pin Display (2026-11-27 redesign): a flat parchment board in the app's own style — a header,
-          then one tile per spot. Was a walnut-and-brass case under glass (fake 3D, out of place). */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-950/40 p-[clamp(14px,2.4vw,24px)]">
-        <div className="flex items-end justify-between gap-3 flex-wrap mb-[clamp(14px,2vw,20px)]">
-          <div className="min-w-0">
-            <h3 className="pinbook-serif text-[clamp(1.05rem,1.8vw,1.35rem)] font-bold text-ink truncate">{owner}</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {earned.length} {earned.length === 1 ? 'pin' : 'pins'} earned
-              {isMe && <> · {filled} of {allowed} {allowed === 1 ? 'spot' : 'spots'} filled</>}
-            </p>
+      {/* The Pin Display (2026-11-30): a small 3D museum gallery — PinGallery.tsx. The flat parchment
+          tiles below are its fallback (no WebGL). */}
+      <div ref={padRef} className="relative overflow-hidden rounded-2xl border border-slate-800 bg-[#1f3a33]">
+        {nothing && !isMe ? (
+          <div className="bg-[#f6eedb] text-center py-12 px-6">
+            <div className="pinbook-serif text-[clamp(1.05rem,1.8vw,1.35rem)] font-bold text-ink">{owner}</div>
+            <div className="mt-2 text-sm text-slate-500">{first} hasn’t put any pins on display yet</div>
           </div>
-        </div>
-
-        <div ref={padRef} className="relative [container-type:inline-size]">
-          {nothing && !isMe && (
-            <div className="rounded-xl border border-dashed border-slate-700 text-center text-sm text-slate-500 py-12">
-              {first} hasn’t put any pins on display yet
-            </div>
-          )}
-          {places.length > 0 && (
+        ) : !flat ? (
+          <div style={{ height: width > 0 ? layout.height : 320 }}>
+            {width > 0 && (
+              <PinGallery spots={spots} ownerTitle={owner} layout={layout} paused={picking !== null || inspect !== null} onFail={() => setFlat(true)} />
+            )}
+          </div>
+        ) : (
+          <div className="bg-[#f6eedb] p-[clamp(14px,2.4vw,24px)] [container-type:inline-size]">
+            <h3 className="pinbook-serif text-[clamp(1.05rem,1.8vw,1.35rem)] font-bold text-ink truncate mb-4">{owner}</h3>
             <div className="flex flex-wrap justify-center gap-[clamp(8px,1.6vw,16px)]">
               {width > 0 && places.map(({ def, i }) => (
                 <div key={`${i}-${def?.id ?? 'empty'}`} className="relative" style={tile}>
@@ -119,8 +135,22 @@ export function BadgeShowcase({ badges, isMe, ownerName, ids, onChange, allowed 
                 </div>
               ))}
             </div>
-          )}
-        </div>
+          </div>
+        )}
+        {/* the caption under the gallery */}
+        {!(nothing && !isMe) && (
+          <div className="flex items-center justify-between gap-3 flex-wrap px-4 py-2.5 bg-[#16291f] border-t border-[#c99a3c]/25 text-[0.75rem] text-[#e9d6a6]/80">
+            <span className="tracking-wide">
+              {earned.length} {earned.length === 1 ? 'pin' : 'pins'} earned
+              {isMe && <> · {filled} of {allowed} {allowed === 1 ? 'spot' : 'spots'} filled</>}
+            </span>
+            {isMe && allowed < 8 && (
+              <button type="button" onClick={() => openPremium('pin-display')} className="inline-flex items-center gap-1.5 font-semibold text-[#e6b45a] hover:text-[#f6d58c]">
+                <Crown size={13} />8 spots with Premium
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {picking !== null && (

@@ -507,6 +507,9 @@ export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha:
     holeTex?.dispose()
     overlayTex?.dispose()
   }
+  // …and handed out, so a view can scale them down (the Pin Display gallery, PinGallery.tsx)
+  group.userData.shaderTextures = () => [finishUniforms.finishMap, finishUniforms.detailMap, finishUniforms.lentAtlas]
+    .map((u) => u.value).filter((t) => t !== blankFinish())
   const setNormalStrength = (s: number) => { finishUniforms.normalStrength.value = s }
   return { group, faceMaterial, get backZ() { return backZ }, outline, setHeight, setHighlight, setOverlay, setFinish, setDetails, setNormalStrength, setMetal, setLenticular, setTier }
 }
