@@ -31,6 +31,8 @@ export interface GalleryScene {
   source: SceneSource
   /** Any one of these unlocks it; empty = everyone with the Pin Museum */
   unlock: SceneUnlock[]
+  /** 'draft': staff are still working on it — only the Owner (and the dev server) can pick it */
+  status?: 'live' | 'draft'
 }
 
 export const DEFAULT_SCENE = 'haven-gallery'
@@ -56,8 +58,26 @@ export const GALLERY_SCENES: GalleryScene[] = [
   },
 ]
 
-export function sceneById(id: string | undefined | null): GalleryScene {
-  return GALLERY_SCENES.find((s) => s.id === id) ?? GALLERY_SCENES[0]
+/** The scene with this id in `list` (the live list — lib/galleryScenesLive.ts), else the default */
+export function sceneById(id: string | undefined | null, list: GalleryScene[] = GALLERY_SCENES): GalleryScene {
+  return list.find((s) => s.id === id) ?? list.find((s) => s.id === DEFAULT_SCENE) ?? GALLERY_SCENES[0]
+}
+
+/** The saved list (gallery_scenes/main, edited at /admin/locations) over the built-in scenes. A scene
+ *  built in code always keeps its code-side source (a stale doc can't point it elsewhere), and one added
+ *  in code but not saved yet is appended. The default scene is always live and included. */
+export function mergeScenes(stored: GalleryScene[] | undefined | null): GalleryScene[] {
+  if (!Array.isArray(stored) || !stored.length) return GALLERY_SCENES
+  const builtIn = new Map(GALLERY_SCENES.map((s) => [s.id, s]))
+  const out = stored
+    .filter((s) => s && typeof s.id === 'string' && s.source && (s.source.kind === 'glb' || builtIn.has(s.id)))
+    .map((s) => {
+      const code = builtIn.get(s.id)
+      const merged = code ? { ...s, source: code.source } : s
+      return s.id === DEFAULT_SCENE ? { ...merged, status: 'live' as const, unlock: [] } : merged
+    })
+  for (const s of GALLERY_SCENES) if (!out.some((x) => x.id === s.id)) out.push(s)
+  return out
 }
 
 /** What the viewer has that unlocks scenes */

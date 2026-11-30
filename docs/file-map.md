@@ -159,6 +159,7 @@ TCGHaven/
 │   ├── admin/accounts/page.tsx    ← Staff portal Accounts: give accounts their title (AccountsPage.tsx)
 │   ├── creator/page.tsx           ← Creator Studio (CreatorPage.tsx) — Creators only
 │   ├── admin/statistics, admin/finances, admin/premium ← Insights pages (docs/insights.md)
+│   ├── admin/locations/page.tsx   ← Staff portal 3D → Locations: the Pin Museum's scenes (LocationsAdmin.tsx, docs/pin-museum-scenes.md)
 │   ├── api/cron/stats, api/admin/stats ← The Statistics totals job (cron secret / staff "Refresh now")
 │   ├── settings/page.tsx          ← Redirects to /profile?settings=1 (Settings is a panel on the
 │   │                                 profile now — see the staff-portal note in §5)

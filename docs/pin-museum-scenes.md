@@ -8,7 +8,9 @@ the museum) and the Overgrown Conservatory (with Haven Premium).
 
 | Piece | File |
 |---|---|
-| The scene list, unlock rules, labels | `lib/galleryScenes.ts` (`GALLERY_SCENES`, `canUseScene`, `unlockLabel`) |
+| The scene list, unlock rules, labels | `lib/galleryScenes.ts` (built-in `GALLERY_SCENES`, `mergeScenes`, `canUseScene`, `unlockLabel`) |
+| The live list (`gallery_scenes/main`), and saving it | `lib/galleryScenesLive.ts` (`useGalleryScenes`, `saveGalleryScenes`) |
+| **Editing scenes: staff portal → 3D → Locations** | `components/admin/LocationsAdmin.tsx` (`/admin/locations`) |
 | Picking one (profile → Pin Museum → "Scene: …"), and who may use what | `components/badges/ScenePicker.tsx` (`useSceneAccess`) |
 | Where the choice is saved | `profiles/{uid}.galleryScene` (≤ 40 chars; `firestore.rules`) |
 | The room contract every scene fulfils | `components/badges/rooms/types.ts` (`RoomMaker`, `Room`, `RoomLook`) |
@@ -81,15 +83,24 @@ instead of the direct profile write, or a rule that reads their owned list).
    supported); Draco and KTX2 textures aren't wired in yet.
 7. **Export:** glTF Binary (.glb), +Y up, include custom properties, animations and punctual lights.
 
-### Adding a finished scene
+### Adding a finished scene — no code, no deploy (staff portal → 3D → Locations)
 
-1. Upload the .glb to Firebase Storage (public read, e.g. `scenes/{id}.glb`) — or `public/scenes/` while
-   trying it.
-2. Add it to `GALLERY_SCENES` in `lib/galleryScenes.ts`: `source: { kind: 'glb', url }`, a name, a blurb,
-   its unlock rule(s), and a `preview` still (16:10 WebP in `public/scenes/`).
-3. Try it on the dev server (every scene is unlocked there): Profile → Badges → Pin Museum → "Scene: …".
+1. **New scene** → a name. It starts as a **Draft** (only the Owner can pick it) unlocked by Premium.
+2. **Choose .glb** — the file is read in the browser first and checked: the six PIN_n spots, triangles,
+   texture sizes, lights, animations, file size and look settings, against the phone budget. Red items
+   block the upload; amber ones are warnings. **Upload and preview** puts it in Storage
+   (`scenes/{id}/scene-{time}.glb`, 60 MB cap in `storage.rules`) and the live preview — the real Pin
+   Museum with six pins from the badge catalog — shows it at once.
+3. Description, how it unlocks (Haven Premium / after N months of Premium / a price), its order in the
+   picker (the ↑ ↓ arrows).
+4. **Picture in the picker:** frame the preview (hover or click a pin), **Take it from the preview** (a
+   WebP of the 3D view, without the title), or upload one.
+5. **Save** (only your changes are written onto the latest list, so two people can work at once), try it
+   on your own profile, then switch it to **Live**.
 
-Later: scenes listed in Firestore and uploaded from the staff portal, so a new scene needs no deploy.
+Removing a scene takes it off the list (collectors using it go back to the Haven Gallery); its files stay
+in Storage. The two built-in scenes can be renamed, re-described, re-priced and drafted (not the Haven
+Gallery, which is always live and included), but not removed — their look lives in code.
 
 ## Code-built scenes
 

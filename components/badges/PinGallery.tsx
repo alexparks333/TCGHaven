@@ -72,10 +72,12 @@ interface SpotRig {
   gen: number               // bumped on every swap: a pin still building for the old content is dropped
 }
 
-export default function PinGallery({ spots, ownerTitle, layout, paused, onFail, scene }: {
+export default function PinGallery({ spots, ownerTitle, layout, paused, onFail, scene, snapshotRef }: {
   spots: GallerySpot[]
   /** The room the pins stand in (lib/galleryScenes.ts) */
   scene: GalleryScene
+  /** Staff portal (Locations): set to a function that takes a still of the gallery (WebP, no title) */
+  snapshotRef?: React.MutableRefObject<(() => Promise<Blob | null>) | null>
   /** "Alex's Pin Collection" — over the gallery's top-left corner */
   ownerTitle: string
   layout: GalleryLayout
@@ -97,7 +99,7 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail, 
 
   // The room (plinths, lights, camera) is rebuilt only when the layout changes; what stands on each
   // plinth is swapped spot by spot (setSpots), so placing or moving a pin touches only those spots
-  const structureKey = `${scene.id}|${layout.cols}|${layout.rows}|${layout.height}|${spots.map((s) => (s.kind === 'locked' ? 'L' : 'o')).join('')}`
+  const structureKey = `${scene.id}:${scene.source.kind === 'glb' ? scene.source.url : ''}|${layout.cols}|${layout.rows}|${layout.height}|${spots.map((s) => (s.kind === 'locked' ? 'L' : 'o')).join('')}`
   const contentKey = spots.map(spotContentKey).join('|')
   const spotsRef = useRef(spots)
   spotsRef.current = spots
@@ -124,8 +126,9 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail, 
       }
       stage.setPaused(pausedRef.current)
       stageRef.current = stage
+      if (snapshotRef) snapshotRef.current = () => stage?.snapshot() ?? Promise.resolve(null)
     })
-    return () => { gone = true; stage?.dispose(); stageRef.current = null }
+    return () => { gone = true; stage?.dispose(); stageRef.current = null; if (snapshotRef) snapshotRef.current = null }
     // Rebuilt only when the scene or layout changes; click handlers are read live from spotsRef
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structureKey])
@@ -272,6 +275,8 @@ interface Stage {
   focus: (i: number | null) => void
   hover: (i: number, on: boolean) => void
   setPaused: (p: boolean) => void
+  /** A still of the frame, as WebP */
+  snapshot: () => Promise<Blob | null>
   dispose: () => void
 }
 
@@ -861,6 +866,11 @@ function createStage(
   return {
     setSpots,
     focus,
+    snapshot() {
+      // drawn and read in the same task, so the frame is still there to copy
+      composer.render()
+      return new Promise((res) => renderer.domElement.toBlob((b) => res(b), 'image/webp', 0.84))
+    },
     hover(i, on) {
       const r = rigs[i]
       if (!r) return

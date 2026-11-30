@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Library, RefreshCw, ClipboardCheck, Users, LogOut, Loader2, Lock, Mail, ArrowUpRight, ShieldAlert, Award, UserCog, BarChart3, Wallet, Gem, LifeBuoy, Link2, Hourglass } from 'lucide-react'
+import { Library, RefreshCw, ClipboardCheck, Users, LogOut, Loader2, Lock, Mail, ArrowUpRight, ShieldAlert, Award, UserCog, BarChart3, Wallet, Gem, LifeBuoy, Link2, Hourglass, ChevronDown, ShieldCheck, Box, Landmark, LineChart } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { friendlyAuthError } from '@/lib/auth-errors'
 import { LogoLoader } from '@/components/LogoLoader'
@@ -14,21 +14,37 @@ import { beatPresence, PRESENCE_BEAT_MS } from '@/lib/firebase/staff'
 // (lib/firebase/staff.ts), with its own layout instead of the collector app's sidebar
 // (ClientWrapper.tsx skips the collector shell for /admin/*).
 
-const NAV = [
-  { href: '/admin', label: 'Catalog', icon: Library, ownerOnly: false },
-  { href: '/admin/sync', label: 'Sync', icon: RefreshCw, ownerOnly: false },
-  { href: '/admin/review', label: 'Needs Review', icon: ClipboardCheck, ownerOnly: false },
-  { href: '/admin/graded', label: 'Graded links', icon: Link2, ownerOnly: false },
-  { href: '/admin/stagnant', label: 'Stagnant prices', icon: Hourglass, ownerOnly: false },
-  { href: '/admin/support', label: 'Support', icon: LifeBuoy, ownerOnly: false },
-  { href: '/admin/badges', label: 'Badges', icon: Award, ownerOnly: false },
-  { href: '/admin/accounts', label: 'Accounts', icon: UserCog, ownerOnly: false },
-  { href: '/admin/team', label: 'Team', icon: Users, ownerOnly: true },
-  // Insights — set apart under a line: what's happening across TCGHaven
-  { href: '/admin/statistics', label: 'Statistics', icon: BarChart3, ownerOnly: false, insights: true },
-  { href: '/admin/finances', label: 'Finances', icon: Wallet, ownerOnly: true, insights: true },
-  { href: '/admin/premium', label: 'Haven Premium', icon: Gem, ownerOnly: true, insights: true },
-] as { href: string; label: string; icon: typeof Library; ownerOnly: boolean; insights?: boolean }[]
+type NavItem = { href: string; label: string; icon: typeof Library; ownerOnly: boolean }
+type NavGroup = { id: string; label: string; icon: typeof Library; items: NavItem[] }
+
+// The sidebar, in groups that open and close (2026-11-30). A group with one page is a plain link.
+const GROUPS: NavGroup[] = [
+  { id: 'insights', label: 'Insights', icon: LineChart, items: [
+    { href: '/admin/statistics', label: 'Statistics', icon: BarChart3, ownerOnly: false },
+    { href: '/admin/finances', label: 'Finances', icon: Wallet, ownerOnly: true },
+    { href: '/admin/premium', label: 'Haven Premium', icon: Gem, ownerOnly: true },
+  ] },
+  { id: 'catalog', label: 'Catalog', icon: Library, items: [
+    { href: '/admin', label: 'Catalog', icon: Library, ownerOnly: false },
+    { href: '/admin/sync', label: 'Sync', icon: RefreshCw, ownerOnly: false },
+    { href: '/admin/review', label: 'Needs Review', icon: ClipboardCheck, ownerOnly: false },
+    { href: '/admin/graded', label: 'Graded links', icon: Link2, ownerOnly: false },
+    { href: '/admin/stagnant', label: 'Stagnant prices', icon: Hourglass, ownerOnly: false },
+  ] },
+  { id: 'support', label: 'Support', icon: LifeBuoy, items: [
+    { href: '/admin/support', label: 'Support', icon: LifeBuoy, ownerOnly: false },
+  ] },
+  { id: 'admin', label: 'Admin Controls', icon: ShieldCheck, items: [
+    { href: '/admin/accounts', label: 'Accounts', icon: UserCog, ownerOnly: false },
+    { href: '/admin/team', label: 'Team', icon: Users, ownerOnly: true },
+  ] },
+  { id: '3d', label: '3D', icon: Box, items: [
+    { href: '/admin/badges', label: 'Badges', icon: Award, ownerOnly: false },
+    { href: '/admin/locations', label: 'Locations', icon: Landmark, ownerOnly: false },
+  ] },
+]
+const NAV: NavItem[] = GROUPS.flatMap((g) => g.items)
+const OPEN_KEY = 'tcghaven-staff-nav-open'
 
 export function StaffPortal({ children }: { children: React.ReactNode }) {
   return (
@@ -67,8 +83,20 @@ function Presence({ uid }: { uid: string }) {
 function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const { member, signOut } = useStaff()
-  const nav = NAV.filter((n) => !n.ownerOnly || member?.role === 'owner')
+  const owner = member?.role === 'owner'
+  const nav = NAV.filter((n) => !n.ownerOnly || owner)
   const isActive = (href: string) => (href === '/admin' ? pathname === '/admin' : pathname.startsWith(href))
+  const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => !n.ownerOnly || owner) })).filter((g) => g.items.length)
+  // Which groups are open (remembered on this device); the one holding this page always is
+  const [open, setOpen] = useState<Record<string, boolean>>({})
+  useEffect(() => { try { setOpen(JSON.parse(localStorage.getItem(OPEN_KEY) || '{}')) } catch { /* fresh */ } }, [])
+  const activeGroup = groups.find((g) => g.items.some((n) => isActive(n.href)))?.id
+  const isOpen = (id: string) => open[id] ?? id === activeGroup
+  function toggle(id: string) {
+    const next = { ...open, [id]: !isOpen(id) }
+    setOpen(next)
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify(next)) } catch { /* storage blocked */ }
+  }
 
   return (
     <div className="flex flex-col md:flex-row h-dvh overflow-hidden">
@@ -80,24 +108,47 @@ function Shell({ children }: { children: React.ReactNode }) {
           <div className="mt-2 text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-[#d6c49f]/70">Staff Portal</div>
         </div>
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {nav.map(({ href, label, icon: Icon, insights, ownerOnly }, i) => (
-            <div key={href}>
-              {insights && !nav[i - 1]?.insights && (
-                <div className="mt-4 mb-2 pt-4 border-t border-white/15 px-3 text-[0.625rem] font-bold uppercase tracking-[0.18em] text-[#d6c49f]/60">Insights</div>
-              )}
-              <Link
-                href={href}
-                className={cn(
-                  'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors',
-                  isActive(href) ? 'bg-white/15 text-white' : 'text-[#d6c49f] hover:bg-white/10 hover:text-white',
-                )}
-              >
-                <Icon size={17} />
-                {label}
-                {insights && ownerOnly && <Lock size={11} className="ml-auto opacity-60" />}
-              </Link>
-            </div>
-          ))}
+          {groups.map((g) => {
+            const here = g.id === activeGroup
+            // one page: the group is just its link
+            if (g.items.length === 1) {
+              const { href, label, icon: Icon } = g.items[0]
+              return (
+                <Link key={g.id} href={href} className={cn('flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors',
+                  isActive(href) ? 'bg-white/15 text-white' : 'text-[#ede1c6] hover:bg-white/10 hover:text-white')}>
+                  <Icon size={17} />{label}
+                </Link>
+              )
+            }
+            const opened = isOpen(g.id)
+            return (
+              <div key={g.id}>
+                <button type="button" onClick={() => toggle(g.id)} aria-expanded={opened}
+                  className={cn('w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors',
+                    here && !opened ? 'bg-white/10 text-white' : 'text-[#ede1c6] hover:bg-white/10 hover:text-white')}>
+                  <g.icon size={17} />
+                  {g.label}
+                  <ChevronDown size={15} className={cn('ml-auto opacity-60 transition-transform duration-200', opened ? 'rotate-0' : '-rotate-90')} />
+                </button>
+                {/* opens smoothly: a grid row growing from 0fr to 1fr */}
+                <div className={cn('grid transition-[grid-template-rows] duration-200 ease-out', opened ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
+                  <div className="overflow-hidden">
+                    <div className="ml-[1.3rem] mt-0.5 mb-1.5 space-y-0.5 border-l border-white/10 pl-2">
+                      {g.items.map(({ href, label, icon: Icon, ownerOnly }) => (
+                        <Link key={href} href={href} tabIndex={opened ? undefined : -1}
+                          className={cn('flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[0.8125rem] font-medium transition-colors',
+                            isActive(href) ? 'bg-white/15 text-white' : 'text-[#d6c49f] hover:bg-white/10 hover:text-white')}>
+                          <Icon size={15} />
+                          {label}
+                          {ownerOnly && <Lock size={11} className="ml-auto opacity-60" />}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
         </nav>
         <div className="px-4 py-4 border-t border-white/10 space-y-3">
           <div className="min-w-0">

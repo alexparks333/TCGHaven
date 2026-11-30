@@ -9,6 +9,7 @@ import { PinInspector } from './pinInspectorLoader'
 import { Plus, X, Box, Trash2, Search, Sparkles, Crown, Palette } from 'lucide-react'
 import { ScenePicker, useSceneAccess } from './ScenePicker'
 import { DEFAULT_SCENE, canUseScene, sceneById } from '@/lib/galleryScenes'
+import { useGalleryScenes } from '@/lib/galleryScenesLive'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 import { cn } from '@/lib/utils'
 import { badgeTier, pinSize, pinDrawSize, type BadgeDef } from '@/lib/badges'
@@ -50,8 +51,9 @@ export function BadgeShowcase({ badges: realBadges, isMe, ownerName, ids, onChan
   const { catalog } = useBadgeCatalog()
   // The scene: yours only while you can use it (Premium ended → the Haven Gallery); a visitor sees the owner's
   const sceneAccess = useSceneAccess()
-  const stored = sceneById(sceneId)
-  const scene = isMe && !canUseScene(stored, sceneAccess) ? sceneById(DEFAULT_SCENE) : stored
+  const { scenes } = useGalleryScenes()
+  const stored = sceneById(sceneId, scenes)
+  const scene = isMe && (!canUseScene(stored, sceneAccess) || (stored.status === 'draft' && !sceneAccess.all)) ? sceneById(DEFAULT_SCENE, scenes) : stored
   const [choosingScene, setChoosingScene] = useState(false)
   // Dev server only: the Dev panel's "Preview badge progress" over your own badges (at 100% every pin can be placed)
   const badges = useDevBadges(realBadges, isMe)

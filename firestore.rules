@@ -422,6 +422,13 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // The Pin Museum's scenes (staff portal → Locations; lib/galleryScenesLive.ts): everyone reads the
+    // list, staff edit it.
+    match /gallery_scenes/{doc} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     // Haven Badges (lib/badges.ts): { earned: { badgeId: earnedAtMillis }, progress: { badgeId:
     // [have, total] } }, kept up to date by the owner's own app. Readable by the owner; by any signed-in
     // collector while the profile's privacy.badges is on (Everyone, the default); and always by their accepted

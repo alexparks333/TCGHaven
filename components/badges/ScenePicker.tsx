@@ -6,7 +6,8 @@ import { Check, Crown, Lock, X } from 'lucide-react'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 import { APP_OWNER_UIDS } from '@/lib/accountRoles'
-import { GALLERY_SCENES, canUseScene, unlockLabel, type GalleryScene, type SceneAccess } from '@/lib/galleryScenes'
+import { canUseScene, unlockLabel, type GalleryScene, type SceneAccess } from '@/lib/galleryScenes'
+import { useGalleryScenes } from '@/lib/galleryScenesLive'
 
 // Choosing the Pin Museum's scene (2026-11-30) — lib/galleryScenes.ts. Scenes you can't use yet show
 // how they unlock; Premium ones open the Premium sheet. Buying a scene on its own comes later.
@@ -27,6 +28,9 @@ export function useSceneAccess(): SceneAccess {
 export function ScenePicker({ current, onPick, onClose }: { current: string; onPick: (id: string) => void; onClose: () => void }) {
   const access = useSceneAccess()
   const { openPremium } = usePremiumAccess()
+  // Drafts (still being made, /admin/locations) only for the Owner and the dev server
+  const { scenes } = useGalleryScenes()
+  const shown = scenes.filter((s) => s.status !== 'draft' || access.all)
   return createPortal(
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
       <div role="dialog" aria-label="Choose your museum's scene" onClick={(e) => e.stopPropagation()}
@@ -41,7 +45,7 @@ export function ScenePicker({ current, onPick, onClose }: { current: string; onP
           </button>
         </div>
         <div className="grid gap-3 overflow-y-auto px-5 pb-5 sm:grid-cols-2">
-          {GALLERY_SCENES.map((s) => (
+          {shown.map((s) => (
             <SceneCard key={s.id} scene={s} current={s.id === current} usable={canUseScene(s, access)}
               onPick={() => onPick(s.id)}
               onLocked={() => { if (s.unlock.some((u) => u.kind !== 'purchase')) openPremium('pin-display') }} />
@@ -77,7 +81,7 @@ function SceneCard({ scene, current, usable, onPick, onLocked }: { scene: Galler
         )}
       </div>
       <div className="bg-[#111c17] px-3 py-2.5">
-        <div className="pinbook-serif font-bold text-[#f3dc9f]">{scene.name}</div>
+        <div className="pinbook-serif font-bold text-[#f3dc9f]">{scene.name}{scene.status === 'draft' && <span className="ml-2 align-middle rounded bg-white/10 px-1.5 py-0.5 font-sans text-[0.625rem] font-bold uppercase tracking-wide text-[#efe2c2]/70">Draft</span>}</div>
         <div className="mt-0.5 text-xs leading-snug text-[#efe2c2]/65">{scene.blurb}</div>
         {!usable && buyOnly && <div className="mt-1 text-[0.6875rem] text-[#d9b46a]/70">Coming soon</div>}
       </div>

@@ -82,3 +82,48 @@ export function glbRoom(url: string): RoomMaker {
     },
   }
 }
+
+/** What's in a scene file — the staff portal's check before it's uploaded (/admin/locations) */
+export interface SceneFileReport {
+  pins: number[]          // which PIN_n empties it has
+  animations: string[]
+  triangles: number
+  meshes: number
+  lights: number
+  biggestTexture: number  // px, the longest side
+  textures: number
+  settings: Record<string, unknown>
+}
+
+export async function inspectSceneFile(data: ArrayBuffer): Promise<SceneFileReport> {
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data, '')
+  const pins: number[] = []
+  let triangles = 0, meshes = 0, lights = 0, biggestTexture = 0
+  const textures = new Set<THREE.Texture>()
+  gltf.scene.traverse((o) => {
+    const m = /^PIN_(\d+)$/i.exec(o.name.trim())
+    if (m) pins.push(Number(m[1]))
+    if ((o as THREE.Light).isLight) lights++
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    meshes++
+    const g = mesh.geometry
+    triangles += (g.index ? g.index.count : g.attributes.position?.count ?? 0) / 3
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      for (const v of Object.values(mat)) {
+        if (!(v instanceof THREE.Texture) || textures.has(v)) continue
+        textures.add(v)
+        const img = v.image as { width?: number; height?: number } | undefined
+        biggestTexture = Math.max(biggestTexture, img?.width ?? 0, img?.height ?? 0)
+      }
+    }
+  })
+  const report: SceneFileReport = {
+    pins: pins.sort((a, b) => a - b),
+    animations: gltf.animations.map((a) => a.name || 'animation'),
+    triangles: Math.round(triangles), meshes, lights, biggestTexture, textures: textures.size,
+    settings: { ...(gltf.scene.userData ?? {}) },
+  }
+  disposeObject(gltf.scene)
+  return report
+}

@@ -1,6 +1,6 @@
 # Staff portal Insights: Statistics & Finances (2026-11-09)
 
-Under a line in the staff portal's left bar ("Insights"): **Statistics** (all staff), **Finances** and
+In the staff portal's left bar, the **Insights** group (it opens and closes; since 2026-11-30 the bar is grouped — Insights, Catalog, Support, Admin Controls, 3D — `StaffPortal.tsx` `GROUPS`): **Statistics** (all staff), **Finances** and
 **Haven Premium** (Owner only — hidden from the menu and refused by `firestore.rules` for everyone else).
 
 ## How the numbers are made — cheap by design
