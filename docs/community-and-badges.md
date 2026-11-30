@@ -447,7 +447,9 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
     own (`pin3d.ts` `buildPinObject`), built one at a time front row first. **Only the spots that
     change are rebuilt** (2026-11-30): the room is rebuilt only when the layout changes; placing, taking
     off or moving a pin swaps just those plinths' content (`setSpots`), and a pin moving between spots
-    keeps its built model. Textures are scaled down (1024,
+    keeps its built model. Built light (`buildPinObject(…, { light: true })`, 2026-11-30): the build's 640 mesh (not the
+    1100 — a million vertices nobody sees at a plinth's distance) and a 1024 colour texture; every pin's pictures start downloading at
+    once (`prefetchPin`), and a relief's own pictures load in parallel (also faster in the inspector). Textures are scaled down (1024,
     phones 512 — `shrinkTextures`, incl. the relief's shader-only maps via `group.userData.shaderTextures`),
     **clear-gem transmission off** (rendered pins black at random here, and costs a pass). They sway
     (face toward you), bob, and turn square + lift + light up on hover; lights fade up on first show.

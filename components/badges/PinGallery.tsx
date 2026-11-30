@@ -12,7 +12,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { pinDrawSize, type BadgeDef } from '@/lib/badges'
 import { BadgePin } from './BadgePin'
-import { buildPinObject, buildStandIn, disposeObject, svgToCanvas } from './pin3d'
+import { buildPinObject, buildStandIn, disposeObject, prefetchPin, svgToCanvas } from './pin3d'
 import { GALLERY_SPACING_X, type GalleryLayout } from './galleryLayout'
 
 // The profile's Pin Display as a museum gallery, shot like a film (2026-11-30): a dark room where each
@@ -686,6 +686,7 @@ function createStage(
   const queue: Array<{ r: SpotRig; gen: number }> = []
   let building = false
   function queuePin(r: SpotRig) {
+    if (r.spot.kind === 'pin') prefetchPin(r.spot.def, r.spot.tier) // its pictures start downloading now
     queue.push({ r, gen: r.gen })
     if (!building) void buildPins()
   }
@@ -699,7 +700,8 @@ function createStage(
       const svg = artHost?.querySelector(`[data-spot="${r.index}"] svg`) as SVGSVGElement | null
       let obj: THREE.Object3D | null = null
       try {
-        obj = await buildPinObject(s.def, s.tier, aniso, svg)
+        // the lighter mesh: at a plinth's distance the fine one is a million vertices nobody sees
+        obj = await buildPinObject(s.def, s.tier, aniso, svg, { light: true })
       } catch (e) {
         console.warn(`Pin gallery: ${s.def.id} couldn't be built in 3D — showing its stand-in`, e)
         try { if (svg) obj = buildStandIn(await svgToCanvas(svg)).group } catch { /* nothing to show */ }

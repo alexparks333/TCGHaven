@@ -3,7 +3,7 @@ import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { PIN_SILHOUETTE, PIN_STAR, PIN_RIBBON } from './BadgePin'
-import { buildRelief, disposeRelief, type ReliefLook } from './pinRelief'
+import { buildRelief, disposeRelief, loadReliefBuild, type ReliefLook } from './pinRelief'
 import { addBackHardware, assemblePin, type PinBackId } from './pinBacks'
 import { badgeAsset } from '@/lib/badgeAssets'
 import { reliefBuildKey } from '@/lib/reliefBuild'
@@ -52,18 +52,40 @@ export function applyReliefNormalMap(mat: THREE.MeshPhysicalMaterial, tex: THREE
   mat.needsUpdate = true
 }
 
+// Pictures already asked for (prefetchPin) — kept so the browser holds them until they're used
+const prefetched = new Map<string, HTMLImageElement>()
+
+/** Start downloading everything a pin is built from, without building it — so a row of pins (the
+ *  Pin Museum) downloads all at once while the first one is still being built. Same CORS mode as the
+ *  builder's own loads, so they come straight from the browser's cache. */
+export function prefetchPin(def: BadgeDef, tier: number) {
+  if (def.model || !def.imageUrl) return
+  const a = reliefArgs(def, tier)
+  for (const url of [a.url, a.depthUrl, a.finishUrl, a.detailUrl, badgeAsset(def.normalMapUrl)]) {
+    if (!url || prefetched.has(url)) continue
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.decoding = 'async'
+    img.src = url
+    prefetched.set(url, img)
+    if (prefetched.size > 60) prefetched.delete(prefetched.keys().next().value!)
+  }
+  if (a.depthUrl && a.build) void loadReliefBuild(a.build.url, a.build.key)
+}
+
 /** The whole pin for a badge, whichever way it's made (see the top of this file). `svg` is the
  *  badge's 2D art (a rendered <BadgePin art size={100}/>), used only when it has no model or picture. */
-export async function buildPinObject(def: BadgeDef, tier: number, maxAnisotropy: number, svg?: SVGSVGElement | null): Promise<THREE.Object3D> {
+export async function buildPinObject(def: BadgeDef, tier: number, maxAnisotropy: number, svg?: SVGSVGElement | null,
+  opts?: { light?: boolean }): Promise<THREE.Object3D> {
   if (def.model) return loadPinModel(badgeAsset(def.model)!, def.pinBack, def.modelFrontPositiveZ)
   if (def.imageUrl) {
     const a = reliefArgs(def, tier)
-    const r = await buildRelief(a.url, maxAnisotropy, a.depthUrl, a.look, a.finishUrl, a.detailUrl, a.build)
+    // the normal map loads alongside the relief's own pictures, not after them
+    const normal = def.normalMapUrl ? new THREE.TextureLoader().setCrossOrigin('anonymous').loadAsync(badgeAsset(def.normalMapUrl)!) : null
+    normal?.catch(() => {}) // (awaited below; this only stops an early failure counting as unhandled)
+    const r = await buildRelief(a.url, maxAnisotropy, a.depthUrl, a.look, a.finishUrl, a.detailUrl, a.build, opts)
     addBackHardware(r.group, r.backZ)
-    if (def.normalMapUrl) {
-      const tex = await new THREE.TextureLoader().setCrossOrigin('anonymous').loadAsync(badgeAsset(def.normalMapUrl)!)
-      applyReliefNormalMap(r.faceMaterial, tex)
-    }
+    if (normal) applyReliefNormalMap(r.faceMaterial, await normal)
     return r.group
   }
   if (!svg) throw new Error('No art for this pin')

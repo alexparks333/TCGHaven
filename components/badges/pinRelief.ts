@@ -98,17 +98,30 @@ export const FINISH_HOLE = 6
 
 /** `build`: the badge's shape worked out ahead by the Studio (bakeReliefBuild), with the key
  *  (lib/reliefBuild.ts) it must have been made for — pass it only while that matches the badge. */
-export async function buildRelief(url: string, maxAnisotropy: number, depthUrl?: string, look?: ReliefLook, finishUrl?: string, detailUrl?: string, build?: { url: string; key: string }): Promise<Relief> {
-  const [img, baked] = await Promise.all([loadImage(url), depthUrl && build ? loadReliefBuild(build.url, build.key) : null])
-  if (!depthUrl) return guessedRelief(img, maxAnisotropy)
+export async function buildRelief(url: string, maxAnisotropy: number, depthUrl?: string, look?: ReliefLook, finishUrl?: string, detailUrl?: string, build?: { url: string; key: string },
+  opts?: { light?: boolean }): Promise<Relief> {
+  // Every picture at once (they used to load one after another — a round trip each)
+  const wantDetail = !!(depthUrl && detailUrl && look?.detailSlots?.length)
+  const [img, baked, depthImg, finishImg, detailImg] = await Promise.all([
+    loadImage(url),
+    depthUrl && build ? loadReliefBuild(build.url, build.key) : null,
+    depthUrl ? loadImage(depthUrl) : null,
+    depthUrl && finishUrl ? loadImage(finishUrl) : null,
+    wantDetail ? loadImage(detailUrl!) : null,
+  ])
+  if (!depthUrl || !depthImg) return guessedRelief(img, maxAnisotropy)
   // A real relief height map (HavenRelief / the Relief Studio) is used exactly as made
-  const fineHeight = await reliefHeight(await loadImage(depthUrl), img, look?.maps === 2) // HN×HN, with its own alpha
+  const fineHeight = await reliefHeight(depthImg, img, look?.maps === 2) // HN×HN, with its own alpha
   // The Studio's finish map (R = finish id per pixel), when the badge has one
-  const finish = finishUrl ? readFinish(await loadImage(finishUrl), HN) : null
-  const r = cleanRelief(img, maxAnisotropy, fineHeight.a, HN, CLEAN_GRID, baked ? undefined : finishHoles(finish), look?.holeSmooth, !!look?.artHoles, baked ?? undefined)
+  const finish = finishImg ? readFinish(finishImg, HN) : null
+  // `light`: the phone's lighter mesh (also saved in the Studio's build) and a 1024 colour texture —
+  // for a pin seen small, like the Pin Museum's, where the fine mesh is a million vertices nobody can
+  // see and the texture was shrunk to 1024 straight after anyway (2026-11-30)
+  const grid = opts?.light ? COARSE_GRID : CLEAN_GRID
+  const r = cleanRelief(img, maxAnisotropy, fineHeight.a, HN, grid, baked ? undefined : finishHoles(finish), look?.holeSmooth, !!look?.artHoles, baked ?? undefined, opts?.light ? 1024 : 2048)
   r.setHeight(fineHeight.h, HN, look)
   if (finish) r.setFinish(finish, HN)
-  if (detailUrl && look?.detailSlots?.length) r.setDetails(readFinish(await loadImage(detailUrl), HN), HN, look.detailSlots)
+  if (detailImg && look?.detailSlots?.length) r.setDetails(readFinish(detailImg, HN), HN, look.detailSlots)
   if (look?.lenticular?.some((s) => s.length)) await r.setLenticular(look.lenticular)
   if (look?.metalColor) r.setMetal(look.metalColor, look.metalRough)
   if (look?.tier === 1) r.setTier(1)
@@ -137,7 +150,10 @@ function readFinish(img: HTMLImageElement, size: number): Uint8Array {
  *  With `artHoles`, transparent areas inside the art (enclosed by the pin, not open to its edge)
  *  are holes too, their edges rounded off by `holeSmooth` (0–1). */
 export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha: Float32Array, size: number, grid: number,
-  holes?: { mask: Uint8Array; size: number }, holeSmooth = HOLE_SMOOTH, artHoles = false, baked?: ReliefBuild): LiveRelief {
+  holes?: { mask: Uint8Array; size: number }, holeSmooth = HOLE_SMOOTH, artHoles = false, baked?: ReliefBuild,
+  /** The colour texture's side: 2048, or 1024 for a pin seen small (buildRelief's `light`) */
+  artSize = 2048): LiveRelief {
+  const A = artSize
   const { rgba } = readPixels(img, N)
   const artAlpha = alphaOf(rgba)
   // The shape (holes, outline, the face cut to the pin): the Studio's, worked out ahead, or now
@@ -156,16 +172,16 @@ export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha:
 
   // The art at full resolution, in its own colours
   const full = document.createElement('canvas')
-  full.width = full.height = 2048
+  full.width = full.height = A
   const fctx = full.getContext('2d')!
-  fctx.drawImage(img, 0, 0, 2048, 2048)
+  fctx.drawImage(img, 0, 0, A, A)
   if (!hasTransparency(rgba)) whiteToAlpha(fctx) // a picture on white: cut the background out
   bleedEdgeColour(full)
   if (art.raw) {
     // The art's holes made opaque (in their edge colour): the geometry cuts them along a smooth
     // outline, and the texture's own alpha test chopped that edge pixel by pixel into spikes
-    const px = fctx.getImageData(0, 0, 2048, 2048), k = size / 2048
-    for (let i = 0; i < 2048 * 2048; i++) if (art.raw[Math.floor(Math.floor(i / 2048) * k) * size + Math.floor((i % 2048) * k)]) px.data[i * 4 + 3] = 255
+    const px = fctx.getImageData(0, 0, A, A), k = size / A
+    for (let i = 0; i < A * A; i++) if (art.raw[Math.floor(Math.floor(i / A) * k) * size + Math.floor((i % A) * k)]) px.data[i * 4 + 3] = 255
     fctx.putImageData(px, 0, 0)
   }
   {
@@ -173,10 +189,10 @@ export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha:
     // outline, and its edge vertices sit right on it, where the art is half see-through — the
     // texture's alpha test then nibbled the rim away pixel by pixel (a pixelated edge on the wall).
     // The colour out there is the edge's own (bleedEdgeColour).
-    const px = fctx.getImageData(0, 0, 2048, 2048)
-    const solid = new Uint8Array(2048 * 2048)
+    const px = fctx.getImageData(0, 0, A, A)
+    const solid = new Uint8Array(A * A)
     for (let i = 0; i < solid.length; i++) solid[i] = px.data[i * 4 + 3] >= 128 ? 1 : 0
-    const near = dilate(solid, 2048, 3)
+    const near = dilate(solid, A, Math.max(2, Math.round(3 * A / 2048)))
     for (let i = 0; i < near.length; i++) if (near[i]) px.data[i * 4 + 3] = 255
     fctx.putImageData(px, 0, 0)
   }
