@@ -46,7 +46,7 @@ const PIN_SIZE = 1.36    // a pin's longer side, at Display size 1
 const ROOM = 0x070d0b    // the dark the room falls away into
 const WALL_COLOR = 0x16271f
 const SPOT_COLOR = 0xffdfb2
-const APPEAR_S = 1.1      // a pin rising into its place
+const APPEAR_S = 1.4      // a pin rising into its place
 const SPOT_POWER = 16    // candela — the pin's own overhead light: a pool on the plinth, not the main light (the key is)
 
 interface SpotRig {
@@ -826,7 +826,8 @@ function createStage(
   let paused = false
   let settle = 2
   function invalidate() { settle = Math.max(settle, 2); kick() }
-  const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3)
+  // eases in from a standstill and out to one — no jump on the first frame (smootherstep)
+  const easeInOut5 = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
   const lightsUp = { v: 0 } // the room's lights fade up when it first shows (after the loading screen)
 
   function frame() {
@@ -857,16 +858,17 @@ function createStage(
       if (r.beam) r.beam.uniforms.opacity.value = (r.beam.userData.base ??= r.beam.uniforms.opacity.value) * up * (1 + r.hover * 0.8) * dim
       if (r.pin) {
         if (r.appear < 1) { r.appear = Math.min(1, r.appear + dt / APPEAR_S); busy = true }
-        // rising in: from a little lower and smaller, easing to a stop (waiting its turn: not there yet)
+        // rising in: growing from nothing and up from a little lower, easing in from a standstill and
+        // out to a stop — it used to start at 60% size, a visible pop on its first frame
         const shown = Math.max(0, r.appear)
-        const a = REDUCED ? 1 : r.appear <= 0 ? 0 : 0.6 + 0.4 * easeOutCubic(shown)
+        const a = REDUCED ? 1 : easeInOut5(shown)
         // swaying slowly side to side, its face always toward you; hovered, it turns square to you
         r.sway += dt * (r.hovered && !close ? 0 : 1)
         // close up, it turns slowly side to side so the foil catches the key light
         const want = REDUCED ? (close ? 0 : -0.28) : close ? Math.sin(t * 0.55) * 0.32 : r.hovered ? 0 : Math.sin(r.sway * (Math.PI * 2 / 10) + r.phase) * 0.55
         r.angle += (want - r.angle) * Math.min(1, dt * (r.hovered ? 5 : 3))
         const bob = REDUCED ? 0 : Math.sin(t * (Math.PI * 2 / 5) + r.phase) * 0.035
-        const lift = bob + r.hover * 0.08 + (1 - easeOutCubic(shown)) * -0.35
+        const lift = bob + r.hover * 0.08 + (1 - easeInOut5(shown)) * -0.3
         r.pin.rotation.y = r.angle
         r.pin.position.y = r.pinH / 2 + lift
         r.pin.scale.setScalar(r.pinScale * Math.max(0.0001, a))
