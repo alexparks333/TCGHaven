@@ -45,8 +45,8 @@ export async function POST(request: Request) {
   // Haven Premium (docs/premium-business.md): price history and the portfolio over time are
   // Premium once the launch switch is on — today's change (baselines) stays free. Without Premium,
   // slabs follow the raw history, as their value does (lib/api/gradedPrices.ts gradedAllowed).
-  const access = await callerAccess(request)
-  if (!access.unlocked && body.mode !== 'baselines') return NextResponse.json({ error: 'premium', reason: 'history' }, { status: 402 })
+  // (Baselines never need the check — it was two Firestore reads on every app open for nothing)
+  if (body.mode !== 'baselines' && !(await callerAccess(request)).unlocked) return NextResponse.json({ error: 'premium', reason: 'history' }, { status: 402 })
   // Without graded prices a slab stays a slab: it reads the raw history at the Near Mint price, no
   // condition discount — what the live price routes value it at (lib/pricing.ts copyPrice)
   const graded = await gradedAllowed(request)

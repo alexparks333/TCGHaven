@@ -1,6 +1,6 @@
 import { collection, doc, documentId, getDoc, getDocs, query, where, type Timestamp } from 'firebase/firestore'
 import { db } from '@/lib/firebase/config'
-import { loadCatalog } from '@/lib/api/catalog'
+import { loadCatalogMap } from '@/lib/api/catalog'
 import { copyPrice, gradedPrice, type GradingChoice } from '@/lib/pricing'
 import { catalogKeyFor, type CatalogKey, type Edition, type Finish, type Game, type Language } from '@/lib/types'
 import {
@@ -347,17 +347,23 @@ export async function loadBaselines(items: HistoryItem[], now = Date.now(), grad
 
 async function baselinesFrom(store: Store, priceOf: PriceOf, items: HistoryItem[], now: number): Promise<Record<string, Baseline>> {
   const out: Record<string, Baseline> = {}
-  for (const [key, { game, items: gameItems }] of Array.from(byCatalogOf(items).entries())) {
-    const catalog = await loadCatalog<{ id: string; rarity?: string; publicCode?: string }>(key)
-    const byId = new Map(catalog.map((c) => [c.id, c]))
+  // Each catalog (game) at the same time — they share nothing (2026-11-30: were one after another)
+  await Promise.all(Array.from(byCatalogOf(items).entries()).map(async ([key, { game, items: gameItems }]) => {
+    const byId = await loadCatalogMap<{ id: string; rarity?: string; publicCode?: string }>(key)
 
-    // Per window: the day files at or before its cutoff, newest first.
+    // Per window: the day files at or before its cutoff, newest first — an earlier day only while some
+    // item still has no price (multi-MB files: the earlier days were read even when the first day
+    // priced everything, and pushed other people's days out of the cache). Same answer as before.
     const windows = await Promise.all((Object.keys(BASELINE_WINDOWS) as (keyof typeof BASELINE_WINDOWS)[]).map(async (name) => {
       const cutoff = now - BASELINE_WINDOWS[name] * DAY_MS
       const files: DayFile[] = []
-      for (let back = 0; back < LOOKBACK_DAYS; back++) {
+      let unpriced = gameItems
+      for (let back = 0; back < LOOKBACK_DAYS && unpriced.length; back++) {
         const file = await loadDay(store, key, new Date(cutoff - back * DAY_MS).toISOString().slice(0, 10))
-        if (file && file.t <= cutoff + CLOSE_ALLOWANCE_MS) files.push(file)
+        if (file && file.t <= cutoff + CLOSE_ALLOWANCE_MS) {
+          files.push(file)
+          unpriced = unpriced.filter((it) => priceOf(game, it, file.prices, byId.get(it.apiId)) === null)
+        }
       }
       return { name, files }
     }))
@@ -405,7 +411,7 @@ async function baselinesFrom(store: Store, priceOf: PriceOf, items: HistoryItem[
       }
       out[item.key] = b
     }
-  }
+  }))
   return out
 }
 
@@ -438,8 +444,7 @@ async function seriesFrom(store: Store, priceOf: PriceOf, items: HistoryItem[], 
 
   // Grouped by catalog (Japanese Pokémon has its own catalog and history), priced by game.
   for (const [catalogKey, { game, items: gameItems }] of Array.from(byCatalogOf(items).entries())) {
-    const catalog = await loadCatalog<{ id: string; rarity?: string; publicCode?: string; set?: string; setCode?: string; setName?: string }>(catalogKey)
-    const byId = new Map(catalog.map((c) => [c.id, c]))
+    const byId = await loadCatalogMap<{ id: string; rarity?: string; publicCode?: string; set?: string; setCode?: string; setName?: string }>(catalogKey)
 
     // Group by set so each month doc is loaded once per set.
     const bySet = new Map<string, { item: HistoryItem; card: CardFields }[]>()

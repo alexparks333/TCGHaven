@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server'
-import { loadCatalog } from '@/lib/api/catalog'
+import { loadCatalogMap } from '@/lib/api/catalog'
 import { copyPrice, gradingOf } from '@/lib/pricing'
 import { gradedFor, withGraded, noteGradedSource, priceReply, type GradingInput, type GradedSource } from '@/lib/api/gradedPrices'
 
@@ -32,8 +32,7 @@ export async function POST(req: NextRequest) {
   const { cards } = body
   if (!cards.length) return priceReply(req, body, {}, {})
 
-  const catalog = await loadCatalog<CatalogCard>('riftbound')
-  const byId = new Map(catalog.map((c) => [c.id, c]))
+  const byId = await loadCatalogMap<CatalogCard>('riftbound') // the cache's own lookup — no per-request copy
   const graded = await gradedFor('riftbound', cards, req)
 
   // Same rule every other price display uses (lib/pricing.ts), so this can never disagree with

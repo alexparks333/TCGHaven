@@ -301,9 +301,14 @@ export function PriceAutoUpdater() {
   // and when the tab comes back into view.
   useEffect(() => {
     if (!user || dataLoading) return
-    check()
-    const timer = setInterval(check, CHECK_EVERY_MS)
-    const onVisible = () => { if (document.visibilityState === 'visible') check() }
+    // Coming back to the app checks again — but not if it checked under a minute ago (the iPhone app
+    // comes to the front often; each check is a status read per tracked game), and the timer skips
+    // while the app is hidden (2026-11-30 perf pass)
+    let lastAt = Date.now()
+    const run = () => { lastAt = Date.now(); check() }
+    run()
+    const timer = setInterval(() => { if (document.visibilityState !== 'hidden') run() }, CHECK_EVERY_MS)
+    const onVisible = () => { if (document.visibilityState === 'visible' && Date.now() - lastAt > 60_000) run() }
     document.addEventListener('visibilitychange', onVisible)
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
   }, [user, dataLoading, check, trackedGames, cardsKey])

@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server'
-import { loadCatalog } from '@/lib/api/catalog'
+import { loadCatalogMap } from '@/lib/api/catalog'
 import { copyPrice, gradingOf, type CatalogPriceFields } from '@/lib/pricing'
 import { gradedFor, withGraded, noteGradedSource, priceReply, type GradingInput, type GradedSource } from '@/lib/api/gradedPrices'
 import type { Edition, Finish, Language } from '@/lib/types'
@@ -27,11 +27,13 @@ export async function POST(req: NextRequest) {
   if (!cards.length) return priceReply(req, body, {}, {})
 
   const wantJapanese = cards.some((c) => c.language === 'ja')
-  const [english, japanese] = await Promise.all([
-    cards.some((c) => c.language !== 'ja') ? loadCatalog<CatalogCard>('pokemon') : Promise.resolve([]),
-    wantJapanese ? loadCatalog<CatalogCard>('pokemon-jp') : Promise.resolve([]),
+  // the cache's own lookups — no per-request copy of the catalog
+  const none: ReadonlyMap<string, CatalogCard> = new Map()
+  const [en, ja] = await Promise.all([
+    cards.some((c) => c.language !== 'ja') ? loadCatalogMap<CatalogCard>('pokemon') : Promise.resolve(none),
+    wantJapanese ? loadCatalogMap<CatalogCard>('pokemon-jp') : Promise.resolve(none),
   ])
-  const byId = { en: new Map(english.map((c) => [c.id, c])), ja: new Map(japanese.map((c) => [c.id, c])) }
+  const byId = { en, ja }
   // PriceCharting graded prices, only when a graded card is asked about (lib/api/gradedPrices.ts)
   const [gradedEn, gradedJa] = await Promise.all([
     gradedFor('pokemon', cards.filter((c) => c.language !== 'ja'), req),

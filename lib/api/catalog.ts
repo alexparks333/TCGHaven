@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDoc, getDocs, query, where, setDoc, writeBatch, Timestamp, type Firestore,
+  collection, doc, getDoc, getDocs, query, where, limit, setDoc, writeBatch, Timestamp, type Firestore,
 } from 'firebase/firestore'
 import { db } from '../firebase/config'
 import type { CatalogKey } from '../types'
@@ -22,6 +22,10 @@ const STALE_MS = 2 * 60 * 1000   // how long a warm cache is trusted before chec
 // whole from the snapshot (rewritten by every sync and by regenerateSnapshot() after a delete) in
 // the background — ~1MB per game per server instance a few times a day.
 const RELOAD_MS = 6 * 60 * 60 * 1000
+// A warm cache's refresh reads at most this many changed cards one by one. More than that (a price sync
+// just stamped thousands — ~100k for Magic) and it reloads from the snapshot the sync has just
+// rewritten instead: a handful of documents, not one read per card (2026-11-30 perf pass).
+const DELTA_CAP = 400
 
 interface CacheEntry {
   cards: Map<string, Record<string, unknown>>
@@ -76,9 +80,10 @@ async function loadFromSnapshot(game: CatalogKey): Promise<CacheEntry> {
   return { cards: map, lastSyncAt: new Date(), loadedAt: Date.now() }
 }
 
-async function pullDeltas(game: CatalogKey, since: Date): Promise<Array<Record<string, unknown> & { id: string }>> {
+async function pullDeltas(game: CatalogKey, since: Date, max?: number): Promise<Array<Record<string, unknown> & { id: string }>> {
   const sinceTs = Timestamp.fromDate(since)
-  const q = query(collection(db, 'catalog', game, 'cards'), where('updatedAt', '>', sinceTs))
+  const base = query(collection(db, 'catalog', game, 'cards'), where('updatedAt', '>', sinceTs))
+  const q = max ? query(base, limit(max)) : base
   const snap = await getDocs(q)
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
 }
@@ -91,6 +96,16 @@ async function pullDeltas(game: CatalogKey, since: Date): Promise<Array<Record<s
  * revalidate) instead of making this request wait on a Firestore query.
  */
 export async function loadCatalog<T>(game: CatalogKey): Promise<T[]> {
+  return Array.from((await catalogEntry(game)).cards.values()) as T[]
+}
+
+/** The same catalog as a lookup by card id — the cache's own map, so a price check doesn't copy the
+ *  whole catalog into a new array and a new Map on every request (~100k cards for Magic). Read only. */
+export async function loadCatalogMap<T>(game: CatalogKey): Promise<ReadonlyMap<string, T>> {
+  return (await catalogEntry(game)).cards as unknown as ReadonlyMap<string, T>
+}
+
+async function catalogEntry(game: CatalogKey): Promise<CacheEntry> {
   let entry = _cache.get(game)
 
   if (!entry) {
@@ -112,8 +127,7 @@ export async function loadCatalog<T>(game: CatalogKey): Promise<T[]> {
       loading = started
       _loading.set(game, loading)
     }
-    entry = await loading
-    return Array.from(entry.cards.values()) as T[]
+    return await loading
   }
 
   if (!entry.refreshing && Date.now() - (entry.loadedAt ?? 0) > RELOAD_MS) {
@@ -133,8 +147,15 @@ export async function loadCatalog<T>(game: CatalogKey): Promise<T[]> {
   } else if (!entry.refreshing && Date.now() - entry.lastSyncAt.getTime() > STALE_MS) {
     const target = entry
     const startedAt = new Date()
-    target.refreshing = pullDeltas(game, target.lastSyncAt)
-      .then((deltas) => {
+    const gen = _generation.get(game) ?? 0
+    target.refreshing = pullDeltas(game, target.lastSyncAt, DELTA_CAP + 1)
+      .then(async (deltas) => {
+        if (deltas.length > DELTA_CAP) {
+          // a sync changed many cards: reload from its fresh snapshot rather than read each one
+          const loaded = await loadFromSnapshot(game)
+          if ((_generation.get(game) ?? 0) === gen && _cache.get(game) === target && loaded.cards.size > 0) _cache.set(game, loaded)
+          return
+        }
         for (const card of deltas) target.cards.set(card.id, card)
         target.lastSyncAt = startedAt
       })
@@ -142,7 +163,7 @@ export async function loadCatalog<T>(game: CatalogKey): Promise<T[]> {
       .finally(() => { target.refreshing = undefined })
   }
 
-  return Array.from(entry.cards.values()) as T[]
+  return entry
 }
 
 /** Clears the in-memory cache for a game (or every game) — forces the next read to refetch. */

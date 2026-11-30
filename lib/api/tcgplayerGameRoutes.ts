@@ -3,7 +3,7 @@
 // app/api/sync/{game}/route.ts are one-liners calling these (a route.ts may only export Next's
 // allowed names — CLAUDE.md rule 24).
 import { NextResponse } from 'next/server'
-import { loadCatalog, invalidateCatalogCache } from './catalog'
+import { loadCatalogMap, invalidateCatalogCache } from './catalog'
 import { copyPrice, gradingOf } from '../pricing'
 import { gradedFor, withGraded, noteGradedSource, priceReply, type GradingInput, type GradedSource } from './gradedPrices'
 import { invalidateSetsCache } from './search'
@@ -23,8 +23,7 @@ export async function tcgplayerGamePrices(game: TcgplayerSourcedGame, req: Reque
   const body: { cards: PriceInput[]; withSources?: boolean } = await req.json()
   const { cards } = body
   if (!cards?.length) return priceReply(req, body, {}, {})
-  const catalog = await loadCatalog<CatalogPriceCard>(game)
-  const byId = new Map(catalog.map((c) => [c.id, c]))
+  const byId = await loadCatalogMap<CatalogPriceCard>(game) // the cache's own lookup — no per-request copy
   const graded = await gradedFor(game, cards, req)
   const results: Record<string, number> = {}
   const sources: Record<string, GradedSource> = {}

@@ -108,15 +108,17 @@ export async function saveValueDay(uid: string, day: ValueDay): Promise<void> {
     { month, days: { [dd]: day.totals }, updatedAt: serverTimestamp() },
     { mergeFields: ['month', new FieldPath('days', dd), 'updatedAt'] },
   )
-  cache.delete(uid)
 }
 
-// Read once per session per user (both charts share it); a new snapshot clears it
+// Read once per user per day (both charts share it). The charts use only the days BEFORE today from it
+// (today is worked out live), so saving today's snapshot doesn't need a re-read (it used to clear this,
+// and the next chart re-read up to 24 docs); a new day does — the key carries the day.
 const cache = new Map<string, Promise<ValueDay[]>>()
 
 /** Up to two years of days, oldest first */
 export function loadValueDays(uid: string): Promise<ValueDay[]> {
-  let p = cache.get(uid)
+  const key = `${uid}|${localDay()}`
+  let p = cache.get(key)
   if (!p) {
     p = getDocs(query(collection(db, 'users', uid, 'value_months'), orderBy('month', 'desc'), limit(24)))
       .then((snap) => {
@@ -131,8 +133,8 @@ export function loadValueDays(uid: string): Promise<ValueDay[]> {
         }
         return days.sort((x, y) => (x.day < y.day ? -1 : 1))
       })
-    p.catch(() => cache.delete(uid))
-    cache.set(uid, p)
+    p.catch(() => cache.delete(key))
+    cache.set(key, p)
   }
   return p
 }
