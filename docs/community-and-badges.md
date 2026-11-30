@@ -433,15 +433,21 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
   click a pin → swap / take off / view in 3D (visitors: view in 3D). Saved as `profiles/{uid}.pinDisplay`
   (badge ids, '' = empty; rules allow a list ≤ 8) via `updateProfileDetails`, shown at once and put back
   if the save fails. Only earned pins show, in their tier's look.
-  - **The gallery** (`PinGallery.tsx`, three.js, lazy-loaded): one WebGL canvas — a deep green wall with
-    "{First}'s Pin Collection" in gilt (Cinzel), a walnut floor, a marble plinth per spot with a brass
-    plaque (name + "Earned {Mon Year}"), a fake spotlight each (additive beam, pools, wall wash), rows on
-    stepped platforms (back rows higher). Pins are the inspect view's own 3D pins (`pin3d.ts`
-    `buildPinObject`), built one at a time front row first, textures scaled down (1024, phones 512 —
-    `shrinkTextures`, incl. the relief's shader-only maps via `group.userData.shaderTextures`) and
-    **clear-gem transmission switched off** (it rendered pins black at random here, and costs a pass).
-    They sway (face always toward you), bob, and turn square + lift on hover. Owner's empty spots: a gold
-    dashed ring + floating "+"; a free display's Premium spots: dimmed marble behind a velvet rope.
+  - **The gallery** (`PinGallery.tsx`, three.js, lazy-loaded), shot like a film: a dark room, each pin
+    floating over a black marble plinth (brass trim, engraved plaque: name + "Earned {Mon Year}") in its
+    own real SpotLight (soft edge, falloff, a haze beam that fades in near the pin), a cool rim light for
+    edge glints, a warm halo on the wall behind the back row, drifting dust, then post: a clamp pass
+    (hot glints overflowed half-float → NaN → the bloom blacked the whole frame), soft bloom, vignette +
+    film grain. Camera low (10°) and close: pins fill the frame, plinths crop at the bottom; the haze
+    scales with the camera distance. Title card = HTML over the top-left corner. Rows on tall steps
+    (back rows 1.5 higher). **No shadow maps** (8 shadow-casting spots + the relief's maps passed the
+    GPU's 16 texture units) — a painted soft shadow under each pin instead. Pins = the inspect view's
+    own (`pin3d.ts` `buildPinObject`), built one at a time front row first, textures scaled down (1024,
+    phones 512 — `shrinkTextures`, incl. the relief's shader-only maps via `group.userData.shaderTextures`),
+    **clear-gem transmission off** (rendered pins black at random here, and costs a pass). They sway
+    (face toward you), bob, and turn square + lift + light up on hover; lights fade up on first show.
+    Owner's empty spots: a dim light, faint gold ring + floating "+"; a free display's Premium spots:
+    dark, behind a velvet rope.
   - Clicks / hover / keyboard go through invisible buttons over each spot's projected box. Draws only
     on screen, pauses under the picker / inspector, still for reduce-motion, frees its GPU context.
   - Layout (`galleryLayout.ts`, kept apart so the profile doesn't load three.js early): 4 columns,

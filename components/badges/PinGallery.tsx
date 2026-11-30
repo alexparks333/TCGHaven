@@ -4,24 +4,29 @@ import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { pinDrawSize, type BadgeDef } from '@/lib/badges'
 import { BadgePin } from './BadgePin'
 import { buildPinObject, buildStandIn, disposeObject, svgToCanvas } from './pin3d'
 import { GALLERY_SPACING_X, type GalleryLayout } from './galleryLayout'
 
-// The profile's Pin Display as a small museum gallery (2026-11-30) — a real 3D room drawn with three.js:
-// a deep green gallery wall with the collection's name in gilt, a dark polished wood floor, and one
-// marble plinth per spot, each with its own spotlight (a soft beam, a pool of light on the plinth and a
-// wash on the wall), a brass plaque engraved with the pin's name and when it was earned, and the pin
-// itself — the same real 3D pin as the inspect view (pin3d.ts) — floating over it, turning slowly.
-// Rows stand on stepped platforms, back rows higher, so every pin is seen. The owner's empty spots
-// glow with a gold ring ("Add a pin"); a free display's Premium spots stand dimmed behind a velvet rope.
+// The profile's Pin Display as a museum gallery, shot like a film (2026-11-30): a dark room where each
+// pin hangs over a black marble plinth in its own spotlight — real lights with soft edges and falloff,
+// a cool rim light catching every edge, dust drifting through the beams, a soft
+// glow on the brightest highlights, a vignette and a little film grain. The camera sits low and close,
+// so the pins fill the frame and the plinths fall away below it. Each pin is the same real 3D pin as the
+// inspect view (pin3d.ts), swaying gently; hovered, it turns square to you, lifts, and its light comes up.
+// The owner's empty spots wait in a dim light with a faint gold +; a free display's Premium spots stand
+// dark behind a velvet rope. The collection's name sits over the top-left corner (HTML, not in the scene).
 //
 // One WebGL canvas for the whole gallery (phones allow only a few). Clicks, hover and keyboard focus go
-// through invisible buttons laid over each spot (so it's accessible and works like the rest of the
-// page). It draws only while on screen, pauses under the picker / inspect view, and holds still for
-// "reduce motion". BadgeShowcase.tsx lays it out (columns, rows, height) and keeps the flat tiles as
-// the fallback when WebGL isn't available.
+// through invisible buttons laid over each spot. It draws only while on screen, pauses under the picker /
+// inspect view, and holds still for "reduce motion". BadgeShowcase.tsx lays it out (galleryLayout.ts)
+// and keeps the flat tiles as the fallback when WebGL isn't available.
 
 export type GallerySpot =
   | { kind: 'pin'; key: string; def: BadgeDef; tier: number; earnedAt?: number; label: string; onClick: () => void }
@@ -30,17 +35,22 @@ export type GallerySpot =
 
 // ── Scene measurements (1 unit ≈ one pin across) ───────────────────────────────────────────────────
 const SPACING_X = GALLERY_SPACING_X
-const ROW_DEPTH = 2.05   // each row further back…
-const STEP_H = 1.2      // …and this much higher, so the back row clears the front row's pins
-const PLINTH_H = 1.06
-const PIN_GAP = 0.16     // between the plinth top and the pin's lowest point
-const WALL_COLOR = 0x1f3a33
+const ROW_DEPTH = 1.75   // each row further back…
+const STEP_H = 1.5       // …and this much higher, so the back row stands clear above the front row's pins
+const PLINTH_H = 0.9
+const PIN_GAP = 0.12     // between the plinth top and the pin's lowest point
+const PIN_SIZE = 1.28    // a pin's longer side, at Display size 1
+const ROOM = 0x070d0b    // the dark the room falls away into
+const WALL_COLOR = 0x16271f
+const SPOT_COLOR = 0xffdfb2
+const SPOT_POWER = 34    // candela — the pin's own light
 
 interface SpotRig {
   spot: GallerySpot
   x: number; y: number; z: number
   pinHolder: THREE.Group
   pin: THREE.Object3D | null
+  pinScale: number
   pinH: number
   appear: number            // 0 → 1 as the pin arrives
   hover: number             // eased 0 → 1
@@ -48,15 +58,17 @@ interface SpotRig {
   phase: number             // stagger, so the pins don't move in step
   angle: number             // the pin's turn
   sway: number              // its own clock for the sway (paused while hovered)
-  shadow: THREE.Mesh | null // the pin's shadow on the plinth top
-  glow: THREE.Material[]    // light materials that brighten on hover
-  ring: THREE.Mesh | null   // an empty spot's gold ring
-  plus: THREE.Mesh | null   // …and its floating +
+  light: THREE.SpotLight | null
+  lightBase: number
+  beam: THREE.ShaderMaterial | null
+  shadow: THREE.Mesh | null // the pin's soft shadow on the plinth top
+  plus: THREE.Mesh | null   // an empty spot's floating +
+  ring: THREE.Mesh | null   // …and its ring on the plinth top
 }
 
 export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }: {
   spots: GallerySpot[]
-  /** "Alex's Pin Collection" — set in gilt on the wall */
+  /** "Alex's Pin Collection" — over the gallery's top-left corner */
   ownerTitle: string
   layout: GalleryLayout
   /** The picker or inspect view is open on top: stop drawing */
@@ -79,7 +91,7 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
     if (!mount) return
     let stage: Stage
     try {
-      stage = createStage(mount, spotsRef.current, ownerTitle, layout, artRef.current, setRects)
+      stage = createStage(mount, spotsRef.current, layout, artRef.current, setRects)
     } catch (e) {
       console.error('Pin gallery: no WebGL', e)
       onFail()
@@ -87,15 +99,22 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
     }
     stageRef.current = stage
     return () => { stage.dispose(); stageRef.current = null }
-    // Rebuilt when the spots, title or layout change; click handlers are read live from spotsRef
+    // Rebuilt when the spots or layout change; click handlers are read live from spotsRef
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spotsKey, ownerTitle, layout.cols, layout.rows, layout.height])
+  }, [spotsKey, layout.cols, layout.rows, layout.height])
 
   useEffect(() => { stageRef.current?.setPaused(!!paused) }, [paused])
 
   return (
-    <div className="relative w-full select-none" style={{ height: layout.height }}>
+    <div className="relative w-full select-none overflow-hidden" style={{ height: layout.height, background: '#070d0b' }}>
       <div ref={mountRef} className="absolute inset-0" />
+      {/* the collection's name, like a film's title card */}
+      <div className="pointer-events-none absolute left-0 top-0 p-[clamp(14px,2.4vw,26px)]">
+        <div className="pinbook-serif text-[clamp(0.5625rem,1vw,0.6875rem)] uppercase tracking-[0.42em] text-[#d9b46a]/65">The Haven Gallery</div>
+        <div className="pinbook-serif mt-1 text-[clamp(1.05rem,2.3vw,1.75rem)] font-bold leading-tight bg-gradient-to-b from-[#f7e0a0] via-[#d6a84c] to-[#a87a2c] bg-clip-text text-transparent [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.6))]">
+          {ownerTitle}
+        </div>
+      </div>
       {/* the 2D art of each pin, for pins with no picture or model (their 3D stand-in's face) */}
       <div ref={artRef} className="absolute -left-[9999px] top-0" aria-hidden>
         {spots.map((s, i) => s.kind === 'pin' ? <div key={s.key} data-spot={i}><BadgePin art={s.def.art} size={100} /></div> : null)}
@@ -118,7 +137,7 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
             className="absolute rounded-xl outline-none cursor-pointer"
             style={{
               left: r.left, top: r.top, width: r.width, height: r.height,
-              boxShadow: focused === i ? '0 0 0 2px rgba(201,154,60,0.9)' : undefined,
+              boxShadow: focused === i ? '0 0 0 2px rgba(217,180,106,0.85)' : undefined,
             }}
           />
         )
@@ -138,51 +157,87 @@ interface Stage {
 const COARSE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
 const REDUCED = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+// Before the glow: a polished pin's hottest glints can overflow the half-float frame to infinity, and
+// the glow's blur then smeared that (as NaN) over the whole picture — it came out black. Clamped here.
+const ClampShader = {
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0);
+      gl_FragColor = vec4(clamp(c.rgb, 0.0, 12.0), c.a);
+    }`,
+}
+
+// The last touch, over the finished frame: a vignette and a fine, moving film grain
+const FilmShader = {
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, time: { value: 0 }, vignette: { value: 0.62 }, grain: { value: 0.035 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float time; uniform float vignette; uniform float grain;
+    varying vec2 vUv;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec2 d = (vUv - 0.5) * vec2(1.15, 1.0);
+      float v = smoothstep(0.92, 0.28, length(d));
+      c.rgb *= mix(1.0 - vignette, 1.0, v);
+      c.rgb += (hash(vUv * 1000.0 + fract(time) * 17.0) - 0.5) * grain;
+      gl_FragColor = c;
+    }`,
+}
+
 function createStage(
   mount: HTMLDivElement,
   spots: GallerySpot[],
-  ownerTitle: string,
   layout: GalleryLayout,
   artHost: HTMLDivElement | null,
   onRects: (r: Array<{ left: number; top: number; width: number; height: number }>) => void,
 ): Stage {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, COARSE ? 1.5 : 2))
+  const dpr = Math.min(window.devicePixelRatio, COARSE ? 1.5 : 2)
+  const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' })
+  renderer.setPixelRatio(dpr)
   renderer.setSize(mount.clientWidth, mount.clientHeight)
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1
+  renderer.toneMappingExposure = 1.05
   renderer.outputColorSpace = THREE.SRGBColorSpace
-  renderer.setClearColor(WALL_COLOR)
+  renderer.setClearColor(ROOM)
+  // No shadow maps: each shadow-casting spotlight takes a texture slot in every lit material, and with
+  // the relief pins' own maps eight of them went past the GPU's 16 (the pins failed to draw). Each pin
+  // casts a soft painted shadow on its plinth instead.
   renderer.domElement.style.display = 'block'
   mount.appendChild(renderer.domElement)
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy())
 
   const scene = new THREE.Scene()
-  scene.fog = new THREE.Fog(0x0d1a16, 20, 48)
+  scene.background = new THREE.Color(ROOM)
+  scene.fog = new THREE.Fog(ROOM, 9, 24)
   const pmrem = new THREE.PMREMGenerator(renderer)
-  // A small studio reflection for the brass and the pins' metal (the pins' own look comes from the lights)
+  // A little studio reflection for the brass, the black marble and the pins' metal
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: 256 }).texture
   scene.environment = envTex
-  scene.environmentIntensity = 0.3
+  scene.environmentIntensity = 0.22
 
   const disposables: Array<{ dispose: () => void }> = [envTex, pmrem]
   const track = <T extends { dispose: () => void }>(x: T) => { disposables.push(x); return x }
 
-  // ── Lights: warm gallery light from the front and above, a cool rim behind for the pins' edges ──
-  scene.add(new THREE.HemisphereLight(0xfff0d8, 0x24180e, 0.55))
-  const key = new THREE.DirectionalLight(0xffe6c0, 2.4)
-  key.position.set(-3, 7, 6)
-  const rim = new THREE.DirectionalLight(0xa9c4ff, 1.3)
-  rim.position.set(3, 3, -5)
-  const fill = new THREE.DirectionalLight(0xc9d6ff, 0.3)
-  fill.position.set(4, 1, 4)
-  scene.add(key, rim, fill)
+  // ── Light: the room dark; a soft warm key for shape, a cool rim behind for edge glints ─────────
+  scene.add(new THREE.HemisphereLight(0x8fa39a, 0x0b0806, 0.1))
+  const key = new THREE.DirectionalLight(0xffe6c0, 0.5)
+  key.position.set(-3, 6, 6)
+  const rim = new THREE.DirectionalLight(0x9fbfff, 2.1)
+  rim.position.set(3.5, 4, -6)
+  const rim2 = new THREE.DirectionalLight(0xffc98a, 0.9)
+  rim2.position.set(-4, 2.5, -5)
+  scene.add(key, rim, rim2)
 
   // ── Layout ─────────────────────────────────────────────────────────────────────────────────────
   const { cols, rows } = layout
   const backZ = -(rows - 1) * ROW_DEPTH
-  const wallZ = backZ - 1.55
-  const roomW = Math.max(cols, 2.2) * SPACING_X + 5
+  const wallZ = backZ - 1.35
+  const roomW = Math.max(cols, 2.2) * SPACING_X + 8
   const rigs: SpotRig[] = spots.map((spot, i) => {
     const row = Math.floor(i / cols)               // 0 = the back row
     const inRow = Math.min(cols, spots.length - row * cols)
@@ -194,218 +249,194 @@ function createStage(
       y: depth * STEP_H,
       z: -depth * ROW_DEPTH,
       pinHolder: new THREE.Group(),
-      pin: null, pinH: 0.8, appear: 0, hover: 0, hovered: false,
+      pin: null, pinScale: 1, pinH: PIN_SIZE * 0.9, appear: 0, hover: 0, hovered: false,
       phase: i * 1.37, angle: 0, sway: 0,
-      shadow: null, glow: [], ring: null, plus: null,
+      light: null, lightBase: 0, beam: null, shadow: null, plus: null, ring: null,
     }
   })
 
   // ── Shared textures ─────────────────────────────────────────────────────────────────────────────
-  const glowTex = track(radialTexture([[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,0.45)'], [1, 'rgba(255,255,255,0)']]))
+  const glowTex = track(radialTexture([[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,0.4)'], [1, 'rgba(255,255,255,0)']]))
   const shadowTex = track(radialTexture([[0, 'rgba(0,0,0,0.85)'], [0.5, 'rgba(0,0,0,0.35)'], [1, 'rgba(0,0,0,0)']]))
-  const marbleTex = track(marbleTexture())
+  const marbleTex = track(blackMarbleTexture())
   marbleTex.anisotropy = aniso
 
   // ── The room ───────────────────────────────────────────────────────────────────────────────────
-  // Floor: dark polished walnut planks running toward you
   const floorTex = track(woodTexture())
   floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping
   floorTex.repeat.set(roomW / 3.2, 30 / 3.2)
   floorTex.anisotropy = aniso
-  const floorMat = track(new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.62, metalness: 0, envMapIntensity: 0.2 }))
-  const floor = new THREE.Mesh(track(new THREE.PlaneGeometry(roomW + 10, 30)), floorMat)
+  const floor = new THREE.Mesh(track(new THREE.PlaneGeometry(roomW + 10, 30)),
+    track(new THREE.MeshStandardMaterial({ map: floorTex, color: 0x9a8a7a, roughness: 0.4, envMapIntensity: 0.25 })))
   floor.rotation.x = -Math.PI / 2
   floor.position.set(0, 0, wallZ + 15)
   scene.add(floor)
 
-  // Wall: deep green plaster, darker toward the top (vertex colours over the plaster texture)
+  // Wall: deep green plaster, falling away into the dark above (vertex colours over the plaster)
   const wallTex = track(plasterTexture())
   wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping
   wallTex.repeat.set((roomW + 10) / 4, 3)
-  const wallGeo = track(new THREE.PlaneGeometry(roomW + 10, 12, 1, 12))
+  const wallGeo = track(new THREE.PlaneGeometry(roomW + 10, 12, 1, 24))
   const wc = new Float32Array(wallGeo.attributes.position.count * 3)
   for (let i = 0; i < wallGeo.attributes.position.count; i++) {
-    const t = (wallGeo.attributes.position.getY(i) + 6) / 12 // 0 bottom → 1 top
-    const v = 1 - 0.62 * Math.pow(t, 0.9)
+    const h = wallGeo.attributes.position.getY(i) + 6 // height above the floor
+    const v = Math.max(0.08, 1 - Math.pow(Math.max(0, h - 0.4) / 6.5, 0.8))
     wc[i * 3] = wc[i * 3 + 1] = wc[i * 3 + 2] = v
   }
   wallGeo.setAttribute('color', new THREE.BufferAttribute(wc, 3))
-  const wall = new THREE.Mesh(wallGeo, track(new THREE.MeshStandardMaterial({ color: WALL_COLOR, map: wallTex, vertexColors: true, roughness: 0.95 })))
+  const wall = new THREE.Mesh(wallGeo, track(new THREE.MeshStandardMaterial({ color: WALL_COLOR, map: wallTex, vertexColors: true, roughness: 0.92 })))
   wall.position.set(0, 6, wallZ)
   scene.add(wall)
 
-  // Skirting board with a brass line along it
-  const brass = track(new THREE.MeshStandardMaterial({ color: 0xc59a45, metalness: 1, roughness: 0.28 }))
-  const darkWood = track(new THREE.MeshStandardMaterial({ color: 0x1c120b, roughness: 0.5 }))
-  const skirt = new THREE.Mesh(track(new THREE.BoxGeometry(roomW + 10, 0.32, 0.08)), darkWood)
-  skirt.position.set(0, 0.16, wallZ + 0.04)
-  const skirtLine = new THREE.Mesh(track(new THREE.BoxGeometry(roomW + 10, 0.018, 0.02)), brass)
-  skirtLine.position.set(0, 0.33, wallZ + 0.08)
-  scene.add(skirt, skirtLine)
-
-  // Stepped platforms for the back rows, in the same walnut, each with brass nosing
-  const stepTop = track(new THREE.MeshStandardMaterial({ map: floorTex, color: 0xb9a898, roughness: 0.55, envMapIntensity: 0.2 }))
-  const riser = track(new THREE.MeshStandardMaterial({ color: 0x24170e, roughness: 0.6 }))
-  const stepMat = [riser, riser, stepTop, riser, riser, riser] // the walnut floor on top, plain dark wood on its sides
-  const stepW = cols * SPACING_X + 1.1
+  const brass = track(new THREE.MeshStandardMaterial({ color: 0xc59a45, metalness: 1, roughness: 0.26 }))
+  const riser = track(new THREE.MeshStandardMaterial({ color: 0x120c08, roughness: 0.55 }))
+  const stepTop = track(new THREE.MeshStandardMaterial({ map: floorTex, color: 0x8a7a6a, roughness: 0.42, envMapIntensity: 0.25 }))
+  const stepW = cols * SPACING_X + 1.4
   for (let d = 1; d < rows; d++) {
     const front = -d * ROW_DEPTH + ROW_DEPTH / 2
     const depthLen = front - wallZ
     const h = d * STEP_H
-    const step = new THREE.Mesh(track(new THREE.BoxGeometry(stepW, h, depthLen)), stepMat)
+    const step = new THREE.Mesh(track(new THREE.BoxGeometry(stepW, h, depthLen)), [riser, riser, stepTop, riser, riser, riser])
     step.position.set(0, h / 2, (front + wallZ) / 2)
-    const nose = new THREE.Mesh(track(new THREE.BoxGeometry(stepW + 0.02, 0.035, 0.04)), brass)
-    nose.position.set(0, h - 0.0175, front + 0.005)
-    // the riser's shadow on the step below
-    const ao = new THREE.Mesh(track(new THREE.PlaneGeometry(stepW, 0.6)), track(new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.35, depthWrite: false })))
-    ao.rotation.x = -Math.PI / 2
-    ao.position.set(0, (d - 1) * STEP_H + 0.004, front + 0.22)
-    ao.scale.set(1, 1, 1)
-    scene.add(step, nose, ao)
+    const nose = new THREE.Mesh(track(new THREE.BoxGeometry(stepW + 0.02, 0.03, 0.035)), brass)
+    nose.position.set(0, h - 0.015, front + 0.005)
+    scene.add(step, nose)
   }
 
-  // ── The exhibition title, in gilt on the wall ──────────────────────────────────────────────────
-  const titleW = Math.min(Math.max(cols, 2.2) * SPACING_X * 0.92, 6.4)
-  const topPinY = (rows - 1) * STEP_H + PLINTH_H + PIN_GAP + 1.2
-  const titleMat = track(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0 }))
-  const title = new THREE.Mesh(track(new THREE.PlaneGeometry(titleW, titleW / 4.4)), titleMat)
-  const titleY = topPinY + 0.45 + titleW / 8.8
-  title.position.set(0, titleY, wallZ + 0.01)
-  scene.add(title)
-  engravedFont().then((font) => {
-    if (disposed) return
-    titleMat.map = track(titleTexture(ownerTitle, font))
-    titleMat.opacity = 1
-    titleMat.needsUpdate = true
-    // the plaques too, now the engraved face is ready
-    for (const r of rigs) addPlaque(r, font)
-    invalidate()
-  })
-  // A soft light on the title from above
-  const titleWash = new THREE.Mesh(track(new THREE.PlaneGeometry(titleW * 1.5, titleW * 0.55)),
-    track(new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffe3b0, transparent: true, opacity: 0.11, blending: THREE.AdditiveBlending, depthWrite: false })))
-  titleWash.position.set(0, titleY + 0.05, wallZ + 0.005)
-  scene.add(titleWash)
-
-  // ── Plinths, lights and plaques ────────────────────────────────────────────────────────────────
-  const marble = track(new THREE.MeshStandardMaterial({ map: marbleTex, roughness: 0.32, metalness: 0, envMapIntensity: 0.6 }))
-  const marbleDim = track(new THREE.MeshStandardMaterial({ map: marbleTex, color: 0x9c9a95, roughness: 0.4, envMapIntensity: 0.3 }))
-  const baseGeo = track(new RoundedBoxGeometry(0.94, 0.12, 0.94, 3, 0.025))
-  const shaftGeo = track(new RoundedBoxGeometry(0.78, PLINTH_H - 0.12 - 0.08, 0.78, 3, 0.02))
-  const capGeo = track(new RoundedBoxGeometry(0.9, 0.08, 0.9, 3, 0.02))
-  const trimGeo = track(new THREE.BoxGeometry(0.8, 0.016, 0.8))
-  const beamGeo = track(new THREE.CylinderGeometry(0.07, 0.6, 1, 32, 1, true))
+  // ── Plinths and their lights ───────────────────────────────────────────────────────────────────
+  const marble = track(new THREE.MeshPhysicalMaterial({ map: marbleTex, roughness: 0.2, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.12, envMapIntensity: 0.9 }))
+  const baseGeo = track(new RoundedBoxGeometry(0.86, 0.1, 0.86, 3, 0.02))
+  const shaftGeo = track(new RoundedBoxGeometry(0.72, PLINTH_H - 0.1 - 0.07, 0.72, 3, 0.018))
+  const capGeo = track(new RoundedBoxGeometry(0.84, 0.07, 0.84, 3, 0.018))
+  const trimGeo = track(new THREE.BoxGeometry(0.74, 0.014, 0.74))
+  const beamGeo = track(new THREE.CylinderGeometry(0.03, 0.5, 1, 36, 1, true))
   beamGeo.translate(0, -0.5, 0) // hangs from its top
-  const poolGeo = track(new THREE.PlaneGeometry(1, 1))
+  const quad = track(new THREE.PlaneGeometry(1, 1))
+  const down = new THREE.Vector3(0, -1, 0)
 
   for (const r of rigs) {
     const locked = r.spot.kind === 'locked'
     const g = new THREE.Group()
     g.position.set(r.x, r.y, r.z)
     scene.add(g)
-    const mat = locked ? marbleDim : marble
-    const base = new THREE.Mesh(baseGeo, mat); base.position.y = 0.06
-    const shaft = new THREE.Mesh(shaftGeo, mat); shaft.position.y = 0.12 + (PLINTH_H - 0.2) / 2
-    const cap = new THREE.Mesh(capGeo, mat); cap.position.y = PLINTH_H - 0.04
-    const trim = new THREE.Mesh(trimGeo, brass); trim.position.y = PLINTH_H - 0.085
+    const base = new THREE.Mesh(baseGeo, marble); base.position.y = 0.05
+    const shaft = new THREE.Mesh(shaftGeo, marble); shaft.position.y = 0.1 + (PLINTH_H - 0.17) / 2
+    const cap = new THREE.Mesh(capGeo, marble); cap.position.y = PLINTH_H - 0.035
+    const trim = new THREE.Mesh(trimGeo, brass); trim.position.y = PLINTH_H - 0.075
     g.add(base, shaft, cap, trim)
-
-    // contact shadow on the floor
-    const contact = new THREE.Mesh(poolGeo, track(new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.75, depthWrite: false })))
-    contact.rotation.x = -Math.PI / 2
-    contact.scale.set(1.7, 1.7, 1)
-    contact.position.y = 0.003
-    g.add(contact)
-
-    if (!locked) {
-      // the spotlight: a faint beam from above, a pool on the plinth top, a pool on the floor in front
-      const beamMat = track(beamMaterial(0xffe2b0, 0.075))
-      const beam = new THREE.Mesh(beamGeo, beamMat)
-      const beamTop = 4.6
-      beam.position.y = PLINTH_H + beamTop
-      beam.scale.set(1, beamTop, 1)
-      g.add(beam)
-      const topPool = new THREE.Mesh(poolGeo, track(new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false })))
-      topPool.rotation.x = -Math.PI / 2
-      topPool.scale.set(0.9, 0.9, 1)
-      topPool.position.y = PLINTH_H + 0.002
-      const floorPool = new THREE.Mesh(poolGeo, track(new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd9a0, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false })))
-      floorPool.rotation.x = -Math.PI / 2
-      floorPool.scale.set(2.2, 1.5, 1)
-      floorPool.position.set(0, 0.006, 0.55)
-      g.add(topPool, floorPool)
-      r.glow.push(beamMat, topPool.material as THREE.Material, floorPool.material as THREE.Material)
-    }
-
-    // a wash of light on the wall behind the back row
-    if (r.z === backZ) {
-      const wash = new THREE.Mesh(poolGeo, track(new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd9a8, transparent: true, opacity: locked ? 0.03 : 0.085, blending: THREE.AdditiveBlending, depthWrite: false })))
-      wash.scale.set(1.9, 3.4, 1)
-      wash.position.set(r.x, r.y + PLINTH_H + 0.9, wallZ + 0.004)
-      scene.add(wash)
-    }
 
     r.pinHolder.position.y = PLINTH_H + PIN_GAP
     g.add(r.pinHolder)
 
+    if (!locked) {
+      // The spotlight: high in front, aimed at where the pin floats
+      const aim = new THREE.Vector3(r.x, r.y + PLINTH_H + PIN_GAP + PIN_SIZE * 0.42, r.z)
+      const from = new THREE.Vector3(r.x * 1.05, aim.y + 3.2, r.z + 1.7)
+      const empty = r.spot.kind === 'empty'
+      const light = new THREE.SpotLight(SPOT_COLOR, 0, 5.2, 0.3, 0.8, 2) // reaches its own pin, not the row behind
+      light.position.copy(from)
+      light.target.position.copy(aim)
+      scene.add(light, light.target)
+      r.light = light
+      r.lightBase = SPOT_POWER * (empty ? 0.32 : 1)
+      // the beam you can see in the haze
+      const beamMat = track(beamMaterial(SPOT_COLOR, empty ? 0.03 : 0.07))
+      const beam = new THREE.Mesh(beamGeo, beamMat)
+      const dir = aim.clone().sub(from)
+      const len = dir.length() + 0.9
+      beam.position.copy(from)
+      beam.quaternion.setFromUnitVectors(down, dir.normalize())
+      beam.scale.set(1, len, 1)
+      scene.add(beam)
+      r.beam = beamMat
+    }
+
+    // a halo of light on the wall behind the back row — the pins stand out against it
+    if (r.z === backZ && !locked) {
+      const halo = new THREE.Mesh(quad, track(new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffcf96, transparent: true, opacity: r.spot.kind === 'empty' ? 0.035 : 0.09, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })))
+      halo.scale.set(2.3, 2.6, 1)
+      halo.position.set(r.x, r.y + PLINTH_H + 0.9, wallZ + 0.005)
+      scene.add(halo)
+    }
+
     if (r.spot.kind === 'pin') {
-      // the pin's shadow on the plinth top
-      const sh = new THREE.Mesh(poolGeo, track(new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0, depthWrite: false })))
-      sh.rotation.x = -Math.PI / 2
-      sh.position.y = PLINTH_H + 0.004
-      g.add(sh)
-      r.shadow = sh
+      {
+        const sh = new THREE.Mesh(quad, track(new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0, depthWrite: false })))
+        sh.rotation.x = -Math.PI / 2
+        sh.position.y = PLINTH_H + 0.004
+        g.add(sh)
+        r.shadow = sh
+      }
     } else if (r.spot.kind === 'empty') {
-      // an empty spot: a gold dashed ring with a + on the plinth top, gently pulsing
-      const ring = new THREE.Mesh(poolGeo, track(new THREE.MeshBasicMaterial({ map: track(ringTexture()), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false })))
+      // an empty spot: a faint gold ring on the plinth top and a + floating where a pin would be
+      const ring = new THREE.Mesh(quad, track(new THREE.MeshBasicMaterial({ map: track(ringTexture()), transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false })))
       ring.rotation.x = -Math.PI / 2
-      ring.scale.set(0.8, 0.8, 1)
+      ring.scale.set(0.62, 0.62, 1)
       ring.position.y = PLINTH_H + 0.005
       g.add(ring)
       r.ring = ring
-      // and a gold + floating where a pin would be, facing you
-      const plus = new THREE.Mesh(poolGeo, track(new THREE.MeshBasicMaterial({ map: track(plusTexture()), transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false })))
-      plus.scale.set(0.62, 0.62, 1)
-      plus.position.y = 0.45
+      const plus = new THREE.Mesh(quad, track(new THREE.MeshBasicMaterial({ map: track(plusTexture()), transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false })))
+      plus.scale.set(0.44, 0.44, 1)
+      plus.position.y = 0.5
       r.pinHolder.add(plus)
       r.plus = plus
-      r.glow.push(plus.material as THREE.Material)
-      r.glow.push(ring.material as THREE.Material)
     } else {
-      // a Premium spot: a velvet rope on two brass posts across its front
       g.add(velvetRope(brass, track))
     }
   }
 
   // A brass plaque on each plinth's front, engraved (drawn once the engraved font is in)
-  function addPlaque(r: SpotRig, font: string) {
-    const text = r.spot.kind === 'pin'
-      ? { name: r.spot.def.name, sub: r.spot.earnedAt ? `Earned ${new Date(r.spot.earnedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}` : 'Haven Badge' }
-      : r.spot.kind === 'empty' ? { name: 'Add a pin', sub: 'Empty spot' } : { name: 'Premium spot', sub: 'Haven Premium', crown: true }
-    const tex = track(plaqueTexture(text.name, text.sub, font, 'crown' in text))
-    tex.anisotropy = aniso
-    const plaque = new THREE.Mesh(track(new THREE.PlaneGeometry(0.58, 0.58 / 2.6)),
-      track(new THREE.MeshStandardMaterial({ map: tex, metalness: 0.75, roughness: 0.38, envMapIntensity: 1.2, color: r.spot.kind === 'locked' ? 0x9a9080 : 0xffffff })))
-    plaque.position.set(r.x, r.y + PLINTH_H * 0.6, r.z + 0.39 + 0.004)
-    scene.add(plaque)
-  }
+  engravedFont().then((font) => {
+    if (disposed) return
+    for (const r of rigs) {
+      const text = r.spot.kind === 'pin'
+        ? { name: r.spot.def.name, sub: r.spot.earnedAt ? `Earned ${new Date(r.spot.earnedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}` : 'Haven Badge', crown: false }
+        : r.spot.kind === 'empty' ? { name: 'Add a pin', sub: 'Empty spot', crown: false } : { name: 'Premium spot', sub: 'Haven Premium', crown: true }
+      const tex = track(plaqueTexture(text.name, text.sub, font, text.crown))
+      tex.anisotropy = aniso
+      const plaque = new THREE.Mesh(track(new THREE.PlaneGeometry(0.54, 0.54 / 2.6)),
+        track(new THREE.MeshStandardMaterial({ map: tex, metalness: 0.8, roughness: 0.34, envMapIntensity: 1.3 })))
+      plaque.position.set(r.x, r.y + PLINTH_H * 0.6, r.z + 0.36 + 0.004)
+      scene.add(plaque)
+    }
+    invalidate()
+  })
 
-  // ── Camera: framed so every plinth, pin and the title fit, looking slightly down ──────────────
-  const camera = new THREE.PerspectiveCamera(COARSE ? 26 : 23, mount.clientWidth / mount.clientHeight, 0.1, 80)
+  // ── Dust in the air, drifting slowly through the light ─────────────────────────────────────────
+  const DUST = COARSE ? 160 : 420
+  const dustPos = new Float32Array(DUST * 3)
+  const dustRand = rng(5)
+  const spanX = Math.max(cols, 2) * SPACING_X + 1, spanY = rows * STEP_H + 3.2, spanZ = rows * ROW_DEPTH + 1.5
+  for (let i = 0; i < DUST; i++) {
+    dustPos[i * 3] = (dustRand() - 0.5) * spanX
+    dustPos[i * 3 + 1] = dustRand() * spanY
+    dustPos[i * 3 + 2] = wallZ + 0.3 + dustRand() * spanZ
+  }
+  const dustGeo = track(new THREE.BufferGeometry())
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3))
+  const dust = new THREE.Points(dustGeo, track(new THREE.PointsMaterial({
+    map: glowTex, color: 0xffe2b8, size: 0.028, sizeAttenuation: true, transparent: true, opacity: 0.5,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  })))
+  scene.add(dust)
+
+  // ── Camera: low and close, the pins filling the frame, the plinths falling away below ───────────
+  const camera = new THREE.PerspectiveCamera(COARSE ? 32 : 28, mount.clientWidth / mount.clientHeight, 0.1, 60)
   const keyPoints: THREE.Vector3[] = []
   for (const r of rigs) {
-    keyPoints.push(new THREE.Vector3(r.x - 0.6, r.y, r.z + 0.55), new THREE.Vector3(r.x + 0.6, r.y, r.z + 0.55),
-      new THREE.Vector3(r.x - 0.6, r.y + PLINTH_H + PIN_GAP + 1.25, r.z), new THREE.Vector3(r.x + 0.6, r.y + PLINTH_H + PIN_GAP + 1.25, r.z))
+    const top = r.y + PLINTH_H + PIN_GAP + PIN_SIZE * 1.12
+    keyPoints.push(new THREE.Vector3(r.x - 0.7, top, r.z), new THREE.Vector3(r.x + 0.7, top, r.z),
+      new THREE.Vector3(r.x - 0.45, r.y + PLINTH_H * 0.42, r.z + 0.4), new THREE.Vector3(r.x + 0.45, r.y + PLINTH_H * 0.42, r.z + 0.4))
   }
-  keyPoints.push(new THREE.Vector3(-titleW / 2, titleY + titleW / 8.8 + 0.12, wallZ), new THREE.Vector3(titleW / 2, titleY + titleW / 8.8 + 0.12, wallZ))
-  keyPoints.push(new THREE.Vector3(0, 0, 1.05)) // a strip of floor in front of the first row
+  // room at the top for the title card
+  const TOP = 0.66, BOTTOM = -0.99, SIDE = 0.95
   const fit = () => {
     const w = mount.clientWidth, h = mount.clientHeight
     camera.aspect = w / h
     camera.updateProjectionMatrix()
-    const dir = new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(19)), Math.cos(THREE.MathUtils.degToRad(19)))
-    const box = new THREE.Box3().setFromPoints(keyPoints)
-    const target = box.getCenter(new THREE.Vector3())
+    const pitch = THREE.MathUtils.degToRad(10)
+    const dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch))
+    const target = new THREE.Box3().setFromPoints(keyPoints).getCenter(new THREE.Vector3())
     const v = new THREE.Vector3()
     const measure = (d: number) => {
       camera.position.copy(target).addScaledVector(dir, d)
@@ -418,38 +449,53 @@ function createStage(
       }
       return { minX, maxX, minY, maxY }
     }
-    // centre it vertically, then find the nearest distance where everything fits
-    for (let pass = 0; pass < 3; pass++) {
-      let lo = 2, hi = 80
-      for (let k = 0; k < 30; k++) {
-        const mid = (lo + hi) / 2
-        const m = measure(mid)
-        if (m.minX < -0.93 || m.maxX > 0.93 || m.minY < -0.9 || m.maxY > 0.9) lo = mid; else hi = mid
-      }
-      const m = measure(hi)
-      // shift the target so the content sits centred in the frame
-      const shiftY = ((m.minY + m.maxY) / 2) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * hi
-      target.y += shiftY
+    const fits = (m: ReturnType<typeof measure>) => m.minX >= -SIDE && m.maxX <= SIDE && m.minY >= BOTTOM && m.maxY <= TOP
+    const nearest = () => { let lo = 1.5, hi = 60; for (let k = 0; k < 32; k++) { const mid = (lo + hi) / 2; if (fits(measure(mid))) hi = mid; else lo = mid } return hi }
+    // nudge the aim so the content sits between TOP and BOTTOM, then come as close as it allows
+    for (let pass = 0; pass < 4; pass++) {
+      const d = nearest()
+      const m = measure(d)
+      const off = (m.minY + m.maxY) / 2 - (TOP + BOTTOM) / 2
+      target.y += off * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * d
     }
-    const final = (() => { let lo = 2, hi = 80; for (let k = 0; k < 30; k++) { const mid = (lo + hi) / 2; const m = measure(mid); if (m.minX < -0.93 || m.maxX > 0.93 || m.minY < -0.9 || m.maxY > 0.9) lo = mid; else hi = mid } return hi })()
-    measure(final)
+    const dist = nearest()
+    measure(dist)
+    // the haze starts just behind the front row however far the camera had to stand back
+    const fog = scene.fog as THREE.Fog
+    fog.near = dist * 1.0
+    fog.far = dist * 2.6
     reportRects()
   }
 
-  // The screen box of each spot (plinth and pin) for the click buttons over it
+  // The screen box of each spot (its pin and the top of its plinth) for the click buttons over it
   function reportRects() {
     const w = mount.clientWidth, h = mount.clientHeight
     const v = new THREE.Vector3()
     onRects(rigs.map((r) => {
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
-      for (const [dx, dy, dz] of [[-0.5, 0, 0.5], [0.5, 0, 0.5], [-0.55, PLINTH_H + PIN_GAP + r.pinH + 0.05, 0], [0.55, PLINTH_H + PIN_GAP + r.pinH + 0.05, 0]]) {
+      const top = PLINTH_H + PIN_GAP + r.pinH + 0.04
+      for (const [dx, dy, dz] of [[-0.45, PLINTH_H * 0.4, 0.4], [0.45, PLINTH_H * 0.4, 0.4], [-0.62, top, 0], [0.62, top, 0]]) {
         v.set(r.x + dx, r.y + dy, r.z + dz).project(camera)
         const sx = (v.x + 1) / 2 * w, sy = (1 - v.y) / 2 * h
         minX = Math.min(minX, sx); maxX = Math.max(maxX, sx); minY = Math.min(minY, sy); maxY = Math.max(maxY, sy)
       }
-      return { left: minX, top: minY, width: maxX - minX, height: maxY - minY }
+      return { left: minX, top: Math.max(0, minY), width: maxX - minX, height: Math.min(h, maxY) - Math.max(0, minY) }
     }))
   }
+
+  // ── Post: a soft glow on the brightest highlights, then the vignette and grain ──────────────────
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: COARSE ? 2 : 4 })
+  const composer = new EffectComposer(renderer, rt)
+  composer.setPixelRatio(dpr)
+  composer.setSize(mount.clientWidth, mount.clientHeight)
+  composer.addPass(new RenderPass(scene, camera))
+  const clampPass = new ShaderPass(ClampShader)
+  composer.addPass(clampPass)
+  const bloom = new UnrealBloomPass(new THREE.Vector2(mount.clientWidth / 2, mount.clientHeight / 2), 0.3, 0.55, 0.9)
+  composer.addPass(bloom)
+  composer.addPass(new OutputPass())
+  const film = new ShaderPass(FilmShader)
+  composer.addPass(film)
 
   // ── The pins: built one at a time, front row first ─────────────────────────────────────────────
   let disposed = false
@@ -470,22 +516,24 @@ function createStage(
       if (disposed) { disposeObject(obj); return }
       shrinkTextures(obj, COARSE ? 512 : 1024)
       // No see-through clear gems here: three.js's transmission pass came out black on these pins at
-      // random in a room this size, and it costs a whole extra render of the scene every frame. At a
+      // random in a room like this, and it costs a whole extra render of the scene every frame. At a
       // plinth's distance they read the same; the inspect view keeps the real glass.
       obj.traverse((o) => {
-        const m = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined
+        const mesh = o as THREE.Mesh
+        if (!mesh.isMesh) return
+        const m = mesh.material as THREE.MeshPhysicalMaterial
         if (m && 'transmission' in m && m.transmission > 0) { m.transmission = 0; m.needsUpdate = true }
       })
       // centred, and sized like the pin book (each badge's Display size, pinDrawSize)
       const box = new THREE.Box3().setFromObject(obj)
       const size = box.getSize(new THREE.Vector3())
       const centre = box.getCenter(new THREE.Vector3())
-      const target = 1.02 * Math.min(1.3, pinDrawSize(s.def, 1))
-      const k = target / Math.max(size.x, size.y, 0.01)
+      const k = (PIN_SIZE * Math.min(1.2, pinDrawSize(s.def, 1))) / Math.max(size.x, size.y, 0.01)
       const wrap = new THREE.Group()
       obj.position.sub(centre)
       wrap.add(obj)
-      wrap.scale.setScalar(k)
+      r.pinScale = k
+      wrap.scale.setScalar(0.0001)
       r.pinH = size.y * k
       wrap.position.y = r.pinH / 2
       r.pin = wrap
@@ -506,6 +554,7 @@ function createStage(
   let settle = 2
   function invalidate() { settle = Math.max(settle, 2); kick() }
   const easeOutBack = (t: number) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2)
+  const lightsUp = { v: 0 } // the room's lights fade up when it first shows
 
   function frame() {
     raf = 0
@@ -513,46 +562,52 @@ function createStage(
     const dt = Math.min(clock.getDelta(), 0.05)
     const t = clock.elapsedTime
     let busy = !REDUCED
+    if (lightsUp.v < 1) { lightsUp.v = REDUCED ? 1 : Math.min(1, lightsUp.v + dt / 1.4); busy = true }
+    const up = lightsUp.v * lightsUp.v * (3 - 2 * lightsUp.v)
     for (const r of rigs) {
       r.hover += ((r.hovered ? 1 : 0) - r.hover) * Math.min(1, dt * 7)
       if (Math.abs((r.hovered ? 1 : 0) - r.hover) > 0.002) busy = true
+      if (r.light) r.light.intensity = r.lightBase * up * (1 + r.hover * 0.6)
+      if (r.beam) r.beam.uniforms.opacity.value = (r.beam.userData.base ??= r.beam.uniforms.opacity.value) * up * (1 + r.hover * 0.8)
       if (r.pin) {
         if (r.appear < 1) { r.appear = Math.min(1, r.appear + dt / 0.9); busy = true }
         const a = REDUCED ? 1 : easeOutBack(r.appear)
-        // swaying slowly side to side (its face always toward you — a full turn showed mostly the dark
-        // backs); hovered, it eases round to face you square
+        // swaying slowly side to side, its face always toward you; hovered, it turns square to you
         r.sway += dt * (r.hovered ? 0 : 1)
-        const want = REDUCED ? -0.3 : r.hovered ? 0 : Math.sin(r.sway * (Math.PI * 2 / 9) + r.phase) * 0.62
+        const want = REDUCED ? -0.28 : r.hovered ? 0 : Math.sin(r.sway * (Math.PI * 2 / 10) + r.phase) * 0.55
         r.angle += (want - r.angle) * Math.min(1, dt * (r.hovered ? 5 : 3))
-        const bob = REDUCED ? 0 : Math.sin(t * (Math.PI * 2 / 4.6) + r.phase) * 0.045
-        const lift = bob + r.hover * 0.1 + (1 - Math.min(1, r.appear * 1.4)) * -0.25
+        const bob = REDUCED ? 0 : Math.sin(t * (Math.PI * 2 / 5) + r.phase) * 0.035
+        const lift = bob + r.hover * 0.08 + (1 - Math.min(1, r.appear * 1.4)) * -0.2
         r.pin.rotation.y = r.angle
         r.pin.position.y = r.pinH / 2 + lift
-        r.pin.scale.setScalar((r.pin.userData.k ??= r.pin.scale.x) * Math.max(0.0001, a))
+        r.pin.scale.setScalar(r.pinScale * Math.max(0.0001, a))
         if (r.shadow) {
           const height = PIN_GAP + lift + 0.05
-          const s = 0.75 * (1.05 - height * 0.9)
+          const s = 0.7 * (1.05 - height * 0.9)
           r.shadow.scale.set(s, s * 0.8, 1)
-          ;(r.shadow.material as THREE.MeshBasicMaterial).opacity = 0.55 * Math.min(1, r.appear * 2) * (1.15 - height)
+          ;(r.shadow.material as THREE.MeshBasicMaterial).opacity = 0.6 * Math.min(1, r.appear * 2) * (1.15 - height)
         }
       }
-      if (r.ring) {
-        const m = r.ring.material as THREE.MeshBasicMaterial
-        m.opacity = (REDUCED ? 0.75 : 0.62 + Math.sin(t * 2.1 + r.phase) * 0.18) + r.hover * 0.25
-        if (!REDUCED) r.ring.rotation.z = t * 0.15
-      }
       if (r.plus) {
-        r.plus.position.y = 0.45 + (REDUCED ? 0 : Math.sin(t * (Math.PI * 2 / 4.6) + r.phase) * 0.05) + r.hover * 0.06
-        ;(r.plus.material as THREE.MeshBasicMaterial).opacity = 0.75 + r.hover * 0.25
+        r.plus.position.y = 0.5 + (REDUCED ? 0 : Math.sin(t * (Math.PI * 2 / 5) + r.phase) * 0.04) + r.hover * 0.05
+        ;(r.plus.material as THREE.MeshBasicMaterial).opacity = (0.4 + r.hover * 0.5) * up
       }
-      if (r.spot.kind === 'pin') r.glow.forEach((m) => {
-        const u = (m as THREE.ShaderMaterial).uniforms?.opacity
-        const base: number = (m.userData.base ??= u ? u.value : m.opacity)
-        const v = base * (1 + r.hover * (u ? 0.9 : 0.6))
-        if (u) u.value = v; else m.opacity = v
-      })
+      if (r.ring) {
+        ;(r.ring.material as THREE.MeshBasicMaterial).opacity = ((REDUCED ? 0.4 : 0.34 + Math.sin(t * 2 + r.phase) * 0.1) + r.hover * 0.35) * up
+        if (!REDUCED) r.ring.rotation.z = t * 0.12
+      }
     }
-    renderer.render(scene, camera)
+    // the dust drifts up and sideways, wrapping round
+    if (!REDUCED) {
+      for (let i = 0; i < DUST; i++) {
+        dustPos[i * 3 + 1] += dt * (0.025 + (i % 7) * 0.004)
+        dustPos[i * 3] += Math.sin(t * 0.3 + i) * dt * 0.012
+        if (dustPos[i * 3 + 1] > spanY) dustPos[i * 3 + 1] = 0
+      }
+      dustGeo.attributes.position.needsUpdate = true
+    }
+    film.uniforms.time.value = t
+    composer.render()
     if (settle > 0) settle--
     if (busy || settle > 0) raf = requestAnimationFrame(frame)
   }
@@ -566,6 +621,7 @@ function createStage(
   document.addEventListener('visibilitychange', onVis)
   const ro = new ResizeObserver(() => {
     renderer.setSize(mount.clientWidth, mount.clientHeight)
+    composer.setSize(mount.clientWidth, mount.clientHeight)
     fit()
     invalidate()
   })
@@ -590,13 +646,61 @@ function createStage(
       io.disconnect()
       ro.disconnect()
       document.removeEventListener('visibilitychange', onVis)
-      for (const r of rigs) if (r.pin) disposeObject(r.pin)
+      for (const r of rigs) {
+        if (r.pin) disposeObject(r.pin)
+      }
       disposables.forEach((d) => d.dispose())
+      bloom.dispose()
+      film.dispose()
+      clampPass.dispose()
+      composer.dispose()
+      rt.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
       renderer.domElement.remove()
     },
   }
+}
+
+// Black marble with fine grey and gold veins
+function blackMarbleTexture() {
+  const S = 512
+  const c = document.createElement('canvas')
+  c.width = c.height = S
+  const ctx = c.getContext('2d')!
+  const rand = rng(17)
+  ctx.fillStyle = '#121212'
+  ctx.fillRect(0, 0, S, S)
+  for (let i = 0; i < 60; i++) {
+    const x = rand() * S, y = rand() * S, r = 30 + rand() * 110
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r)
+    g.addColorStop(0, rand() > 0.5 ? 'rgba(40,40,42,0.5)' : 'rgba(6,6,6,0.5)')
+    g.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(x - r, y - r, r * 2, r * 2)
+  }
+  const vein = (color: string, width: number, n: number) => {
+    for (let i = 0; i < n; i++) {
+      ctx.strokeStyle = color
+      ctx.lineWidth = width * (0.5 + rand())
+      ctx.beginPath()
+      let x = rand() * S, y = -20
+      ctx.moveTo(x, y)
+      while (y < S + 20) {
+        const nx = x + (rand() - 0.5) * 80, ny = y + 18 + rand() * 50
+        ctx.quadraticCurveTo(x + (rand() - 0.5) * 60, (y + ny) / 2, nx, ny)
+        x = nx; y = ny
+      }
+      ctx.stroke()
+    }
+  }
+  ctx.filter = 'blur(1.4px)'
+  vein('rgba(150,150,150,0.16)', 2.4, 6)
+  ctx.filter = 'blur(0.5px)'
+  vein('rgba(190,190,190,0.2)', 0.7, 9)
+  vein('rgba(196,150,70,0.32)', 0.9, 5)
+  ctx.filter = 'none'
+  return canvasTex(c)
 }
 
 // ── Pieces ──────────────────────────────────────────────────────────────────────────────────────────
@@ -641,7 +745,8 @@ function beamMaterial(color: number, opacity: number) {
       varying float vY; varying vec3 vN; varying vec3 vV;
       void main() {
         float edge = pow(abs(dot(normalize(vN), normalize(vV))), 2.0);
-        float fall = smoothstep(1.0, 0.55, vY) * (0.35 + 0.65 * (1.0 - vY));
+        // invisible near the lamp (so a front-row beam never veils the row behind), strongest just above the pin
+        float fall = smoothstep(0.35, 0.8, vY) * smoothstep(1.0, 0.86, vY);
         gl_FragColor = vec4(color, opacity * edge * fall);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -722,47 +827,6 @@ function radialTexture(stops: Array<[number, string]>) {
 // A seeded random, so every visit draws the same marble and wood
 function rng(seed: number) {
   return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646 }
-}
-
-// Cream marble with soft grey and faint gold veins
-function marbleTexture() {
-  const S = 512
-  const c = document.createElement('canvas')
-  c.width = c.height = S
-  const ctx = c.getContext('2d')!
-  const rand = rng(7)
-  ctx.fillStyle = '#efe7d6'
-  ctx.fillRect(0, 0, S, S)
-  for (let i = 0; i < 70; i++) {
-    const x = rand() * S, y = rand() * S, r = 20 + rand() * 90
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r)
-    g.addColorStop(0, rand() > 0.6 ? 'rgba(220,211,194,0.22)' : 'rgba(255,252,244,0.45)')
-    g.addColorStop(1, 'rgba(0,0,0,0)')
-    ctx.fillStyle = g
-    ctx.fillRect(x - r, y - r, r * 2, r * 2)
-  }
-  const vein = (color: string, width: number, n: number) => {
-    for (let i = 0; i < n; i++) {
-      ctx.strokeStyle = color
-      ctx.lineWidth = width * (0.5 + rand())
-      ctx.beginPath()
-      let x = rand() * S, y = -20
-      ctx.moveTo(x, y)
-      while (y < S + 20) {
-        const nx = x + (rand() - 0.5) * 70, ny = y + 20 + rand() * 50
-        ctx.quadraticCurveTo(x + (rand() - 0.5) * 50, (y + ny) / 2, nx, ny)
-        x = nx; y = ny
-      }
-      ctx.stroke()
-    }
-  }
-  ctx.filter = 'blur(1.5px)'
-  vein('rgba(120,112,100,0.28)', 2.2, 7)
-  ctx.filter = 'blur(0.6px)'
-  vein('rgba(110,100,88,0.35)', 0.8, 10)
-  vein('rgba(176,138,64,0.28)', 0.9, 4)
-  ctx.filter = 'none'
-  return canvasTex(c)
 }
 
 // Dark polished walnut planks with grain and seams
@@ -884,49 +948,6 @@ function drawSpaced(ctx: CanvasRenderingContext2D, text: string, x: number, y: n
   const total = widths.reduce((a, b) => a + b, 0) + spacing * (text.length - 1)
   let cx = x - total / 2
   ;Array.from(text).forEach((ch, i) => { ctx.fillText(ch, cx + widths[i] / 2, y); cx += widths[i] + spacing })
-}
-
-// The exhibition title in gilt: a small letter-spaced line, the collection's name, a rule with a diamond
-function titleTexture(ownerTitle: string, font: string) {
-  const W = 2048, H = Math.round(2048 / 4.4)
-  const c = document.createElement('canvas')
-  c.width = W; c.height = H
-  const ctx = c.getContext('2d')!
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  const gilt = (y0: number, y1: number) => {
-    const g = ctx.createLinearGradient(0, y0, 0, y1)
-    g.addColorStop(0, '#f6dc94'); g.addColorStop(0.45, '#d4a64a'); g.addColorStop(0.55, '#b9862e'); g.addColorStop(1, '#e8c26e')
-    return g
-  }
-  // small line
-  ctx.font = `500 50px ${font}`
-  ctx.fillStyle = 'rgba(232,196,120,0.85)'
-  drawSpaced(ctx, 'THE HAVEN GALLERY', W / 2, H * 0.17, 18)
-  // the name
-  const size = fitFont(ctx, ownerTitle, 700, font, 196, W * 0.94)
-  ctx.font = `700 ${size}px ${font}`
-  const y = H * 0.55
-  ctx.fillStyle = 'rgba(0,0,0,0.45)'
-  ctx.fillText(ownerTitle, W / 2 + 4, y + 6) // cut into the wall
-  ctx.fillStyle = gilt(y - size / 2, y + size / 2)
-  ctx.fillText(ownerTitle, W / 2, y)
-  // the rule and diamond
-  const ry = H * 0.9
-  ctx.strokeStyle = 'rgba(214,170,84,0.8)'
-  ctx.lineWidth = 3
-  ctx.beginPath()
-  ctx.moveTo(W * 0.3, ry); ctx.lineTo(W / 2 - 26, ry)
-  ctx.moveTo(W / 2 + 26, ry); ctx.lineTo(W * 0.7, ry)
-  ctx.stroke()
-  ctx.fillStyle = '#d9ad55'
-  ctx.beginPath()
-  ctx.moveTo(W / 2, ry - 14); ctx.lineTo(W / 2 + 14, ry); ctx.lineTo(W / 2, ry + 14); ctx.lineTo(W / 2 - 14, ry)
-  ctx.closePath()
-  ctx.fill()
-  const t = canvasTex(c)
-  t.anisotropy = 4
-  return t
 }
 
 // A brass plaque, engraved: the name in the pin books' lettering, a small line under it

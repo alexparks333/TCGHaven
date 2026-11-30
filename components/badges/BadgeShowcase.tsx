@@ -139,7 +139,7 @@ export function BadgeShowcase({ badges, isMe, ownerName, ids, onChange, allowed 
         )}
         {/* the caption under the gallery */}
         {!(nothing && !isMe) && (
-          <div className="flex items-center justify-between gap-3 flex-wrap px-4 py-2.5 bg-[#16291f] border-t border-[#c99a3c]/25 text-[0.75rem] text-[#e9d6a6]/80">
+          <div className="flex items-center justify-between gap-3 flex-wrap px-4 py-2.5 bg-[#0b120f] border-t border-[#c99a3c]/20 text-[0.75rem] text-[#e9d6a6]/80">
             <span className="tracking-wide">
               {earned.length} {earned.length === 1 ? 'pin' : 'pins'} earned
               {isMe && <> · {filled} of {allowed} {allowed === 1 ? 'spot' : 'spots'} filled</>}
