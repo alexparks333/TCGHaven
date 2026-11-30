@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { X, Search, Loader2, ChevronDown, AlertCircle, Plus, Check, Award, ExternalLink } from 'lucide-react'
 import { useStore } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { newCardRef, saveCard, editCard as editCardInFirestore } from '@/lib/firebase/db'
 import { CONDITION_LABELS, GAME_LABELS, GAME_COLORS, hasPrintings, type Game, type Card, type Condition, type Edition, type Finish, type Language } from '@/lib/types'
@@ -110,7 +111,7 @@ function FadeScrollRow({ children, className }: { children: React.ReactNode; cla
 
 
 export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveError }: Props) {
-  const { addCard, updateCard, deleteCard, cards: allCards, pushCardUnlock, trackedGames } = useStore()
+  const { addCard, updateCard, deleteCard, cards: allCards, pushCardUnlock, trackedGames } = useStore(useShallow((s) => ({ addCard: s.addCard, updateCard: s.updateCard, deleteCard: s.deleteCard, cards: s.cards, pushCardUnlock: s.pushCardUnlock, trackedGames: s.trackedGames })))
   const { user } = useAuth()
   useScrollLock()
 

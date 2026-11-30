@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { X, Loader2, AlertCircle, Check, Plus } from 'lucide-react'
 import { useStore } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { newCardRef, saveCard } from '@/lib/firebase/db'
 import { CONDITION_LABELS, hasPrintings, type Card, type Condition, type Edition, type Finish, type Language } from '@/lib/types'
@@ -84,7 +85,7 @@ async function loadRows(m: ScanMatch): Promise<CardSearchResult[]> {
 export function ScanReviewDialog({ scanned, onClose }: { scanned: ScannedCard[]; onClose: () => void }) {
   useScrollLock(true)
   const { user } = useAuth()
-  const { addCard, cards: allCards, pushCardUnlock } = useStore()
+  const { addCard, cards: allCards, pushCardUnlock } = useStore(useShallow((s) => ({ addCard: s.addCard, cards: s.cards, pushCardUnlock: s.pushCardUnlock })))
 
   // The same card scanned twice is one row with quantity 2
   const [rows, setRows] = useState<Row[]>(() => {

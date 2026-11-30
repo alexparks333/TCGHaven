@@ -237,9 +237,9 @@ export function MobileHeader() {
     >
       <Link href="/" className="flex items-center gap-1.5">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.png" alt="" className="w-11 h-11 object-contain" />
+        <img src="/logo.webp" alt="" className="w-11 h-11 object-contain" />
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo-text.png" alt="TCGHaven" className="h-6 w-auto object-contain" />
+        <img src="/logo-text.webp" alt="TCGHaven" className="h-6 w-auto object-contain" />
       </Link>
       {/* Friends — on phones the sidebar's Friends card lives behind this button */}
       <Link

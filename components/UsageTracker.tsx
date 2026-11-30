@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { useFriends } from '@/components/friends/FriendsProvider'
 import { useStore } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import { inApp } from '@/lib/nativeApp'
 import { batchIsEmpty, emptyBatch, flushUsage, saveSummary, sectionOf, summarize, usageDay } from '@/lib/usage'
 
@@ -26,7 +27,7 @@ const SUMMARY_KEY = 'tcghaven-usage-summary'
 export function UsageTracker() {
   const { user, loading, dataLoading } = useAuth()
   const { friends, myBadges } = useFriends()
-  const { cards, soldCards } = useStore()
+  const { cards, soldCards } = useStore(useShallow((s) => ({ cards: s.cards, soldCards: s.soldCards })))
   const pathname = usePathname() ?? '/'
   const uid = user?.uid ?? null
   const platform: 'app' | 'web' = inApp() ? 'app' : 'web'

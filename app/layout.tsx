@@ -48,7 +48,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* LogoLoader (components/LogoLoader.tsx) is the app's loading screen — fetched up front
             so the logo is already there the first time a loader appears, not drawn in late. */}
         <link rel="preload" as="image" href="/logo-anim.webp" type="image/webp" />
-        <link rel="preload" as="image" href="/logo-text.png" />
+        <link rel="preload" as="image" href="/logo-text.webp" type="image/webp" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}

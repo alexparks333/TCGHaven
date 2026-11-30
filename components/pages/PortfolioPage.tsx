@@ -6,17 +6,25 @@ import { useState, useMemo, useEffect } from 'react'
 import { TrendingUp, TrendingDown, ArrowUpRight, Search, X, Clock, AlertTriangle, SlidersHorizontal } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useStore, portfolioGames } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import type { PriceStatus } from '@/lib/api/priceStatus'
 import { passesSlabFilter, type PortfolioSort } from '@/lib/firebase/preferences'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { cn, formatCurrency, formatPercent, openEbaySearch, cardIdentityKey } from '@/lib/utils'
 import { GAME_COLORS, GAME_LABELS, type Game } from '@/lib/types'
 import { entryBaseline } from '@/lib/entryBaseline'
-import { PortfolioPieChart } from '@/components/portfolio/PortfolioPieChart'
+import dynamic from 'next/dynamic'
 import { LogoLoader } from '@/components/LogoLoader'
 import { cardImage } from '@/lib/cardImage'
 import { CardName } from '@/components/CardName'
 import { displayCurrency } from '@/lib/currency'
+
+// The charts library (recharts, ~100 KB) loads with the chart, not with Portfolio — the home page
+// (2026-11-30 perf pass). Its placeholder keeps the chart's space so nothing jumps.
+const PortfolioPieChart = dynamic(() => import('@/components/portfolio/PortfolioPieChart').then((m) => m.PortfolioPieChart), {
+  ssr: false,
+  loading: () => <div className="min-h-[18rem]" aria-hidden />,
+})
 
 
 const TIME_LABELS: Record<string, string> = { 'entry': 'Since Entry', '1d': '24H', '7d': '7D', '30d': '30D', '365d': '1Y' }
@@ -38,7 +46,7 @@ export default function PortfolioPage() {
     soldCards, calcFloor, slabFilter, setSlabFilter, activeGames: filterGames, trackedGames, timeFrame, setTimeFrame,
     hiddenGroups, portfolioSort: sort, setPortfolioSort: setSort, includeSold, setIncludeSold,
     showFilters, setShowFilters,
-  } = useStore()
+  } = useStore(useShallow((s) => ({ cards: s.cards, priceBaselines: s.priceBaselines, gradedSources: s.gradedSources, priceStatus: s.priceStatus, priceLoad: s.priceLoad, soldCards: s.soldCards, calcFloor: s.calcFloor, slabFilter: s.slabFilter, setSlabFilter: s.setSlabFilter, activeGames: s.activeGames, trackedGames: s.trackedGames, timeFrame: s.timeFrame, setTimeFrame: s.setTimeFrame, hiddenGroups: s.hiddenGroups, portfolioSort: s.portfolioSort, setPortfolioSort: s.setPortfolioSort, includeSold: s.includeSold, setIncludeSold: s.setIncludeSold, showFilters: s.showFilters, setShowFilters: s.setShowFilters })))
   // Only games the user tracks (Inventory's game tabs) count toward anything on this page — see
   // portfolioGames() in lib/store.ts.
   const activeGames = useMemo(() => portfolioGames(filterGames, trackedGames), [filterGames, trackedGames])

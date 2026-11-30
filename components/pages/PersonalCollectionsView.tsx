@@ -12,6 +12,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { Loader2, Plus, Trash2, X, FolderHeart, Search } from 'lucide-react'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { useStore } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import {
   loadCollections, newCollectionRef, createCollection, deleteCollection, setCollectionCards,
   type PersonalCollection, type PersonalCollectionCard,
@@ -72,7 +73,7 @@ export function PersonalCollectionsView({
   onZoom: (el: HTMLElement, data: Omit<ZoomCardData, 'originRect'>) => void
 }) {
   const { user } = useAuth()
-  const { cards } = useStore()
+  const { cards } = useStore(useShallow((s) => ({ cards: s.cards })))
   const [collections, setCollections] = useState<PersonalCollection[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)

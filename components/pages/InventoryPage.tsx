@@ -6,6 +6,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { Plus, Search, Trash2, Edit2, AlertTriangle, CalendarDays, X, ChevronDown, DollarSign, Check, Filter, ScanLine } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useStore } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import { formatCurrency, openEbaySearch, localDateString, cardIdentityKey, RARITY_LABELS_BY_GAME, cardexHref } from '@/lib/utils'
 import { conditionLabel, GAME_COLORS, GAME_LABELS, type Game, type Card, type SoldCard } from '@/lib/types'
 import { CARDEX_RARITY_ORDER } from '@/lib/api/catalog'
@@ -66,7 +67,7 @@ export default function InventoryPage() {
   const {
     cards, deleteCard, addSoldCard, activeGame, setActiveGame, updateCard,
     trackedGames, setTrackedGames,
-  } = useStore()
+  } = useStore(useShallow((s) => ({ cards: s.cards, deleteCard: s.deleteCard, addSoldCard: s.addSoldCard, activeGame: s.activeGame, setActiveGame: s.setActiveGame, updateCard: s.updateCard, trackedGames: s.trackedGames, setTrackedGames: s.setTrackedGames })))
   const { user, dataLoading } = useAuth()
   const router = useRouter()
   // Mac keyboards say ⌘ for the recently-sold click (read after the first render, so server and browser agree)
@@ -130,7 +131,13 @@ export default function InventoryPage() {
   const [isSelling, setIsSelling] = useState(false)
   const [soldCelebration, setSoldCelebration] = useState<string | null>(null)
   const celebTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [holdProgress, setHoldProgress] = useState(0)
+  // The hold-to-sell fill is drawn straight onto its element each frame (a transform), not through
+  // state — state re-rendered this whole page 60 times a second during the hold (2026-11-30)
+  const holdFillRef = useRef<HTMLDivElement>(null)
+  const setHoldProgress = (pct: number) => {
+    const el = holdFillRef.current
+    if (el) el.style.transform = `scaleX(${pct / 100})`
+  }
   const holdRafRef = useRef<number | null>(null)
   const holdStartRef = useRef<number | null>(null)
   const holdFiredRef = useRef(false)
@@ -1175,8 +1182,9 @@ export default function InventoryPage() {
                     className="relative flex-1 py-2.5 px-4 bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold rounded-xl flex items-center justify-center gap-2 text-sm overflow-hidden select-none cursor-pointer"
                   >
                     <div
-                      className="absolute inset-y-0 left-0 bg-emerald-400/30 pointer-events-none"
-                      style={{ width: `${holdProgress}%`, transition: holdProgress === 0 ? 'none' : undefined }}
+                      ref={holdFillRef}
+                      className="absolute inset-0 origin-left bg-emerald-400/30 pointer-events-none"
+                      style={{ transform: 'scaleX(0)' }}
                     />
                     <DollarSign size={14} className="relative z-10" />
                     <span className="relative z-10">{isSelling ? 'SAVING…' : 'HOLD TO SELL'}</span>

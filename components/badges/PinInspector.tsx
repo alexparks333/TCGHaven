@@ -5,19 +5,15 @@ import { createPortal } from 'react-dom'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { X, Lock, Check, Move3d } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { badgeTier, nextTier, toNextTier, TIER_NAMES, type BadgeDef } from '@/lib/badges'
 import { badgeAsset } from '@/lib/badgeAssets'
 import { BadgeCards, BadgeCardsIcon } from './BadgeCards'
-import { BadgePin, PIN_SILHOUETTE, PIN_STAR, PIN_RIBBON } from './BadgePin'
-import { buildRelief, disposeRelief, type ReliefLook } from './pinRelief'
-import { reliefBuildKey } from '@/lib/reliefBuild'
-import { detailSlots, lenticularPictures, reliefSettings } from '@/lib/reliefStudio'
-import { assemblePin, addBackHardware, type PinBackId } from './pinBacks'
+import { BadgePin } from './BadgePin'
+import { buildRelief, type ReliefLook } from './pinRelief'
+import { addBackHardware, type PinBackId } from './pinBacks'
+import { applyReliefNormalMap, buildStandIn, disposeObject, loadPinModel, reliefArgs, svgToCanvas } from './pin3d'
 import { PolishingBar } from './pinInspectorLoader'
 import { haptic } from '@/lib/nativeApp'
 
@@ -30,9 +26,7 @@ import { haptic } from '@/lib/nativeApp'
 // (the art as its texture; rim reads as metal, the middle as glossy enamel), the star and ribbon
 // raised in relief, and a back with an engraved back stamp, a post and a clutch.
 
-
-const TEX_W = 1000
-const TEX_H = 1120 // the art's 100 × 112 viewBox
+// The pin itself is built in pin3d.ts (shared with the profile's Pin Display gallery).
 
 export default function PinInspector({ def, earnedAt, progress, onClose, mystery = false, embedded = false, cardsFor }: {
   def: BadgeDef
@@ -107,9 +101,8 @@ export default function PinInspector({ def, earnedAt, progress, onClose, mystery
         // No model: a relief built from the uploaded art — its shape from the Studio's saved build
         // while that was made from this art, finish map and hole settings
         setProg(0.3)
-        const key = reliefBuildKey(def.imageUrl, def.finishMapUrl, def.relief?.holeSmooth, def.relief?.artHoles)
-        const build = def.reliefBuildUrl && def.reliefBuildKey === key ? { url: badgeAsset(def.reliefBuildUrl)!, key } : undefined
-        stage.useRelief(badgeAsset(def.imageUrl)!, badgeAsset(def.depthMapUrl), { ...def.relief, tier: tier === 1 ? 1 : undefined, lenticular: def.relief ? lenticularPictures(reliefSettings(def.relief), def.imageUrl).map((set) => set.map((u) => badgeAsset(u)!)) : undefined, detailSlots: def.relief && def.detailMapUrl ? detailSlots(reliefSettings(def.relief)).slots : undefined }, badgeAsset(def.finishMapUrl), badgeAsset(def.detailMapUrl), build)
+        const a = reliefArgs(def, tier)
+        stage.useRelief(a.url, a.depthUrl, a.look, a.finishUrl, a.detailUrl, a.build)
           .then(() => (def.normalMapUrl ? stage?.setNormalMap(badgeAsset(def.normalMapUrl)!) : undefined))
           .then(done)
           .catch((e) => { setError(`Couldn't build the pin from the art: ${e.message}`); setLoading(false) })
@@ -118,6 +111,8 @@ export default function PinInspector({ def, earnedAt, progress, onClose, mystery
       }
     }).catch((e) => { setError(String(e)); setLoading(false) })
     return () => { disposed = true; stage?.dispose(); api.current = null }
+    // Rebuilt only when what the pin is made of changes (reliefArgs reads just these fields)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [def.model, def.imageUrl, def.normalMapUrl, def.depthMapUrl, def.relief, def.finishMapUrl, def.detailMapUrl, def.reliefBuildUrl, def.reliefBuildKey, def.pinBack, def.modelFrontPositiveZ, def.displayScale, mystery, tier])
 
   const [have, total] = progress ?? [0, def.slots.length]
@@ -301,15 +296,29 @@ function createStage(mount: HTMLDivElement, faceCanvas: HTMLCanvasElement, displ
     camera.aspect = w / h
     camera.updateProjectionMatrix()
     fit()
+    invalidate()
   }
   const ro = new ResizeObserver(resize)
   ro.observe(mount)
 
+  // Draw only when something changes (2026-11-30 perf pass): while it turns (auto-turn, or the
+  // controls' damping still settling), and for a few frames after anything else changes (a new pin,
+  // a texture, a resize). A still pin costs nothing — it used to redraw 60 times a second for as long
+  // as the view was open. An embedded stage scrolled off screen doesn't draw either.
+  let settle = 30
+  const invalidate = () => { settle = 30 }
+  controls.addEventListener('change', invalidate)
+  let onScreen = true
+  const io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; if (onScreen) invalidate() })
+  io.observe(mount)
   let raf = 0
   const tick = () => {
-    controls.update()
-    renderer.render(scene, camera)
     raf = requestAnimationFrame(tick)
+    if (!onScreen) return
+    const moved = controls.update()
+    if (!moved && !controls.autoRotate && settle <= 0) return
+    if (settle > 0) settle--
+    renderer.render(scene, camera)
   }
   tick()
 
@@ -323,19 +332,12 @@ function createStage(mount: HTMLDivElement, faceCanvas: HTMLCanvasElement, displ
     holder.add(obj)
     current = obj
     fit()
+    invalidate()
   }
 
   return {
     async loadModel(url, back, frontPositiveZ, onProgress) {
-      // Pins are shipped meshopt-compressed (gltf-transform optimize --compress meshopt)
-      const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url, (e) => {
-        // Size unknown (e.g. an older cached copy without it): ease toward full by bytes received
-        onProgress?.(e.lengthComputable && e.total ? e.loaded / e.total : 1 - Math.exp(-e.loaded / 8e6))
-      })
-      onProgress?.(1)
-      await new Promise((r) => setTimeout(r, 0)) // let the bar paint before the heavy assembly
-      // Front half of the model + a standard Haven pin back (pinBacks.ts)
-      show(assemblePin(gltf.scene, back, frontPositiveZ))
+      show(await loadPinModel(url, back, frontPositiveZ, onProgress))
     },
     async setFaceImage(url) {
       const tex = await loadTex(url)
@@ -354,9 +356,15 @@ function createStage(mount: HTMLDivElement, faceCanvas: HTMLCanvasElement, displ
         const m = o as THREE.Mesh
         if (!m.isMesh) return
         const old = Array.isArray(m.material) ? m.material : [m.material]
-        old.forEach((x) => x.dispose())
+        old.forEach((x) => {
+          // the replaced materials' textures too — disposing a material doesn't free its maps,
+          // and disposeObject later only finds `ink`
+          Object.values(x).forEach((v) => { if (v instanceof THREE.Texture) v.dispose() })
+          x.dispose()
+        })
         m.material = ink
       })
+      invalidate()
     },
     async warm() {
       renderer.compile(scene, camera)
@@ -374,212 +382,46 @@ function createStage(mount: HTMLDivElement, faceCanvas: HTMLCanvasElement, displ
       if (reliefMat && current !== standIn.group) {
         // HavenRelief's normals are object space (x right, y up, z out of the pin): they replace
         // the displaced mesh's normals rather than tilting them a second time
-        reliefMat.normalMap = tex
-        reliefMat.normalMapType = THREE.ObjectSpaceNormalMap
-        reliefMat.needsUpdate = true
+        applyReliefNormalMap(reliefMat, tex)
+        invalidate()
         return
       }
       standIn.setNormal(tex)
       show(standIn.group)
     },
     reset() {
+      holder.remove(current)
+      if (current !== standIn.group) disposeObject(current)
       disposeObject(standIn.group)
       standIn = buildStandIn(faceCanvas)
-      holder.remove(current)
       holder.add(standIn.group)
       current = standIn.group
       controls.reset()
       handled = false
       controls.autoRotate = false // spin() starts it once the new pin is showing
+      invalidate()
     },
     spin() {
       if (handled) return // already being turned by hand — don't snap it back
       controls.reset() // face on
       fit()
       controls.autoRotate = true
+      invalidate()
     },
     dispose() {
       cancelAnimationFrame(raf)
       ro.disconnect()
+      io.disconnect()
       controls.dispose()
+      // the stand-in too when a model or relief replaced it (it's no longer in `holder`)
+      if (current !== standIn.group) disposeObject(standIn.group)
       disposeObject(holder)
       envTex.dispose()
       pmrem.dispose()
       renderer.dispose()
+      renderer.forceContextLoss() // give the GPU context back now, not whenever it's collected
       renderer.domElement.remove()
     },
   }
 }
 
-// ── The stand-in pin ────────────────────────────────────────────────────────────────────────
-
-// An SVG path (in the art's 100 × 112 units) → a three.js shape centred on the origin, 1 unit = 100.
-function pathShape(d: string, scale = 1): THREE.Shape[] {
-  const data = new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 112"><path d="${d}"/></svg>`)
-  return data.paths.flatMap((p) => SVGLoader.createShapes(p)).map((shape) => {
-    const pts = shape.getPoints(32).map((v) => new THREE.Vector2(((v.x - 50) * scale) / 100, ((56 - v.y) * scale) / 100))
-    return new THREE.Shape(pts)
-  })
-}
-
-// Map a flat geometry's xy (pin units) onto the art texture.
-function artUVs(geo: THREE.BufferGeometry) {
-  const pos = geo.attributes.position, uv = geo.attributes.uv
-  for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) + 0.5, (pos.getY(i) + 0.56) / 1.12)
-  uv.needsUpdate = true
-}
-
-function buildStandIn(faceCanvas: HTMLCanvasElement) {
-  const group = new THREE.Group()
-  const gold = new THREE.MeshPhysicalMaterial({ color: 0xd6a646, metalness: 1, roughness: 0.26, clearcoat: 0.3 })
-
-  // Body: the silhouette extruded with a rounded bevel. Front face sits at z = 0.07.
-  const DEPTH = 0.05, BEVEL = 0.02
-  const bodyGeo = new THREE.ExtrudeGeometry(pathShape(PIN_SILHOUETTE), { depth: DEPTH, bevelEnabled: true, bevelThickness: BEVEL, bevelSize: 0.014, bevelSegments: 6, curveSegments: 24 })
-  group.add(new THREE.Mesh(bodyGeo, gold))
-  const FRONT = DEPTH + BEVEL
-
-  // Enamel face: the art as colour; the outer band is metal, the middle glossy enamel.
-  const faceTex = new THREE.CanvasTexture(faceCanvas)
-  faceTex.colorSpace = THREE.SRGBColorSpace
-  const orm = materialMaps()
-  const faceMat = new THREE.MeshPhysicalMaterial({
-    map: faceTex, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1,
-    bumpMap: heightMap(), bumpScale: 3,
-    clearcoat: 0.8, clearcoatRoughness: 0.08,
-  })
-  const faceGeo = new THREE.ShapeGeometry(pathShape(PIN_SILHOUETTE), 24)
-  artUVs(faceGeo)
-  const face = new THREE.Mesh(faceGeo, faceMat)
-  face.position.z = FRONT + 0.0004
-  group.add(face)
-
-  // Raised relief: star + ribbon, their tops printed with the same art (so the ribbon keeps its text).
-  const reliefMat = new THREE.MeshPhysicalMaterial({ map: faceTex, metalness: 1, roughness: 0.22, clearcoat: 0.5 })
-  for (const d of [PIN_STAR, PIN_RIBBON]) {
-    const geo = new THREE.ExtrudeGeometry(pathShape(d), { depth: 0.012, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.004, bevelSegments: 3 })
-    artUVs(geo)
-    const m = new THREE.Mesh(geo, [reliefMat, gold])
-    m.position.z = FRONT
-    group.add(m)
-  }
-
-  // Back: brushed plate with an engraved back stamp, a post and a butterfly clutch.
-  const backGeo = new THREE.ShapeGeometry(pathShape(PIN_SILHOUETTE, 0.94), 24)
-  artUVs(backGeo)
-  const back = new THREE.Mesh(backGeo, new THREE.MeshPhysicalMaterial({ map: backStamp(), metalness: 1, roughness: 0.42, color: 0xd9b25e }))
-  back.rotation.y = Math.PI
-  back.position.z = -BEVEL - 0.0004
-  group.add(back)
-
-  addBackHardware(group, -BEVEL)
-
-  return {
-    group,
-    setFace(tex: THREE.Texture) { faceMat.map = tex; reliefMat.map = tex; faceMat.needsUpdate = true; reliefMat.needsUpdate = true },
-    setNormal(tex: THREE.Texture) { faceMat.normalMap = tex; faceMat.bumpMap = null; faceMat.needsUpdate = true },
-  }
-}
-
-// The pin post and butterfly clutch on the back, below `backZ`.
-
-// Draw a path (art units) onto a canvas the size of the art texture.
-function drawPath(ctx: CanvasRenderingContext2D, d: string, fill: string, scale = 1) {
-  ctx.save()
-  ctx.scale(TEX_W / 100, TEX_H / 112)
-  ctx.translate(50, 56)
-  ctx.scale(scale, scale)
-  ctx.translate(-50, -56)
-  ctx.fillStyle = fill
-  ctx.fill(new Path2D(d))
-  ctx.restore()
-}
-
-function canvas() {
-  const c = document.createElement('canvas')
-  c.width = TEX_W
-  c.height = TEX_H
-  return c
-}
-
-// Roughness (green) + metalness (blue): the outer band and the inner ring are polished metal, the
-// enamel is glossy and non-metallic.
-function materialMaps() {
-  const c = canvas()
-  const ctx = c.getContext('2d')!
-  ctx.fillStyle = 'rgb(0,70,255)'
-  ctx.fillRect(0, 0, TEX_W, TEX_H)
-  drawPath(ctx, PIN_SILHOUETTE, 'rgb(0,30,0)', 0.86)
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.NoColorSpace
-  return t
-}
-
-// Height for the bump map: the rim stands proud of the recessed enamel.
-function heightMap() {
-  const c = canvas()
-  const ctx = c.getContext('2d')!
-  ctx.fillStyle = '#fff'
-  ctx.fillRect(0, 0, TEX_W, TEX_H)
-  drawPath(ctx, PIN_SILHOUETTE, '#9a9a9a', 0.86)
-  ctx.filter = 'blur(3px)'
-  ctx.drawImage(c, 0, 0)
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.NoColorSpace
-  return t
-}
-
-// The back of the pin: brushed metal with "TCG HAVEN" stamped in.
-function backStamp() {
-  const c = canvas()
-  const ctx = c.getContext('2d')!
-  ctx.fillStyle = '#b8b8b8'
-  ctx.fillRect(0, 0, TEX_W, TEX_H)
-  for (let y = 0; y < TEX_H; y += 3) {
-    ctx.fillStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.08})`
-    ctx.fillRect(0, y, TEX_W, 1)
-  }
-  ctx.fillStyle = 'rgba(40,30,15,0.55)'
-  ctx.textAlign = 'center'
-  ctx.font = '900 64px Inter, system-ui, sans-serif'
-  ctx.fillText('TCG HAVEN', TEX_W / 2, TEX_H * 0.36)
-  ctx.font = '700 34px Inter, system-ui, sans-serif'
-  ctx.fillText('HAVEN BADGES · OFFICIAL PIN', TEX_W / 2, TEX_H * 0.36 + 56)
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  return t
-}
-
-// Render the badge's 2D SVG art into a canvas (the stand-in's face texture).
-async function svgToCanvas(svg: SVGSVGElement): Promise<HTMLCanvasElement> {
-  const clone = svg.cloneNode(true) as SVGSVGElement
-  clone.setAttribute('width', String(TEX_W))
-  clone.setAttribute('height', String(TEX_H))
-  clone.removeAttribute('style')
-  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }))
-  try {
-    const img = new Image()
-    img.src = url
-    await img.decode()
-    const c = canvas()
-    c.getContext('2d')!.drawImage(img, 0, 0, TEX_W, TEX_H)
-    return c
-  } finally {
-    URL.revokeObjectURL(url)
-  }
-}
-
-function disposeObject(obj: THREE.Object3D) {
-  disposeRelief(obj)
-  obj.traverse((o) => {
-    const mesh = o as THREE.Mesh
-    if (!mesh.isMesh) return
-    mesh.geometry.dispose()
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-    for (const m of mats) {
-      for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose()
-      m.dispose()
-    }
-  })
-}

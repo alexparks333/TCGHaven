@@ -54,7 +54,7 @@ export default function LoginPage() {
           {/* The doorway, looping (20 → 0 → 20, a 1s rest) — components/LogoFrames.tsx */}
           <LogoFrames playing hold={30} sprite="/logo-sprite.webp" className="w-28 h-28 mb-3 drop-shadow-xl" />
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <h1><img src="/logo-text.png" alt="TCGHaven" className="w-56 h-auto object-contain" /></h1>
+          <h1><img src="/logo-text.webp" alt="TCGHaven" className="w-56 h-auto object-contain" /></h1>
           <p className="text-slate-500 text-sm mt-1">Sign in to your collection</p>
         </div>
 

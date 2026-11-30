@@ -16,11 +16,14 @@ import { UsageTracker } from '@/components/UsageTracker'
 import { FriendsProvider } from '@/components/friends/FriendsProvider'
 import { FriendsDialog } from '@/components/friends/FriendsDialog'
 import { FriendRequestToast } from '@/components/friends/FriendRequestToast'
-import { DevPanel } from '@/components/dev/DevPanel'
 import { PremiumProvider } from '@/components/premium/PremiumProvider'
 import { SplashIntro } from './SplashIntro'
 import { PushSetup } from '@/components/push/PushSetup'
 import { hideLaunchScreen, inApp, onScanLink } from '@/lib/nativeApp'
+import dynamic from 'next/dynamic'
+
+// The Dev panel (dev server only) loads on its own, so none of its code ships with every page
+const DevPanel = dynamic(() => import('@/components/dev/DevPanel').then((m) => m.DevPanel), { ssr: false })
 
 // Prices in the collector's currency (lib/currency.ts): today's rates fetched once a visit, and
 // the app redrawn when the currency shown changes (formatCurrency is a plain function — nothing

@@ -9,6 +9,7 @@ import {
   ResponsiveContainer, ReferenceLine,
 } from 'recharts'
 import { useStore, portfolioGames } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { formatCurrency, formatPercent } from '@/lib/utils'
 import { usePortfolioTimeline } from './usePortfolioTimeline'
@@ -64,7 +65,7 @@ export default function PortfolioAnalyticsPage() {
   const initial: Metric = ['value', 'pnl', 'return', 'cost'].includes(raw) ? (raw as Metric) : 'value'
   const [metric, setMetric] = useState<Metric>(initial)
 
-  const { priceLoad, activeGames: filterGames, trackedGames } = useStore()
+  const { priceLoad, activeGames: filterGames, trackedGames } = useStore(useShallow((s) => ({ priceLoad: s.priceLoad, activeGames: s.activeGames, trackedGames: s.trackedGames })))
   const activeGames = useMemo(() => portfolioGames(filterGames, trackedGames), [filterGames, trackedGames])
 
   // The collection's saved daily values (usePortfolioTimeline — the Portfolio's "Over time" chart

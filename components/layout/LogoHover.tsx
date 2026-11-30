@@ -18,7 +18,7 @@ export function LogoHover() {
     >
       <LogoFrames playing={on} className="w-[4.5rem] h-[4.5rem] shrink-0" />
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/logo-text.png" alt="" className="min-w-0 flex-1 h-auto object-contain" />
+      <img src="/logo-text.webp" alt="" className="min-w-0 flex-1 h-auto object-contain" />
     </Link>
   )
 }

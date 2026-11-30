@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { usePathname } from 'next/navigation'
 import { X, SlidersHorizontal } from 'lucide-react'
 import { useStore } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { formatCurrency, cn } from '@/lib/utils'
 import { GAME_LABELS, type Game } from '@/lib/types'
@@ -22,7 +23,7 @@ export function FilterPanel() {
     activeGames, setActiveGames, trackedGames,
     cards,
     hiddenGroups, toggleHiddenGroup,
-  } = useStore()
+  } = useStore(useShallow((s) => ({ calcFloor: s.calcFloor, setCalcFloor: s.setCalcFloor, showFilters: s.showFilters, setShowFilters: s.setShowFilters, activeGames: s.activeGames, setActiveGames: s.setActiveGames, trackedGames: s.trackedGames, cards: s.cards, hiddenGroups: s.hiddenGroups, toggleHiddenGroup: s.toggleHiddenGroup })))
 
   // The panel and its closed-panel summary bar only belong on the Portfolio (and its sub-pages),
   // where these filters change what the page shows — everywhere else they're just clutter.

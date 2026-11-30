@@ -76,7 +76,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <aside className="hidden md:flex w-60 shrink-0 flex-col bg-[#2b2014] text-[#ede1c6]">
         <div className="px-5 pt-6 pb-5 border-b border-white/10">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo-text.png" alt="TCGHaven" className="h-7 w-auto object-contain brightness-150" />
+          <img src="/logo-text.webp" alt="TCGHaven" className="h-7 w-auto object-contain brightness-150" />
           <div className="mt-2 text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-[#d6c49f]/70">Staff Portal</div>
         </div>
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
@@ -121,7 +121,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="flex items-center justify-between px-4 py-3">
           <div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo-text.png" alt="TCGHaven" className="h-5 w-auto object-contain brightness-150" />
+            <img src="/logo-text.webp" alt="TCGHaven" className="h-5 w-auto object-contain brightness-150" />
             <div className="text-[0.625rem] font-semibold uppercase tracking-[0.18em] text-[#d6c49f]/70 mt-0.5">Staff Portal</div>
           </div>
           <button onClick={signOut} className="flex items-center gap-1.5 text-xs text-[#d6c49f]">
@@ -163,9 +163,9 @@ function GateCard({ title, subtitle, children }: { title: string; subtitle: stri
       <div className="w-full max-w-sm">
         <div className="flex flex-col items-center mb-6">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="" className="w-20 h-20 object-contain mb-3" />
+          <img src="/logo.webp" alt="" className="w-20 h-20 object-contain mb-3" />
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo-text.png" alt="TCGHaven" className="w-48 h-auto object-contain brightness-150" />
+          <img src="/logo-text.webp" alt="TCGHaven" className="w-48 h-auto object-contain brightness-150" />
           <div className="mt-2 text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-[#d6c49f]/70">Staff Portal</div>
         </div>
         <div className="bg-[#ede1c6] rounded-2xl p-6 shadow-2xl">

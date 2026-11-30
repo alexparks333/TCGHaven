@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { doc, onSnapshot } from 'firebase/firestore'
 import { db } from './firebase/config'
 import { hasPremium, useAccountRole } from './accountRoles'
@@ -49,13 +49,13 @@ export function usePremium(uid: string | null | undefined): PremiumAccess {
   const previewFree = process.env.NODE_ENV === 'development' && readPreview() === 'free'
   const gatesOn = previewFree || (launch?.gatesOn ?? false)
   const member = !previewFree && (hasPremium(record) || entitlementActive(entitlement))
-  return {
-    loaded: !!launch && roleLoaded && (!uid || ent?.uid === uid),
-    gatesOn,
-    member,
-    unlocked: !gatesOn || member,
-    entitlement,
-  }
+  const loaded = !!launch && roleLoaded && (!uid || ent?.uid === uid)
+  // The same object while nothing changed, so PremiumProvider's context (and every
+  // usePremiumAccess() consumer) only updates when access actually does
+  return useMemo(
+    () => ({ loaded, gatesOn, member, unlocked: !gatesOn || member, entitlement }),
+    [loaded, gatesOn, member, entitlement],
+  )
 }
 
 function readPreview(): string | null {

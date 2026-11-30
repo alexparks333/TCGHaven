@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react'
 import { RotateCcw, Banknote } from 'lucide-react'
 import { useStore } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import { formatCurrency, openEbaySearch } from '@/lib/utils'
 import { conditionLabel, GAME_COLORS, GAME_LABELS, type Game, type SoldCard } from '@/lib/types'
 import { AuthGuard } from '@/components/auth/AuthGuard'
@@ -32,7 +33,7 @@ function startOf(filter: TimeFilter): Date | null {
 }
 
 export default function SoldPage() {
-  const { soldCards, removeSoldCard, addCard, activeGame, setActiveGame, trackedGames } = useStore()
+  const { soldCards, removeSoldCard, addCard, activeGame, setActiveGame, trackedGames } = useStore(useShallow((s) => ({ soldCards: s.soldCards, removeSoldCard: s.removeSoldCard, addCard: s.addCard, activeGame: s.activeGame, setActiveGame: s.setActiveGame, trackedGames: s.trackedGames })))
   const { user } = useAuth()
   const [timeFilter, setTimeFilter] = useState<TimeFilter>('all')
   const [restoringId, setRestoringId] = useState<string | null>(null)

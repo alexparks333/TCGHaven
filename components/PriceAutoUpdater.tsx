@@ -1,8 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { useStore } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import { authFetch } from '@/lib/firebase/authFetch'
 import { loadPriceStatus } from '@/lib/api/priceStatus'
 import { doc, getDoc, type Timestamp } from 'firebase/firestore'
@@ -138,7 +139,7 @@ export async function fetchCardPrice(
 
 export function PriceAutoUpdater() {
   const { user, dataLoading } = useAuth()
-  const { cards, trackedGames, setLastPriceRefresh, setPriceStatus, applyLivePrices, setGradedSources, setPriceBaselines, setPriceLoad } = useStore()
+  const { cards, trackedGames, setLastPriceRefresh, setPriceStatus, applyLivePrices, setGradedSources, setPriceBaselines, setPriceLoad } = useStore(useShallow((s) => ({ cards: s.cards, trackedGames: s.trackedGames, setLastPriceRefresh: s.setLastPriceRefresh, setPriceStatus: s.setPriceStatus, applyLivePrices: s.applyLivePrices, setGradedSources: s.setGradedSources, setPriceBaselines: s.setPriceBaselines, setPriceLoad: s.setPriceLoad })))
 
   // Latest values for the timer/visibility callbacks without re-subscribing every render.
   const latest = useRef({ cards, trackedGames })
@@ -152,7 +153,7 @@ export function PriceAutoUpdater() {
   const loadedFor = useRef<{ syncAt: number; cardsKey: string; gradedAt: number } | null>(null)
 
   // Only cards priced from the catalog take part; unmatched cards keep their own.
-  const cardsKey = cards.filter((c) => c.apiId).map(priceKey).sort().join('|')
+  const cardsKey = useMemo(() => cards.filter((c) => c.apiId).map(priceKey).sort().join('|'), [cards])
 
   const check = useCallback(async () => {
     if (!user) return

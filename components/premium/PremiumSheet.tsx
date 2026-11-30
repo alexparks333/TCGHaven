@@ -54,7 +54,7 @@ export function PremiumSheet({ reason, onClose }: { reason: PremiumReason; onClo
         <div className="relative px-6 pt-7 pb-5 text-center" style={{ background: 'linear-gradient(180deg, rgba(184,134,43,0.16), rgba(184,134,43,0))' }}>
           <button onClick={onClose} aria-label="Close" className="absolute right-3 top-3 p-2 rounded-full text-slate-500 hover:text-ink hover:bg-slate-800/60"><X size={18} /></button>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="" className="mx-auto mb-2 h-20 w-20 object-contain drop-shadow-md" />
+          <img src="/logo.webp" alt="" className="mx-auto mb-2 h-20 w-20 object-contain drop-shadow-md" />
           <h2 className="text-xl font-bold text-ink">{head.title}</h2>
           <p className="mt-1 text-sm text-slate-400">{head.sub}</p>
         </div>

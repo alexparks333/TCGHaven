@@ -184,7 +184,13 @@ export const useStore = create<TCGStore>()(
   setActiveGame: (game) => set({ activeGame: game }),
 
   applyLivePrices: (prices) =>
-    set((state) => ({ livePrices: prices, cards: state.cards.map((c) => withLivePrice(c, prices)) })),
+    set((state) => {
+      // withLivePrice keeps an unchanged card the same object — when none changed, keep the same
+      // array too, so nothing that watches `cards` (cache write, badges, Cardex share, totals) re-runs
+      let changed = false
+      const cards = state.cards.map((c) => { const n = withLivePrice(c, prices); if (n !== c) changed = true; return n })
+      return changed ? { livePrices: prices, cards } : { livePrices: prices }
+    }),
 
   setGradedSources: (gradedSources, gradedOn) => set({ gradedSources, gradedOn }),
   setPriceBaselines: (priceBaselines) => set({ priceBaselines }),

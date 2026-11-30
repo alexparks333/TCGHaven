@@ -1168,7 +1168,8 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
 
   const scene = new THREE.Scene()
   const pmrem = new THREE.PMREMGenerator(renderer)
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: 1024 }).texture
+  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: 1024 }).texture
+  scene.environment = envTex
   scene.environmentIntensity = 0.32
   const key = new THREE.DirectionalLight(0xffe9c4, 3.2)
   key.position.set(-2.6, 3, 1.6)
@@ -1269,6 +1270,7 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
     camera.aspect = mount.clientWidth / mount.clientHeight
     camera.updateProjectionMatrix()
     fit()
+    invalidate()
   })
   ro.observe(mount)
 
@@ -1314,11 +1316,24 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
     return Array.from(found)
   }
 
+  // Draw only when something changes (2026-11-30 perf pass): while the view turns or settles, and for a
+  // second after any stage call, resize or pointer action (every edit comes through the stage's
+  // methods — wrapped below). A still pin no longer redraws 60 times a second.
+  let settle = 60
+  const invalidate = () => { settle = 60 }
+  controls.addEventListener('change', invalidate)
+  renderer.domElement.addEventListener('pointermove', invalidate, { passive: true })
   let raf = 0
-  const tick = () => { controls.update(); renderer.render(scene, camera); raf = requestAnimationFrame(tick) }
+  const tick = () => {
+    raf = requestAnimationFrame(tick)
+    const moved = controls.update()
+    if (!moved && settle <= 0) return
+    if (settle > 0) settle--
+    renderer.render(scene, camera)
+  }
   tick()
 
-  return {
+  const api: Stage = {
     async load(kit, artUrl) {
       // Only the latest load counts: a new kit arriving (Recalculate Normals, a re-analysis) while an
       // older one is still loading used to leave the older one on the stage, and every change
@@ -1418,10 +1433,25 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
       if (relief) dispose(relief.group)
       normalTex?.dispose()
       controls.dispose()
+      envTex.dispose()
+      pmrem.dispose()
       renderer.dispose()
+      renderer.forceContextLoss() // give the GPU context back now, not whenever it's collected
       renderer.domElement.remove()
     },
   }
+  // Every stage call can change what's on screen: redraw after it (and again when an async one finishes)
+  for (const k of Object.keys(api) as Array<keyof Stage>) {
+    const fn = api[k] as (...a: unknown[]) => unknown
+    if (typeof fn !== 'function' || k === 'dispose') continue
+    ;(api as unknown as Record<string, unknown>)[k] = (...a: unknown[]) => {
+      invalidate()
+      const r = fn(...a)
+      if (r instanceof Promise) r.finally(invalidate).catch(() => {})
+      return r
+    }
+  }
+  return api
 }
 
 // The Pieces view: every piece its own colour (objects bright, the areas between them muted), with

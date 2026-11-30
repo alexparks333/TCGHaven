@@ -17,6 +17,7 @@ import { PhoneBook } from './PhoneBook'
 import { BadgePin } from './BadgePin'
 import { badgeAsset } from '@/lib/badgeAssets'
 import { PHONELAND_QUERY, PHONE_UPRIGHT_QUERY } from '@/lib/screens'
+import { DEV_ALL_BADGES_EVENT, readDevBadgePct } from '@/lib/devBadges'
 
 // The Badges shelf: every Badge Set is its own closed pin book. Click one and it opens: the closed
 // book flies from the shelf to the middle of the page, and its cover swings open on the spine while
@@ -67,20 +68,7 @@ function readCollection(): string {
   try { return localStorage.getItem(COLLECTION_KEY) || HAVEN_COLLECTION } catch { return HAVEN_COLLECTION }
 }
 
-// Dev server only: the Dev panel's "Preview badge progress" — every badge as if that % of it were
-// collected (so each tier's look can be checked in the books). Stored as the % ('' = off; the old
-// "show all as earned" '1' reads as 100).
-export const DEV_ALL_BADGES_KEY = 'tcghaven-dev-all-badges'
-export const DEV_ALL_BADGES_EVENT = 'tcghaven-dev-all-badges'
-export function readDevBadgePct(): number | null {
-  try {
-    const v = localStorage.getItem(DEV_ALL_BADGES_KEY)
-    if (v === '1') return 100
-    if (!v || v === '0' || v === 'off') return null
-    const n = Number(v)
-    return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : null
-  } catch { return null }
-}
+// Dev server only: the Dev panel's "Preview badge progress" (lib/devBadges.ts)
 function useDevBadgePct(): number | null {
   const [pct, setPct] = useState<number | null>(null)
   useEffect(() => {

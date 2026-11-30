@@ -94,7 +94,7 @@ export default function PremiumPage() {
       {/* ── Your current tier ── */}
       <section className="card-glass px-5 py-4 mb-10 flex flex-col sm:flex-row items-center gap-3 sm:gap-4 text-center sm:text-left">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.png" alt="" className="h-12 w-12 object-contain drop-shadow-md shrink-0" />
+        <img src="/logo.webp" alt="" className="h-12 w-12 object-contain drop-shadow-md shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="text-[0.6875rem] font-bold uppercase tracking-[0.18em] text-slate-500">Your current tier</div>
           <div className="mt-0.5 flex items-center justify-center sm:justify-start gap-2 flex-wrap">

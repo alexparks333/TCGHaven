@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { PartyPopper, X, ArrowUpRight } from 'lucide-react'
 import { useStore } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import { GAME_COLORS, type Card } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { cardImage } from '@/lib/cardImage'
@@ -18,7 +19,7 @@ const EXIT_MS = 250
 // so a burst of "first copy" adds during a big unboxing session shows one celebration at a time
 // instead of stacking or clobbering.
 export function CardUnlockToast() {
-  const { cardUnlocks, dismissCardUnlock } = useStore()
+  const { cardUnlocks, dismissCardUnlock } = useStore(useShallow((s) => ({ cardUnlocks: s.cardUnlocks, dismissCardUnlock: s.dismissCardUnlock })))
   const current = cardUnlocks[0] ?? null
 
   if (!current) return null

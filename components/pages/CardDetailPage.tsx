@@ -8,22 +8,29 @@ import { useParams, useRouter } from 'next/navigation'
 import { ArrowLeft, BookOpen, TrendingUp, TrendingDown, Loader2, Pencil } from 'lucide-react'
 import { AddCardDialog } from '@/components/inventory/AddCardDialog'
 import { useStore } from '@/lib/store'
+import { useShallow } from 'zustand/react/shallow'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { formatCurrency, formatPercent, formatDate, localDateString, openEbaySearch, cardexHref } from '@/lib/utils'
 import { conditionLabel, GAME_LABELS, GAME_COLORS } from '@/lib/types'
-import { PriceHistoryChart } from '@/components/portfolio/PriceHistoryChart'
+import dynamic from 'next/dynamic'
 import { authFetch } from '@/lib/firebase/authFetch'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 import { PremiumLock } from '@/components/premium/PremiumLock'
 import { cardImage } from '@/lib/cardImage'
 import { CardName } from '@/components/CardName'
 
+// recharts loads with the chart, not the page (2026-11-30 perf pass); the placeholder keeps its 260px
+const PriceHistoryChart = dynamic(() => import('@/components/portfolio/PriceHistoryChart').then((m) => m.PriceHistoryChart), {
+  ssr: false,
+  loading: () => <div className="h-[260px]" aria-hidden />,
+})
+
 type Range = '30d' | '90d' | '1y' | 'all'
 
 export default function CardDetailPage() {
   const { cardId } = useParams<{ cardId: string }>()
   const router = useRouter()
-  const { cards } = useStore()
+  const { cards } = useStore(useShallow((s) => ({ cards: s.cards })))
   const [range, setRange] = useState<Range>('all')
 
   const card = cards.find((c) => c.id === cardId)

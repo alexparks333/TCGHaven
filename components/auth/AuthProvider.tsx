@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import {
   User,
   onAuthStateChanged,
@@ -95,12 +95,77 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 // (see signInWithGoogle below, which rolls back a freshly-created account if this isn't set).
 const PASSCODE_VERIFIED_KEY = 'tcghaven_passcode_verified'
 
+// The sign-in actions use nothing from the provider's state, so they live out here and never change
+const signIn = async (email: string, password: string) => {
+  const { user: signedIn } = await signInWithEmailAndPassword(auth, email, password)
+  // Employee logins made on the staff portal's Team page are staff-only — they have no
+  // collection, so don't let one into the collector app. A staff member who is also a collector
+  // (a profile of their own — the Owner's personal account, 2026-11-21) is both, like the Owner.
+  const staff = await getDoc(doc(db, 'staff', signedIn.uid)).catch(() => null)
+  const collector = staff?.exists() ? (await getDoc(doc(db, 'profiles', signedIn.uid)).catch(() => null))?.exists() : false
+  if (staff?.exists() && staff.data().role === 'staff' && !collector) {
+    await firebaseSignOut(auth)
+    throw new Error('This is a staff login. Sign in at tcghaven.org/admin instead.')
+  }
+}
+
+const verifyPasscode = async (code: string): Promise<boolean> => {
+  try {
+    const res = await fetch('/api/auth/verify-passcode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (data.ok) sessionStorage.setItem(PASSCODE_VERIFIED_KEY, '1')
+    return !!data.ok
+  } catch {
+    return false
+  }
+}
+
+const signUp = async (email: string, password: string, displayName: string) => {
+  if (sessionStorage.getItem(PASSCODE_VERIFIED_KEY) !== '1') {
+    throw new Error('Enter a valid invite code first.')
+  }
+  const cred = await createUserWithEmailAndPassword(auth, email, password)
+  await updateProfile(cred.user, { displayName })
+}
+
+const signInWithGoogle = async () => {
+  // In the iPhone app Google's web popup is blocked — its native sheet gives the token instead
+  let result
+  if (inApp()) {
+    const idToken = await nativeGoogleIdToken()
+    // closed the sheet: the same error as closing Google's web popup, which the pages already handle
+    if (!idToken) throw Object.assign(new Error('Google sign-in was closed.'), { code: 'auth/popup-closed-by-user' })
+    result = await signInWithCredential(auth, GoogleAuthProvider.credential(idToken))
+  } else {
+    result = await signInWithPopup(auth, googleProvider)
+  }
+  const isNewUser = getAdditionalUserInfo(result)?.isNewUser ?? false
+  if (isNewUser && sessionStorage.getItem(PASSCODE_VERIFIED_KEY) !== '1') {
+    // Google's popup already created the account before we can intervene — since this wasn't
+    // gated by a valid invite code, undo it immediately rather than leaving an ungated account.
+    await deleteUser(result.user).catch(() => firebaseSignOut(auth))
+    throw new Error('An invite code is required to create a new account — enter it on the signup page first.')
+  }
+}
+
+const signOut = async () => {
+  // This phone stops getting the account's push notifications (no-op in a browser)
+  if (auth.currentUser) await import('@/lib/push').then((m) => m.forgetThisDevice(auth.currentUser!.uid)).catch(() => {})
+  await firebaseSignOut(auth)
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [dataLoading, setDataLoading] = useState(false)
   const [dataProgress, setDataProgress] = useState<DataLoadProgress>({ done: 0, total: DATA_STEPS.length, pending: [...DATA_STEPS] })
-  const { loadUserCards, loadUserSoldCards, clearUserData, applyAccountTrackedGames } = useStore()
+  // The store's actions never change — read them once, rather than subscribing this provider (and so
+  // every useAuth() consumer) to every store change (2026-11-30 perf pass)
+  const { loadUserCards, loadUserSoldCards, clearUserData, applyAccountTrackedGames } = useStore.getState()
 
   useEffect(() => {
     // Tracks the uid the current in-flight load belongs to, so a load that
@@ -175,70 +240,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const signIn = async (email: string, password: string) => {
-    const { user: signedIn } = await signInWithEmailAndPassword(auth, email, password)
-    // Employee logins made on the staff portal's Team page are staff-only — they have no
-    // collection, so don't let one into the collector app. A staff member who is also a collector
-    // (a profile of their own — the Owner's personal account, 2026-11-21) is both, like the Owner.
-    const staff = await getDoc(doc(db, 'staff', signedIn.uid)).catch(() => null)
-    const collector = staff?.exists() ? (await getDoc(doc(db, 'profiles', signedIn.uid)).catch(() => null))?.exists() : false
-    if (staff?.exists() && staff.data().role === 'staff' && !collector) {
-      await firebaseSignOut(auth)
-      throw new Error('This is a staff login. Sign in at tcghaven.org/admin instead.')
-    }
-  }
-
-  const verifyPasscode = async (code: string): Promise<boolean> => {
-    try {
-      const res = await fetch('/api/auth/verify-passcode', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (data.ok) sessionStorage.setItem(PASSCODE_VERIFIED_KEY, '1')
-      return !!data.ok
-    } catch {
-      return false
-    }
-  }
-
-  const signUp = async (email: string, password: string, displayName: string) => {
-    if (sessionStorage.getItem(PASSCODE_VERIFIED_KEY) !== '1') {
-      throw new Error('Enter a valid invite code first.')
-    }
-    const cred = await createUserWithEmailAndPassword(auth, email, password)
-    await updateProfile(cred.user, { displayName })
-  }
-
-  const signInWithGoogle = async () => {
-    // In the iPhone app Google's web popup is blocked — its native sheet gives the token instead
-    let result
-    if (inApp()) {
-      const idToken = await nativeGoogleIdToken()
-      // closed the sheet: the same error as closing Google's web popup, which the pages already handle
-      if (!idToken) throw Object.assign(new Error('Google sign-in was closed.'), { code: 'auth/popup-closed-by-user' })
-      result = await signInWithCredential(auth, GoogleAuthProvider.credential(idToken))
-    } else {
-      result = await signInWithPopup(auth, googleProvider)
-    }
-    const isNewUser = getAdditionalUserInfo(result)?.isNewUser ?? false
-    if (isNewUser && sessionStorage.getItem(PASSCODE_VERIFIED_KEY) !== '1') {
-      // Google's popup already created the account before we can intervene — since this wasn't
-      // gated by a valid invite code, undo it immediately rather than leaving an ungated account.
-      await deleteUser(result.user).catch(() => firebaseSignOut(auth))
-      throw new Error('An invite code is required to create a new account — enter it on the signup page first.')
-    }
-  }
-
-  const signOut = async () => {
-    // This phone stops getting the account's push notifications (no-op in a browser)
-    if (auth.currentUser) await import('@/lib/push').then((m) => m.forgetThisDevice(auth.currentUser!.uid)).catch(() => {})
-    await firebaseSignOut(auth)
-  }
+  // One value per change of the four states — the actions are module functions (never change)
+  const value = useMemo<AuthContextValue>(
+    () => ({ user, loading, dataLoading, dataProgress, signIn, signUp, signInWithGoogle, signOut, verifyPasscode }),
+    [user, loading, dataLoading, dataProgress],
+  )
 
   return (
-    <AuthContext.Provider value={{ user, loading, dataLoading, dataProgress, signIn, signUp, signInWithGoogle, signOut, verifyPasscode }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   )

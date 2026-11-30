@@ -703,16 +703,19 @@ export default function CardexPage(props: { viewer?: CardexViewer; picker?: Card
 }
 
 function CardexPageBody({ viewer, picker }: { viewer?: CardexViewer; picker?: CardexPicker } = {}) {
-  const store = useStore()
+  // Just the two things it reads — the whole store re-rendered this page (and every tile) on each
+  // price-load step (2026-11-30)
+  const storeCards = useStore((s) => s.cards)
+  const storeTracked = useStore((s) => s.trackedGames)
   const readOnly = !!viewer || !!picker
-  const cards = picker ? NO_CARDS : viewer?.cards ?? store.cards
+  const cards = picker ? NO_CARDS : viewer?.cards ?? storeCards
   const viewerGames = useMemo(() => {
     if (picker) return picker.games?.length ? picker.games : [picker.game]
     if (!viewer) return null
     const games = Array.from(new Set(viewer.cards.map((c) => c.game)))
     return games.length ? games : DEFAULT_TRACKED_GAMES
   }, [viewer, picker])
-  const trackedGames = viewerGames ?? store.trackedGames
+  const trackedGames = viewerGames ?? storeTracked
 
   // Deep-link support — e.g. clicking a "Card Unlocked" toast navigates to
   // /cardex?game=riftbound&set=Secret+Garden. Read once; a mid-session change to the URL isn't
@@ -742,7 +745,6 @@ function CardexPageBody({ viewer, picker }: { viewer?: CardexViewer; picker?: Ca
   // (`revealedSetKey`) — later search/rarity filtering never re-hides it.
   const [artDone, setArtDone] = useState<{ key: string; ids: Set<string> }>({ key: '', ids: new Set() })
   const [revealedSetKey, setRevealedSetKey] = useState('')
-  const [hoveredId, setHoveredId] = useState<string | null>(null)
   const lastPicked = useRef<string | null>(null) // picker: the last clicked card, for Shift+Click ranges
   // The isolated "zoom" view a plain click on a tile opens — see CardZoomOverlay below. Holding
   // the clicked tile's own bounding rect here (captured at click time) is what lets the overlay
@@ -1465,9 +1467,6 @@ function CardexPageBody({ viewer, picker }: { viewer?: CardexViewer; picker?: Ca
                                 gameColor={gameColor}
                                 game={baseGame}
                                 language={japanese ? 'ja' : undefined}
-                                isHovered={hoveredId === card.id}
-                                onHover={() => setHoveredId(card.id)}
-                                onLeave={() => setHoveredId(null)}
                                 onZoom={openZoom}
                                 onAdd={readOnly ? undefined : setAddPrefill}
                                 pick={picker && {
@@ -1537,9 +1536,6 @@ function CardexPageBody({ viewer, picker }: { viewer?: CardexViewer; picker?: Ca
                     gameColor={gameColor}
                     game={baseGame}
                     language={japanese ? 'ja' : undefined}
-                    isHovered={hoveredId === card.id}
-                    onHover={() => setHoveredId(card.id)}
-                    onLeave={() => setHoveredId(null)}
                     onZoom={openZoom}
                     onAdd={readOnly ? undefined : setAddPrefill}
                     pick={picker && {
@@ -1610,7 +1606,6 @@ function SpecialBucket({ cards, gameColor, game, searchQuery, hiddenRarities, on
   cards: Card[]; gameColor: string; game: string; searchQuery: string; hiddenRarities: Set<string>
   onZoom: (el: HTMLElement, data: Omit<ZoomCardData, 'originRect'>) => void
 }) {
-  const [hoveredId, setHoveredId] = useState<string | null>(null)
 
   if (cards.length === 0) {
     return (
@@ -1668,9 +1663,6 @@ function SpecialBucket({ cards, gameColor, game, searchQuery, hiddenRarities, on
                 key={card.id}
                 card={card}
                 gameColor={gameColor}
-                isHovered={hoveredId === card.id}
-                onHover={() => setHoveredId(card.id)}
-                onLeave={() => setHoveredId(null)}
                 onZoom={onZoom}
               />
             ))}
@@ -1688,9 +1680,6 @@ interface CardTileProps {
   gameColor: string
   game: BaseGame
   language?: Language   // 'ja' on the Japanese Pokémon Cardex
-  isHovered: boolean
-  onHover: () => void
-  onLeave: () => void
   onZoom: (el: HTMLElement, data: Omit<ZoomCardData, 'originRect'>) => void
   onAdd?: (card: CardSearchResult) => void // absent = read-only (a friend's Cardex)
   eagerArt?: boolean
@@ -1705,7 +1694,11 @@ const DOUBLE_TAP_MS = 350
 const SWAP_OUT_MS = 170
 const SWAP_IN_MS = 420
 
-function CardTile({ card, gameColor, game, language, isHovered, onHover, onLeave, onZoom, onAdd, eagerArt, onArtDone, pick }: CardTileProps) {
+function CardTile({ card, gameColor, game, language, onZoom, onAdd, eagerArt, onArtDone, pick }: CardTileProps) {
+  // Hover lives in the tile itself: one tile re-renders on hover, not the page and every tile in it
+  const [isHovered, setHovered] = useState(false)
+  const onHover = () => setHovered(true)
+  const onLeave = () => setHovered(false)
   const rarityColor = RARITY_COLORS[card.rarity] ?? '#7a6a55'
   // RARITY_LABELS_BY_GAME is keyed per-game (lib/utils.ts) — the same raw string can mean
   // something different in two games' catalogs (Riftbound's Rune "Promo" vs. Pokemon's real
@@ -1877,10 +1870,14 @@ function CardTile({ card, gameColor, game, language, isHovered, onHover, onLeave
 
 // ── Inventory card tile (special bucket — always owned) ───────────────────────
 
-function InventoryCardTile({ card, gameColor, isHovered, onHover, onLeave, onZoom }: {
-  card: Card; gameColor: string; isHovered: boolean; onHover: () => void; onLeave: () => void
+function InventoryCardTile({ card, gameColor, onZoom }: {
+  card: Card; gameColor: string
   onZoom: (el: HTMLElement, data: Omit<ZoomCardData, 'originRect'>) => void
 }) {
+  // Hover lives in the tile itself: one tile re-renders on hover, not the page and every tile in it
+  const [isHovered, setHovered] = useState(false)
+  const onHover = () => setHovered(true)
+  const onLeave = () => setHovered(false)
   // A slab here is worth its grade's PriceCharting price — the zoom shows the credit (or Raw est.)
   const ownSources = useStore((s) => s.gradedSources)
   const ownOn = useStore((s) => s.gradedOn)

@@ -206,7 +206,7 @@ export function SplashIntro() {
         </div>
         )}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo-text.png" alt="" className="w-[76vw] max-w-[20rem] h-auto object-contain" />
+        <img src="/logo-text.webp" alt="" className="w-[76vw] max-w-[20rem] h-auto object-contain" />
       </div>
     </div>
   )
