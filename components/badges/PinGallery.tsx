@@ -46,6 +46,7 @@ const PIN_SIZE = 1.36    // a pin's longer side, at Display size 1
 const ROOM = 0x070d0b    // the dark the room falls away into
 const WALL_COLOR = 0x16271f
 const SPOT_COLOR = 0xffdfb2
+const APPEAR_S = 1.1      // a pin rising into its place
 const SPOT_POWER = 16    // candela — the pin's own overhead light: a pool on the plinth, not the main light (the key is)
 
 interface SpotRig {
@@ -93,6 +94,9 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
   const stageRef = useRef<Stage | null>(null)
   const [rects, setRects] = useState<Array<{ left: number; top: number; width: number; height: number }>>([])
   const [focused, setFocused] = useState<number | null>(null)
+  // The opening's loading screen: the pins being built (null before the stage starts)
+  const [load, setLoad] = useState<GalleryLoad | null>(null)
+  const ready = !!load?.ready
   // The pin the camera has flown in to (a click on a pin), or null: the whole gallery
   const [closeUp, setCloseUp] = useState<number | null>(null)
 
@@ -108,7 +112,8 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
     if (!mount) return
     let stage: Stage
     try {
-      stage = createStage(mount, spotsRef.current, layout, artRef.current, setRects)
+      setLoad(null)
+      stage = createStage(mount, spotsRef.current, layout, artRef.current, setRects, setLoad)
     } catch (e) {
       console.error('Pin gallery: no WebGL', e)
       onFail()
@@ -165,7 +170,20 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
         {spots.map((s, i) => s.kind === 'pin' ? <div key={s.key} data-spot={i}><BadgePin art={s.def.art} size={100} /></div> : null)}
       </div>
       {/* one invisible button over each spot: click, hover and keyboard focus */}
-      {shownCloseUp === null && rects.map((r, i) => {
+      {/* The loading screen: every pin built and on the GPU before the show starts, so the lights coming
+          up and the pins rising in run smoothly (the spinner and bar are CSS, so they keep moving while
+          a pin is being built) */}
+      <div aria-hidden={ready} className={`absolute inset-0 grid place-items-center transition-opacity duration-700 ${ready ? 'pointer-events-none opacity-0' : 'opacity-100'}`} style={{ background: '#070d0b' }}>
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#d9b46a]/20 border-t-[#d9b46a]" />
+          <div className="pinbook-serif text-[0.6875rem] uppercase tracking-[0.36em] text-[#d9b46a]/75">Lighting the gallery</div>
+          <div className="h-[3px] w-40 overflow-hidden rounded-full bg-[#d9b46a]/15">
+            <div className="h-full w-full origin-left rounded-full bg-[#d9b46a]/80 transition-transform duration-300 ease-out"
+              style={{ transform: `scaleX(${load && load.total ? Math.max(0.06, load.done / load.total) : 0.06})` }} />
+          </div>
+        </div>
+      </div>
+      {ready && shownCloseUp === null && rects.map((r, i) => {
         const s = spots[i]
         if (!s || (s.kind !== 'pin' && !s.onClick)) return null
         return (
@@ -239,6 +257,10 @@ function spotContentKey(s: GallerySpot) {
   return s.kind === 'pin' ? `pin:${s.def.id}/${s.tier}/${s.earnedAt ?? ''}` : s.kind
 }
 
+/** The opening: every pin is built and sent to the GPU behind the loading screen first, then the lights
+ *  come up and the pins rise in — nothing heavy runs during that animation, so it's smooth */
+type GalleryLoad = { done: number; total: number; ready: boolean }
+
 interface Stage {
   setSpots: (spots: GallerySpot[]) => void
   /** Fly the camera in to this spot's pin, or back out to the whole gallery (null) */
@@ -289,6 +311,7 @@ function createStage(
   layout: GalleryLayout,
   artHost: HTMLDivElement | null,
   onRects: (r: Array<{ left: number; top: number; width: number; height: number }>) => void,
+  onLoad: (l: GalleryLoad) => void,
 ): Stage {
   const dpr = Math.min(window.devicePixelRatio, COARSE ? 1.5 : 2)
   const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' })
@@ -690,12 +713,17 @@ function createStage(
     queue.push({ r, gen: r.gen })
     if (!building) void buildPins()
   }
+  // The opening's progress: the pins to build before the gallery shows
+  let ready = false
+  const firstTotal = rigs.filter((r) => r.spot.kind === 'pin').length
+  let firstDone = 0
   async function buildPins() {
     building = true
     while (queue.length && !disposed) {
       queue.sort((a, b) => b.r.z - a.r.z || a.r.x - b.r.x)
       const { r, gen } = queue.shift()!
       const s = r.spot
+      if (!ready) onLoad({ done: Math.min(firstTotal, firstDone++), total: firstTotal, ready: false })
       if (r.gen !== gen || s.kind !== 'pin') continue // changed again before its turn
       const svg = artHost?.querySelector(`[data-spot="${r.index}"] svg`) as SVGSVGElement | null
       let obj: THREE.Object3D | null = null
@@ -734,13 +762,47 @@ function createStage(
       wrap.position.y = r.pinH / 2
       r.pin = wrap
       r.pinHolder.add(wrap)
+      if (!ready) {
+        r.appear = 0 // shown in the opening, all together (reveal)
+        await new Promise((res) => setTimeout(res, 0)) // let the loading screen update
+        continue
+      }
+      // a pin placed later: onto the GPU now, so its first frames rising in don't stutter
+      warm(wrap)
       r.appear = 0.0001
-      renderer.compile(scene, camera)
       reportRects()
       invalidate()
-      await new Promise((res) => setTimeout(res, 60)) // let a frame through between pins
     }
     building = false
+    if (!ready && !disposed) await reveal()
+  }
+
+  // Shaders compiled and every texture and mesh sent to the GPU, while nothing is moving
+  function warm(obj?: THREE.Object3D) {
+    renderer.compile(scene, camera)
+    const seen = new Set<THREE.Texture>()
+    const send = (t: unknown) => { if (t instanceof THREE.Texture && !seen.has(t)) { seen.add(t); renderer.initTexture(t) } }
+    ;(obj ?? scene).traverse((o) => {
+      const mats = (o as THREE.Mesh).material
+      for (const m of Array.isArray(mats) ? mats : mats ? [mats] : []) Object.values(m).forEach(send)
+      ;((o.userData.shaderTextures as (() => THREE.Texture[]) | undefined)?.() ?? []).forEach(send)
+    })
+    composer.render() // draws every mesh once (the pins still tiny): their geometry goes up now too
+  }
+
+  async function reveal() {
+    warm()
+    // one more frame for the GPU to catch up, then the show: the lights come up and the pins rise
+    // in one after another, front row first
+    await new Promise((res) => requestAnimationFrame(() => res(null)))
+    if (disposed) return
+    ready = true
+    const showing = rigs.filter((r) => r.pin).sort((a, b) => b.z - a.z || a.x - b.x)
+    showing.forEach((r, k) => { r.appear = REDUCED ? 1 : -(0.35 + k * 0.14) / APPEAR_S })
+    onLoad({ done: firstTotal, total: firstTotal, ready: true })
+    reportRects()
+    clock.getDelta()
+    invalidate()
   }
 
   function setSpots(next: GallerySpot[]) {
@@ -764,12 +826,12 @@ function createStage(
   let paused = false
   let settle = 2
   function invalidate() { settle = Math.max(settle, 2); kick() }
-  const easeOutBack = (t: number) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2)
-  const lightsUp = { v: 0 } // the room's lights fade up when it first shows
+  const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3)
+  const lightsUp = { v: 0 } // the room's lights fade up when it first shows (after the loading screen)
 
   function frame() {
     raf = 0
-    if (disposed || paused || !onScreen) return
+    if (disposed || paused || !onScreen || !ready) return // (the loading screen is over it until ready)
     const dt = Math.min(clock.getDelta(), 0.05)
     const t = clock.elapsedTime
     let busy = !REDUCED
@@ -794,15 +856,17 @@ function createStage(
       if (r.light) r.light.intensity = r.lightBase * up * (1 + r.hover * 0.6) * dim
       if (r.beam) r.beam.uniforms.opacity.value = (r.beam.userData.base ??= r.beam.uniforms.opacity.value) * up * (1 + r.hover * 0.8) * dim
       if (r.pin) {
-        if (r.appear < 1) { r.appear = Math.min(1, r.appear + dt / 0.9); busy = true }
-        const a = REDUCED ? 1 : easeOutBack(r.appear)
+        if (r.appear < 1) { r.appear = Math.min(1, r.appear + dt / APPEAR_S); busy = true }
+        // rising in: from a little lower and smaller, easing to a stop (waiting its turn: not there yet)
+        const shown = Math.max(0, r.appear)
+        const a = REDUCED ? 1 : r.appear <= 0 ? 0 : 0.6 + 0.4 * easeOutCubic(shown)
         // swaying slowly side to side, its face always toward you; hovered, it turns square to you
         r.sway += dt * (r.hovered && !close ? 0 : 1)
         // close up, it turns slowly side to side so the foil catches the key light
         const want = REDUCED ? (close ? 0 : -0.28) : close ? Math.sin(t * 0.55) * 0.32 : r.hovered ? 0 : Math.sin(r.sway * (Math.PI * 2 / 10) + r.phase) * 0.55
         r.angle += (want - r.angle) * Math.min(1, dt * (r.hovered ? 5 : 3))
         const bob = REDUCED ? 0 : Math.sin(t * (Math.PI * 2 / 5) + r.phase) * 0.035
-        const lift = bob + r.hover * 0.08 + (1 - Math.min(1, r.appear * 1.4)) * -0.2
+        const lift = bob + r.hover * 0.08 + (1 - easeOutCubic(shown)) * -0.35
         r.pin.rotation.y = r.angle
         r.pin.position.y = r.pinH / 2 + lift
         r.pin.scale.setScalar(r.pinScale * Math.max(0.0001, a))
@@ -810,7 +874,7 @@ function createStage(
           const height = PIN_GAP + lift + 0.05
           const s = 0.7 * (1.05 - height * 0.9)
           r.shadow.scale.set(s, s * 0.8, 1)
-          ;(r.shadow.material as THREE.MeshBasicMaterial).opacity = 0.6 * Math.min(1, r.appear * 2) * (1.15 - height)
+          ;(r.shadow.material as THREE.MeshBasicMaterial).opacity = 0.6 * Math.min(1, shown * 2) * (1.15 - height)
         }
       }
       if (r.plus) {
@@ -853,6 +917,7 @@ function createStage(
   ro.observe(mount)
   fit()
   invalidate()
+  if (!building) void reveal() // no pins to build: straight to the show
 
   return {
     setSpots,

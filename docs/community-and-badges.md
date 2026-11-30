@@ -455,6 +455,12 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
     (face toward you), bob, and turn square + lift + light up on hover; lights fade up on first show.
     Owner's empty spots: a dim light, faint gold ring + floating "+"; a free display's Premium spots:
     dark, behind a velvet rope.
+  - **Opening** (2026-11-30): a "Lighting the gallery" loading screen (CSS spinner + progress bar, so it
+    keeps moving while a pin builds) until every pin is built **and** on the GPU (`warm()`: shaders
+    compiled, every texture `initTexture`d, one draw for the meshes); then the lights come up and the
+    pins rise in one after another (1.1 s ease-out each, front row first). Before this, each pin popped
+    in while the next one's build froze the page — every pop stuttered. A pin placed later is warmed
+    the same way before it rises.
   - **Close-up** (2026-11-30): a click on a pin flies the camera in to it (1.15 s ease, the pin ~60% of
     the frame, `focus()`): the other spotlights dim, the pin turns slowly so the foil catches the key, the
     title fades; a bar shows its name, ‹ › (arrow keys) to step through the pins, View in 3D (the
