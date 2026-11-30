@@ -4,10 +4,11 @@ import { searchCatalog, parseQuery } from '@/lib/api/cardSearch'
 import { searchOptionsFor } from '@/lib/api/searchTerms'
 import { getSetsForGame } from '@/lib/api/search'
 import type { Game } from '@/lib/types'
+import { ALL_GAMES } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
 
-const GAMES: Game[] = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
+const GAMES: Game[] = [...ALL_GAMES]
 const MAX_RESULTS = 300
 
 interface CatalogCard {

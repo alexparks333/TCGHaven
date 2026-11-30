@@ -23,6 +23,7 @@ import { StaffModal } from '@/components/admin/StaffModal'
 import { CardName } from '@/components/CardName'
 import { CategoriesPanel, groupSets, hasCategories, useCategories } from '@/components/admin/CatalogCategories'
 import { cardImage } from '@/lib/cardImage'
+import { ALL_GAMES } from '@/lib/types'
 
 interface SetOption {
   code: string
@@ -93,7 +94,7 @@ interface LookupCandidate {
   note?: string
 }
 
-const GAMES: Game[] = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
+const GAMES: Game[] = [...ALL_GAMES]
 
 // ── Sync Card Data ──────────────────────────────────────────────────────────
 // Runs directly against Firestore via app/api/sync/{game}/route.ts — one plain, synchronous

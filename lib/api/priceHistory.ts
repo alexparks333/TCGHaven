@@ -485,12 +485,3 @@ async function eachLimited<T>(list: T[], limit: number, fn: (x: T) => Promise<vo
   }))
 }
 
-// Most recent price recorded at or before `cutoffMs`, or null.
-export function priceAtOrBefore(points: PricePoint[], cutoffMs: number): number | null {
-  let best: number | null = null
-  for (const p of points) {
-    if (new Date(p.date).getTime() <= cutoffMs) best = p.price
-    else break
-  }
-  return best
-}

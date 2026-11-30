@@ -145,12 +145,6 @@ export function gradeWord(company: string, grade: string, tier?: GradeTier | nul
   return ''
 }
 
-/** "BGS Black Label 10", "CGC Pristine 10", "PSA 9" — how a graded copy reads in a list */
-export function gradeLine(company: string, grade: string, tier?: GradeTier | null): string {
-  const t = tier === 'black' ? ' Black Label' : tier === 'pristine' && String(company).toUpperCase() !== 'BGS' ? ' Pristine' : ''
-  return `${company}${t}${grade ? ` ${grade}` : ''}`
-}
-
 /** The label colour family a slab gets: BGS black / gold / silver; CGC, SGC gold for Pristine */
 export function labelTone(company: string, grade: string, tier?: GradeTier | null): 'black' | 'gold' | 'silver' | 'standard' {
   const c = String(company ?? '').toUpperCase()

@@ -28,11 +28,12 @@ import { CardName } from '@/components/CardName'
 import { displayCurrency, toDisplay, toUSD } from '@/lib/currency'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 import dynamic from 'next/dynamic'
+import { ALL_GAMES } from '@/lib/types'
 
 // The QR code (and its library) loads only when the dialog opens
 const ScanFromPhoneDialog = dynamic(() => import('@/components/inventory/ScanFromPhoneDialog').then((m) => m.ScanFromPhoneDialog), { ssr: false })
 
-const GAMES: Game[] = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
+const GAMES: Game[] = [...ALL_GAMES]
 
 // Module-level (not component-local) so it survives InventoryPage unmounting/remounting as the
 // user switches tabs — see the backfill effect below for why a component-local ref isn't enough.

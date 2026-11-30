@@ -319,35 +319,28 @@ without the new game. Work from this list, then **grep** (5.3) — the grep is t
 
 | File | Change |
 |---|---|
-| `lib/types.ts` | add to `Game`; `GAME_LABELS`; `GAME_COLORS`; `catalogKeyFor()` if a language catalog |
+| `lib/types.ts` | add to `Game` **and `ALL_GAMES`** (one list most of the app reads; it won't compile until both match); `GAME_LABELS`; `GAME_COLORS`; `catalogKeyFor()` if a language catalog |
 | `lib/utils.ts` | `RARITY_LABELS_BY_GAME` (rarity → short label); any per-game display helper |
 | `lib/pricing.ts` | `nearMintPrice()` (a card) and `copyPrice()` (a copy) — the pricing rules; make sure the game's printings price right |
 | `lib/cardImage.ts` | image host size rewrite if not TCGplayer's CDN |
 | `next.config.js` | `images.remotePatterns` for any new image host |
 | `lib/api/registry.ts` | `SetRegistry` type + `EMPTY_REGISTRY` entry (rule 22: merge over it) |
-| `lib/store.ts` | `activeGames` default |
-| `lib/firebase/preferences.ts` | `VALID_GAMES` |
 | `lib/api/priceStatus.ts` | `OWN_SCHEDULE` / `STALE_AFTER_MS` if it syncs on its own schedule |
 
 ### 5.2 Every `Game[]` list and per-game branch (found by grep on 2026-11-10)
 
-**Hand-written game lists — add the new game to each:**
+**Since 2026-11-30 these read `ALL_GAMES` (lib/types.ts) — nothing to add:** `app/api/admin/catalog/route.ts`,
+`…/catalog/invalidate`, `…/catalog/search`, `app/api/set-registry/route.ts`, `components/PriceAutoUpdater.tsx`,
+`components/layout/FilterPanel.tsx`, `AddCardDialog.tsx`, `InventoryPage.tsx`, `PortfolioPage.tsx`, `SoldPage.tsx`,
+`AdminCatalogPage.tsx`, `lib/store.ts` (`activeGames`), `lib/firebase/preferences.ts` (`VALID_GAMES`).
+
+**Hand-written game lists still — add the new game to each:**
 
 | File | List |
 |---|---|
-| `app/api/admin/catalog/route.ts` | `GAMES` |
-| `app/api/admin/catalog/invalidate/route.ts` | `GAMES` |
-| `app/api/admin/catalog/search/route.ts` | `GAMES` |
-| `app/api/set-registry/route.ts` | `REGISTRY_GAMES` |
-| `components/PriceAutoUpdater.tsx` | `ALL_GAMES` |
-| `components/layout/FilterPanel.tsx` | `ALL_GAMES` |
-| `components/admin/BadgesAdmin.tsx` | `GAMES` |
+| `components/admin/BadgesAdmin.tsx` | `GAMES` (its own order) |
+| `components/inventory/AddCardDialog.tsx` | `GAME_TAB_LABELS` if the label is long |
 | `components/admin/insights/charts.tsx` | `GAME_ORDER` |
-| `components/inventory/AddCardDialog.tsx` | `GAMES` (+ `GAME_TAB_LABELS` if the label is long) |
-| `components/pages/InventoryPage.tsx` | `GAMES` |
-| `components/pages/PortfolioPage.tsx` | the game list in the per-game breakdown (~line 193) |
-| `components/pages/SoldPage.tsx` | `GAMES` |
-| `components/pages/AdminCatalogPage.tsx` | `GAMES` |
 | `components/pages/CardexPage.tsx` | `RARITY_TOGGLE_GAMES`; the catalog-key list (~line 1126) |
 | `scripts/check-image-health.mjs` | `ALL_GAMES` |
 | `scripts/backfill-daily-prices.mjs` | its game loop |

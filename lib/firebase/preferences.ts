@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { db } from './config'
 import type { Game } from '../types'
+import { ALL_GAMES } from '../types'
 
 // Per-user display preferences that follow the account across devices. One small doc, covered by the existing
 // users/{uid}/** rule in firestore.rules.
@@ -8,7 +9,7 @@ function prefsRef(userId: string) {
   return doc(db, 'users', userId, 'settings', 'preferences')
 }
 
-const VALID_GAMES: Game[] = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
+const VALID_GAMES: Game[] = [...ALL_GAMES]
 
 // null = never saved — the caller falls back to DEFAULT_TRACKED_GAMES (Riftbound only).
 export async function loadTrackedGames(userId: string): Promise<Game[] | null> {

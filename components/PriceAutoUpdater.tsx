@@ -11,6 +11,7 @@ import { db } from '@/lib/firebase/config'
 import { catalogKeyFor } from '@/lib/types'
 import type { Card, Game } from '@/lib/types'
 import type { GradedSource } from '@/lib/api/gradedPrices'
+import { ALL_GAMES } from '@/lib/types'
 
 // Prices live ONLY in the shared catalog (refreshed twice a day by the scheduled sync) — nothing is
 // ever copied onto a user's own cards anymore. This (mounted once in ClientWrapper, renders
@@ -26,7 +27,6 @@ import type { GradedSource } from '@/lib/api/gradedPrices'
 // changes, every CHECK_EVERY_MS, and when the tab comes back.
 
 const CHECK_EVERY_MS = 15 * 60 * 1000
-const ALL_GAMES: Game[] = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
 
 // Per-game batch price endpoints — in-memory catalog lookups server-side, no live external fetch.
 const PRICE_ROUTES: Record<Game, { url: string; payload: (c: Card) => object }> = {

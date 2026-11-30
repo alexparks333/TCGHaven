@@ -29,6 +29,7 @@ import { LogoLoader } from '@/components/LogoLoader'
 import { useScrollLock } from '@/lib/useScrollLock'
 import { cardImage } from '@/lib/cardImage'
 import { CardName } from '@/components/CardName'
+import { useDebounce } from '@/lib/useDebounce'
 
 const RARITY_COLORS: Record<string, string> = {
   Common: '#7a6a55', Uncommon: '#5f7a32', Rare: '#5d6a55',
@@ -682,15 +683,6 @@ function CollectionDetail({
 }
 
 // ── Add Card modal — same chrome as the Inventory Add Card dialog, search only ──
-
-function useDebounce<T>(value: T, delay: number): T {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), delay)
-    return () => clearTimeout(t)
-  }, [value, delay])
-  return debounced
-}
 
 function AddCardToCollectionModal({
   game, alreadyAddedIds, onAdd, onClose,

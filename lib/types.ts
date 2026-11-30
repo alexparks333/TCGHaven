@@ -1,6 +1,11 @@
 export type Game = 'pokemon' | 'lorcana' | 'riftbound' | 'onepiece' | 'mtg' | 'yugioh'
   | 'swu' | 'gundam' | 'fab' | 'digimon' | 'palworld' | 'cyberpunk'   // TCGplayer-sourced (scripts/lib/tcgplayer-games.mjs)
 
+/** Every game, in the app's usual order — the one list to use (it was typed out in ~16 files). Adding a
+ *  game: add it to `Game` above and here; the line below fails to compile until both match. */
+export const ALL_GAMES = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk'] as const satisfies readonly Game[]
+export const _allGamesListed: Exclude<Game, (typeof ALL_GAMES)[number]> extends never ? true : never = true
+
 export type Condition = 'mint' | 'near_mint' | 'lightly_played' | 'moderately_played' | 'heavily_played'
 
 export interface Card {

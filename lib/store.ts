@@ -6,6 +6,7 @@ import type { GradedSource } from './api/gradedPrices'
 import { sharpImageUrl } from './utils'
 import type { PortfolioSort, SlabFilter, CardSpin } from './firebase/preferences'
 import type { CurrencyCode } from './currency'
+import { ALL_GAMES } from './types'
 
 interface TCGStore {
   cards: Card[]
@@ -139,7 +140,7 @@ export const useStore = create<TCGStore>()(
   calcFloor: 0,
   slabFilter: 'all',
   showFilters: false,
-  activeGames: ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk'] as Game[],
+  activeGames: [...ALL_GAMES],
   trackedGames: DEFAULT_TRACKED_GAMES,
   timeFrame: 'entry' as const,
   hiddenGroups: [] as string[],

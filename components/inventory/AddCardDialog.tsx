@@ -22,9 +22,11 @@ import { displayCurrency, toDisplay, toUSD } from '@/lib/currency'
 import { fetchCardPrice } from '@/components/PriceAutoUpdater'
 import { PriceChartingCredit, gradedLabel } from '@/components/GradedPriceTag'
 import type { GradedSource } from '@/lib/api/gradedPrices'
+import { ALL_GAMES } from '@/lib/types'
+import { useDebounce } from '@/lib/useDebounce'
 
 
-const GAMES: Game[] = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
+const GAMES: Game[] = [...ALL_GAMES]
 const CONDITIONS = Object.entries(CONDITION_LABELS) as [Condition, string][]
 
 interface Props {
@@ -58,15 +60,6 @@ function emptyForm(game: Game): CardForm {
     group: '',
     nexus: false,
   }
-}
-
-function useDebounce<T>(value: T, delay: number): T {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), delay)
-    return () => clearTimeout(t)
-  }, [value, delay])
-  return debounced
 }
 
 // Shorter names for the game tabs, so the row fits without scrolling at today's game count.

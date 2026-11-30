@@ -2,10 +2,11 @@ import { NextResponse } from 'next/server'
 import { invalidateCatalogCache } from '@/lib/api/catalog'
 import { verifyAdminRequest } from '@/lib/firebase/verifyAdminRequest'
 import type { Game } from '@/lib/types'
+import { ALL_GAMES } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
 
-const GAMES: Game[] = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
+const GAMES: Game[] = [...ALL_GAMES]
 
 // Admin Catalog edits (hide/unhide, edit, add) run client-side and write straight to Firestore
 // via the client SDK, so regenerateSnapshot()'s own invalidateCatalogCache() call only clears

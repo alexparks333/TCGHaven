@@ -50,10 +50,6 @@ export async function createCollection(
   })
 }
 
-export async function renameCollection(userId: string, id: string, name: string): Promise<void> {
-  await updateDoc(doc(db, 'users', userId, 'collections', id), { name })
-}
-
 export async function deleteCollection(userId: string, id: string): Promise<void> {
   await deleteDoc(doc(db, 'users', userId, 'collections', id))
 }

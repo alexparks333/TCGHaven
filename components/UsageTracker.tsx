@@ -105,13 +105,13 @@ export function UsageTracker() {
     if (!uid || !user || loading || dataLoading || !myBadges) return
     const firstDay = user.metadata.creationTime ? usageDay(Date.parse(user.metadata.creationTime)) : usageDay()
     const t = setTimeout(() => {
-      const s = summarize(cards, soldCards.length, friends.length, earned, firstDay, platform)
-      const sig = JSON.stringify(s)
       let prev: { uid: string; sig: string; at: number } | null = null
       try { prev = JSON.parse(localStorage.getItem(SUMMARY_KEY) || 'null') } catch {}
-      const same = prev?.uid === uid && prev.sig === sig
-      const recent = prev?.uid === uid && Date.now() - prev.at < SUMMARY_MIN_MS
-      if (same || recent) return
+      // saved under 30 minutes ago: nothing to do — checked before walking every card to summarize
+      if (prev?.uid === uid && Date.now() - prev.at < SUMMARY_MIN_MS) return
+      const s = summarize(cards, soldCards.length, friends.length, earned, firstDay, platform)
+      const sig = JSON.stringify(s)
+      if (prev?.uid === uid && prev.sig === sig) return
       saveSummary(uid, s)
         .then(() => { try { localStorage.setItem(SUMMARY_KEY, JSON.stringify({ uid, sig, at: Date.now() })) } catch {} })
         .catch(() => {})

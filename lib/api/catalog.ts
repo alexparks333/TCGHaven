@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDoc, getDocs, query, where, limit, setDoc, writeBatch, Timestamp, type Firestore,
+  collection, doc, getDocs, query, where, limit, setDoc, writeBatch, Timestamp, type Firestore,
 } from 'firebase/firestore'
 import { db } from '../firebase/config'
 import type { CatalogKey } from '../types'
@@ -252,13 +252,6 @@ export async function refreshCatalogCaches(game: CatalogKey): Promise<void> {
       body: JSON.stringify({ game }),
     }).catch(() => {})
   }
-}
-
-/** Reads catalog_meta/{game}.lastBulkSyncAt, or null if a bulk sync has never run. */
-export async function getLastBulkSyncAt(game: CatalogKey): Promise<Date | null> {
-  const snap = await getDoc(doc(db, 'catalog_meta', game))
-  const ts = snap.data()?.lastBulkSyncAt as Timestamp | undefined
-  return ts ? ts.toDate() : null
 }
 
 // Rarity sort weight shared by Cardex display and the Admin Catalog listing —

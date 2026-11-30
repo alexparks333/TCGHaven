@@ -18,6 +18,7 @@ import { LogoLoader } from '@/components/LogoLoader'
 import { cardImage } from '@/lib/cardImage'
 import { CardName } from '@/components/CardName'
 import { displayCurrency } from '@/lib/currency'
+import { ALL_GAMES } from '@/lib/types'
 
 // The charts library (recharts, ~100 KB) loads with the chart, not with Portfolio — the home page
 // (2026-11-30 perf pass). Its placeholder keeps the chart's space so nothing jumps.
@@ -234,7 +235,7 @@ export default function PortfolioPage() {
 
   // By-game breakdown — respects floor + activeGames but always shows selected games
   const byGame = useMemo(() => {
-    return (['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk'] as Game[])
+    return [...ALL_GAMES]
       .filter((g) => activeGames.includes(g))
       .map((game) => {
         const gc = cards.filter(

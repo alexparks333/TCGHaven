@@ -22,7 +22,7 @@ import { useBadgeCatalog } from '@/lib/badgeCatalog'
 import { badgeArt } from '@/lib/badgeAssets'
 import { appStorage } from '@/lib/firebase/appStorage'
 import { cutOutWhite } from '@/lib/pinArtCutout'
-import { auth } from '@/lib/firebase/config'
+import { authFetch } from '@/lib/firebase/authFetch'
 import { RELIEF_SERVER, setReliefEndpoint } from '@/lib/reliefStudio'
 import { GAME_COLORS, GAME_LABELS, type Game } from '@/lib/types'
 import type { CardSearchResult } from '@/lib/api/search'
@@ -120,8 +120,7 @@ export function BadgeMaker({ uid, book, badges = [], badge, onSave, onDelete, on
     setStudioNote('')
     setBusy('Waking the 3D maker…')
     try {
-      const token = await auth.currentUser?.getIdToken()
-      const res = await fetch('/api/relief/ticket', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      const res = await authFetch('/api/relief/ticket', { method: 'POST' })
       const body = (await res.json().catch(() => ({}))) as { url?: string | null; ticket?: string; error?: string }
       if (!res.ok) throw new Error(body.error || `status ${res.status}`)
       if (body.url) setReliefEndpoint(body.url, body.ticket)

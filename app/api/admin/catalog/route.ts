@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server'
 import { loadCatalog, sortCatalogCards } from '@/lib/api/catalog'
 import type { Game } from '@/lib/types'
+import { ALL_GAMES } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
 
-const GAMES: Game[] = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
+const GAMES: Game[] = [...ALL_GAMES]
 
 interface CatalogCard {
   id: string

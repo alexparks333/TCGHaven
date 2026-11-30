@@ -175,7 +175,3 @@ export function PriceChartingCredit({ label, url, className = '' }: { label: str
   )
 }
 
-/** True when this card's value is PriceCharting's graded price (its history is ungraded) */
-export function useIsGradedPriced(card: SlabCard): boolean {
-  return useGradedSource(card)?.kind === 'graded'
-}

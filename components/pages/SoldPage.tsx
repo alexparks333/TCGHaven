@@ -13,8 +13,9 @@ import { cn } from '@/lib/utils'
 import { cardImage } from '@/lib/cardImage'
 import { CardName } from '@/components/CardName'
 import { GamePicker } from '@/components/GamePicker'
+import { ALL_GAMES } from '@/lib/types'
 
-const GAMES: Game[] = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
+const GAMES: Game[] = [...ALL_GAMES]
 
 type TimeFilter = 'today' | 'week' | 'month' | 'year' | 'all'
 

@@ -68,6 +68,30 @@ function BannerPin({ def, drawn, box, grayscale, title, onClick }: {
   )
 }
 
+// An empty banner spot: a round hole in the parchment with an icon — the Premium crown, or a + that
+// opens the picker (or, before your first badge, the Badges page)
+function EmptySpot({ box, size, icon: Icon, tone, onClick, href, title, label }: {
+  box: { width: number; height: number }
+  size: number
+  icon: typeof Plus
+  tone?: 'gold'
+  onClick?: () => void
+  href?: string
+  title?: string
+  label: string
+}) {
+  const hole = (
+    <span className="banner-hole flex items-center justify-center rounded-full transition-colors" style={{ width: size * 0.72, height: size * 0.72 }}>
+      <Icon size={Math.max(12, size * 0.18)} strokeWidth={1.5}
+        className={tone === 'gold' ? 'text-[#8a6420]/55 group-hover:text-[#8a6420]' : 'text-[#4a321f]/40 group-hover:text-[#4a321f]/75'} />
+    </span>
+  )
+  const cls = 'group flex items-center justify-center outline-none'
+  return href
+    ? <Link href={href} title={title ?? label} aria-label={label} className={cls} style={box}>{hole}</Link>
+    : <button type="button" onClick={onClick} title={title ?? label} aria-label={label} className={cls} style={box}>{hole}</button>
+}
+
 // The pins a collector attaches to their profile's header banner (left of Settings), pinned
 // straight into the parchment and sized by the page to fill the banner top to bottom. Saved as `profiles/{uid}.bannerPins` (BANNER_PIN_SPOTS long). Like the
 // Pin Display, only pins actually earned show, in their tier's look (Grayscale / Full).
@@ -158,19 +182,8 @@ export function BannerPins({ profile, isMe, onSaved, size, allowed = 3 }: {
         title={isMe && !profile.privacy.badges ? 'Only your friends can see these pins while your Badges are set to Friends' : undefined}
         className="relative flex items-center" style={{ gap: size * 0.12 }}>
         {spots.map(({ def, i }) => locked(i) ? (
-          <button
-            key={i}
-            type="button"
-            onClick={() => openPremium('pin-display')}
-            title="Show up to 3 pins on your banner with Haven Premium"
-            aria-label="Show up to 3 pins on your banner with Haven Premium"
-            className="group flex items-center justify-center outline-none"
-            style={box}
-          >
-            <span className="banner-hole flex items-center justify-center rounded-full transition-colors" style={{ width: size * 0.72, height: size * 0.72 }}>
-              <Crown size={Math.max(12, size * 0.18)} strokeWidth={1.5} className="text-[#8a6420]/55 group-hover:text-[#8a6420]" />
-            </span>
-          </button>
+          <EmptySpot key={i} box={box} size={size} icon={Crown} tone="gold" onClick={() => openPremium('pin-display')}
+            label="Show up to 3 pins on your banner with Haven Premium" />
         ) : def ? (
           <BannerPin
             key={i}
@@ -182,32 +195,10 @@ export function BannerPins({ profile, isMe, onSaved, size, allowed = 3 }: {
             onClick={() => (isMe ? setPicking(i) : setInspect(def))}
           />
         ) : nothingYet ? (
-          <Link
-            key={i}
-            href="/badges"
-            title="Earn a badge to pin it here"
-            aria-label="Earn a badge to pin it here — open your Badges"
-            className="group flex items-center justify-center outline-none"
-            style={box}
-          >
-            <span className="banner-hole flex items-center justify-center rounded-full transition-colors" style={{ width: size * 0.72, height: size * 0.72 }}>
-              <Plus size={Math.max(12, size * 0.18)} strokeWidth={1.5} className="text-[#4a321f]/40 group-hover:text-[#4a321f]/75" />
-            </span>
-          </Link>
+          <EmptySpot key={i} box={box} size={size} icon={Plus} href="/badges" title="Earn a badge to pin it here"
+            label="Earn a badge to pin it here — open your Badges" />
         ) : (
-          <button
-            key={i}
-            type="button"
-            onClick={() => setPicking(i)}
-            title="Attach a pin to your banner"
-            aria-label="Attach a pin to your banner"
-            className="group flex items-center justify-center outline-none"
-            style={box}
-          >
-            <span className="banner-hole flex items-center justify-center rounded-full transition-colors" style={{ width: size * 0.72, height: size * 0.72 }}>
-              <Plus size={Math.max(12, size * 0.18)} strokeWidth={1.5} className="text-[#4a321f]/40 group-hover:text-[#4a321f]/75" />
-            </span>
-          </button>
+          <EmptySpot key={i} box={box} size={size} icon={Plus} onClick={() => setPicking(i)} label="Attach a pin to your banner" />
         ))}
         {error && <span className="absolute -bottom-5 right-0 whitespace-nowrap text-[0.625rem] font-semibold text-red-700">Couldn’t save — try again</span>}
       </div>
