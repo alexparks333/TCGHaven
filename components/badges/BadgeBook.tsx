@@ -12,6 +12,7 @@ import { BadgePin, PIN_SILHOUETTE, PIN_VIEWBOX } from './BadgePin'
 import { useTrimmedArt } from './trimmedArt'
 import { PinInspector, preloadPinInspector } from './pinInspectorLoader'
 import { BadgeCards, BadgeCardsIcon, badgeCardsOpen } from './BadgeCards'
+import { usePointerTilt } from './usePointerTilt'
 
 
 // The Haven Badges pin book (a profile's Badges tab) — modelled on the binders Disney pin traders
@@ -398,7 +399,7 @@ export function PinPage({ page, side, badges, isMe, pin, onInspect, turning, fla
 export function BadgeSpot({ def, badges, pin, isMe, interactive, below, onInspect, progressRise = true }: { def: BadgeDef; badges: SharedBadges | null; pin: number; isMe: boolean; interactive: boolean; below: boolean; onInspect: (def: BadgeDef) => void; progressRise?: boolean }) {
   const [open, setOpen] = useState(false)
   const [cardsOpen, setCardsOpen] = useState(false) // its cards (BadgeCards), from the card-and-i button
-  const [tilt, setTilt] = useState<{ x: number; y: number } | null>(null)
+  const tilt = usePointerTilt(16)
   // Display size, but at most 150% of the slot for TCG Haven's badges (100% until 2026-11-14);
   // a creator's may grow to 150% (lib/badges.ts pinDrawSize)
   const size = pinDrawSize(def, pin)
@@ -422,11 +423,10 @@ export function BadgeSpot({ def, badges, pin, isMe, interactive, below, onInspec
       type="button"
       onClick={() => interactive && onInspect(def)}
       onPointerEnter={(e) => { if (interactive && e.pointerType === 'mouse') setOpen(true) }}
-      onPointerLeave={() => { setOpen(false); setTilt(null) }}
+      onPointerLeave={() => { setOpen(false); tilt.leave() }}
       onPointerMove={(e) => {
-        if (tier === 0 || e.pointerType !== 'mouse') return // the light-catching tilt (Full, and the polished Grayscale pin)
-        const r = e.currentTarget.getBoundingClientRect()
-        setTilt({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height })
+        if (tier === 0) return // the light-catching tilt (Full, and the polished Grayscale pin)
+        tilt.move(e)
       }}
       aria-label={tier ? `${def.name} — ${TIER_NAMES[tier]} — view in 3D` : 'A locked badge — not earned yet — view in 3D'}
       className="relative w-full h-full flex flex-col items-center justify-center outline-none cursor-pointer"
@@ -439,14 +439,7 @@ export function BadgeSpot({ def, badges, pin, isMe, interactive, below, onInspec
           // filter on the tilting element (and a 6% scale-up) made the browser stretch a flat bitmap
           // of the pin — blurry on hover
           <span className="pinbook-pin-shadow block">
-          <span
-            className="pinbook-pin block relative"
-            style={{
-              transform: tilt
-                ? `perspective(700px) rotateY(${(tilt.x - 0.5) * 16}deg) rotateX(${(0.5 - tilt.y) * 16}deg) translateY(-3px)`
-                : undefined,
-            }}
-          >
+          <span ref={tilt.tiltRef} className="pinbook-pin block relative">
             {/* The pin in its look; the next look rising over it in the same box, so the two line up
                 exactly and tilt together (flex: no gap under the image; no shrinking a pin drawn
                 bigger than its slot) */}
@@ -456,15 +449,15 @@ export function BadgeSpot({ def, badges, pin, isMe, interactive, below, onInspec
                 <TierRise size={size} imageUrl={def.imageUrl} art={def.art} progress={fill} />
               </span>
             )}
-            {tilt && (
-              <span
-                className="pinbook-glint absolute inset-0"
-                style={{
-                  background: `radial-gradient(circle at ${tilt.x * 100}% ${tilt.y * 100}%, rgba(255,255,255,${tier === 1 ? 0.48 : 0.55}), rgba(255,255,255,0.06) 35%, transparent 60%)`,
-                  ...(art && { WebkitMask: `url("${art.src}") center / contain no-repeat`, mask: `url("${art.src}") center / contain no-repeat` }),
-                }}
-              />
-            )}
+            <span
+              ref={tilt.glintRef}
+              className="pinbook-glint absolute inset-0"
+              style={{
+                opacity: 0,
+                background: `radial-gradient(circle at var(--gx, 50%) var(--gy, 50%), rgba(255,255,255,${tier === 1 ? 0.48 : 0.55}), rgba(255,255,255,0.06) 35%, transparent 60%)`,
+                ...(art && { WebkitMask: `url("${art.src}") center / contain no-repeat`, mask: `url("${art.src}") center / contain no-repeat` }),
+              }}
+            />
           </span>
           </span>
         ) : (

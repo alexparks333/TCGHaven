@@ -3,7 +3,10 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { usePremium, type PremiumAccess } from '@/lib/premiumAccess'
-import { PremiumSheet } from './PremiumSheet'
+import dynamic from 'next/dynamic'
+
+// The sheet (and the purchase code it brings) loads when it's first opened
+const PremiumSheet = dynamic(() => import('./PremiumSheet').then((m) => m.PremiumSheet), { ssr: false })
 
 // Haven Premium for the whole collector app: who has it (usePremiumAccess) and the Premium sheet,
 // opened where someone runs into a Premium feature (openPremium('scan-limit') etc.) —

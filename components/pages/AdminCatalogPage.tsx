@@ -22,6 +22,7 @@ import { useScrollLock } from '@/lib/useScrollLock'
 import { StaffModal } from '@/components/admin/StaffModal'
 import { CardName } from '@/components/CardName'
 import { CategoriesPanel, groupSets, hasCategories, useCategories } from '@/components/admin/CatalogCategories'
+import { cardImage } from '@/lib/cardImage'
 
 interface SetOption {
   code: string
@@ -1450,7 +1451,9 @@ function CardTable({
                 <td className="px-3 py-2">
                   {c.imageUrl ? (
                     <img
-                      src={c.imageUrl}
+                      src={cardImage(c.imageUrl, 'thumb')}
+                      loading="lazy"
+                      decoding="async"
                       alt=""
                       className="w-8 h-11 object-cover rounded cursor-zoom-in"
                       onMouseEnter={() => setHoverPreviewUrl(c.imageUrl)}

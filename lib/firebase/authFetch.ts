@@ -1,6 +1,5 @@
 import type { Auth } from 'firebase/auth'
 import { auth } from './config'
-import { staffAuth } from './staff'
 
 // fetch() that attaches the caller's Firebase ID token as `Authorization: Bearer <token>`, for
 // routes that verify who's calling server-side. If nobody's signed in the request goes out without
@@ -20,6 +19,9 @@ export function authFetch(input: string, init: RequestInit = {}): Promise<Respon
 
 // Staff-only routes (verifyAdminRequest: set-registry writes, admin/catalog/invalidate + lookup,
 // sync/{game}) — the staff portal's separate session (lib/firebase/staff.ts).
-export function adminFetch(input: string, init: RequestInit = {}): Promise<Response> {
+// Loaded on first use: importing it up front started the staff portal's own Firebase app (auth,
+// Firestore, Storage) on every collector page (2026-11-30 perf pass).
+export async function adminFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const { staffAuth } = await import('./staff')
   return withToken(staffAuth, input, init)
 }

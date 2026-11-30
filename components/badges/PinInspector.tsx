@@ -405,7 +405,8 @@ function createStage(mount: HTMLDivElement, faceCanvas: HTMLCanvasElement, displ
       if (handled) return // already being turned by hand — don't snap it back
       controls.reset() // face on
       fit()
-      controls.autoRotate = true
+      // still for "reduce motion" — it can be turned by hand
+      controls.autoRotate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
       invalidate()
     },
     dispose() {

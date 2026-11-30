@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { X, Search, Loader2, ChevronDown, AlertCircle, Plus, Check, Award, ExternalLink } from 'lucide-react'
 import { useStore } from '@/lib/store'
 import { useShallow } from 'zustand/react/shallow'
@@ -115,7 +115,7 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
   const { user } = useAuth()
   useScrollLock()
 
-  const existingGroups = Array.from(new Set(allCards.map((c) => c.group).filter(Boolean) as string[]))
+  const existingGroups = useMemo(() => Array.from(new Set(allCards.map((c) => c.group).filter(Boolean) as string[])), [allCards]) // not on every keystroke
 
   const [form, setForm] = useState<CardForm>(editCard ? { ...editCard } : emptyForm(prefill?.game ?? defaultGame))
 

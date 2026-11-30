@@ -48,8 +48,9 @@ export function PolishingBar({ value }: { value: number }) {
         <div className="text-sm font-semibold text-[#fbe9c4]/85 mb-2.5 tracking-wide">Polishing badge…</div>
         <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
           <div
-            className="h-full rounded-full transition-[width] duration-300 ease-out"
-            style={{ width: `${Math.round(Math.max(0.04, value) * 100)}%`, background: 'linear-gradient(90deg, #a87a2c, #f3d48a, #c9973f)' }}
+            // scaleX, not width: it keeps gliding on the compositor while the pin's build holds the main thread
+            className="h-full w-full origin-left rounded-full transition-transform duration-300 ease-out"
+            style={{ transform: `scaleX(${Math.max(0.04, value)})`, background: 'linear-gradient(90deg, #a87a2c, #f3d48a, #c9973f)' }}
           />
         </div>
         <div className="text-[0.6875rem] text-white/40 mt-1.5 tabular-nums">{Math.round(value * 100)}%</div>

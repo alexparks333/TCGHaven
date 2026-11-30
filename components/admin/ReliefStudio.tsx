@@ -590,6 +590,9 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
       <div className="relative flex-1 min-w-0">
         <div ref={mountRef} className={cn('absolute inset-0', brush.on && brush.inside && 'cursor-none')}
           onMouseMove={(e) => {
+            // The brush circle only follows the pointer while the brush is on — moving it with the brush off
+            // re-rendered the whole Studio on every mouse move (2026-11-30)
+            if (!brushRef.current.on) { if (!brushRef.current.inside) setBrush((b) => ({ ...b, inside: true })); return }
             const r = e.currentTarget.getBoundingClientRect()
             setBrush((b) => ({ ...b, x: e.clientX - r.left, y: e.clientY - r.top, inside: true }))
             if (brushRef.current.on && e.buttons & 1) brushPaint(e.clientX, e.clientY, e.altKey)

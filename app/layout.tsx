@@ -3,15 +3,19 @@ import { Inter, Cinzel } from 'next/font/google'
 import dynamic from 'next/dynamic'
 import './globals.css'
 import { SPLASH_VIDEO } from '@/lib/logoFrames'
+import { LogoLoader } from '@/components/LogoLoader'
 
+// The whole app is drawn in the browser — until its code has arrived, the logo shows (it used to be a
+// bare parchment screen for the first second or two on a phone)
 const ClientWrapper = dynamic(
   () => import('@/components/layout/ClientWrapper'),
-  { ssr: false }
+  { ssr: false, loading: () => <LogoLoader fullScreen label="Loading…" /> }
 )
 
 const inter = Inter({ subsets: ['latin'] })
 // Engraved lettering in the Haven Badges pin books (page titles, nameplates — .pinbook-serif)
-const cinzel = Cinzel({ subsets: ['latin'], weight: ['500', '700'], variable: '--font-engraved', display: 'swap' })
+// Not preloaded: only the badge pages use it (it was fetched at high priority on every page)
+const cinzel = Cinzel({ subsets: ['latin'], weight: ['500', '700'], variable: '--font-engraved', display: 'swap', preload: false })
 // The fonts a creator can pick for community blocks and wall notes (lib/blockStyle.ts BLOCK_FONTS, WallNote) come from
 // Google Fonts as a stylesheet in the page (below; their --font-* names are in globals.css), not next/font: next/font
 // downloads every font while building, and Google sometimes answers with a font file address it can't read

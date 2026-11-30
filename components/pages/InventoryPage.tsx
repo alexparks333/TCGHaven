@@ -13,7 +13,6 @@ import { CARDEX_RARITY_ORDER } from '@/lib/api/catalog'
 import { GamePicker } from '@/components/GamePicker'
 import { AddCardDialog } from '@/components/inventory/AddCardDialog'
 import { ScanReviewDialog } from '@/components/inventory/ScanReviewDialog'
-import { ScanFromPhoneDialog } from '@/components/inventory/ScanFromPhoneDialog'
 import { inApp } from '@/lib/nativeApp'
 import type { ScannedCard } from '@/lib/scan/scanner'
 import { AuthGuard } from '@/components/auth/AuthGuard'
@@ -28,6 +27,10 @@ import { cardImage } from '@/lib/cardImage'
 import { CardName } from '@/components/CardName'
 import { displayCurrency, toDisplay, toUSD } from '@/lib/currency'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
+import dynamic from 'next/dynamic'
+
+// The QR code (and its library) loads only when the dialog opens
+const ScanFromPhoneDialog = dynamic(() => import('@/components/inventory/ScanFromPhoneDialog').then((m) => m.ScanFromPhoneDialog), { ssr: false })
 
 const GAMES: Game[] = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
 
@@ -330,18 +333,20 @@ export default function InventoryPage() {
 
   // Cards visible in the table: game tab + search + date filter + rarity filter
   const filtered = useMemo(
-    () =>
-      cards
+    () => {
+      const q = search.toLowerCase() // once, not twice per card
+      return cards
         .filter(
           (c) =>
             c.game === activeGame &&
-            (search === '' ||
-              c.name.toLowerCase().includes(search.toLowerCase()) ||
-              c.set.toLowerCase().includes(search.toLowerCase())) &&
+            (q === '' ||
+              c.name.toLowerCase().includes(q) ||
+              c.set.toLowerCase().includes(q)) &&
             (dateFilter === '' || cardDate(c) === dateFilter) &&
             (selectedRarities.size === 0 || (c.rarity ? selectedRarities.has(c.rarity) : false))
         )
-        .sort((a, b) => (b.createdAt ?? b.purchaseDate ?? '').localeCompare(a.createdAt ?? a.purchaseDate ?? '')),
+        .sort((a, b) => (b.createdAt ?? b.purchaseDate ?? '').localeCompare(a.createdAt ?? a.purchaseDate ?? ''))
+    },
     [cards, activeGame, search, dateFilter, selectedRarities]
   )
 
@@ -799,7 +804,7 @@ export default function InventoryPage() {
                     <div className="flex items-center gap-3 min-w-0 row-span-2 wide:row-span-1">
                       <div className="relative shrink-0">
                         {rep.imageUrl ? (
-                          <img src={cardImage(rep.imageUrl, 'thumb')} alt={rep.name} className="w-[2.875rem] h-16 wide:w-[3.25rem] wide:h-[4.5rem] object-contain rounded-md" />
+                          <img loading="lazy" decoding="async" src={cardImage(rep.imageUrl, 'thumb')} alt={rep.name} className="w-[2.875rem] h-16 wide:w-[3.25rem] wide:h-[4.5rem] object-contain rounded-md" />
                         ) : (
                           <div className="w-[2.875rem] h-16 wide:w-[3.25rem] wide:h-[4.5rem] rounded-md bg-slate-800 flex items-center justify-center text-xs text-slate-600">#{rep.number}</div>
                         )}
@@ -986,7 +991,7 @@ export default function InventoryPage() {
                   <div className="flex items-center gap-3 min-w-0 row-span-2 wide:row-span-1">
                     <div className="relative shrink-0">
                       {card.imageUrl ? (
-                        <img src={cardImage(card.imageUrl, 'thumb')} alt={card.name} className="w-[2.875rem] h-16 wide:w-[3.25rem] wide:h-[4.5rem] object-contain rounded-md" />
+                        <img loading="lazy" decoding="async" src={cardImage(card.imageUrl, 'thumb')} alt={card.name} className="w-[2.875rem] h-16 wide:w-[3.25rem] wide:h-[4.5rem] object-contain rounded-md" />
                       ) : (
                         <div className="w-[2.875rem] h-16 wide:w-[3.25rem] wide:h-[4.5rem] rounded-md bg-slate-800 flex items-center justify-center text-xs text-slate-600">#{card.number}</div>
                       )}
@@ -1099,7 +1104,7 @@ export default function InventoryPage() {
                 {/* Card preview */}
                 <div className="flex items-center gap-3 mb-5 p-3 bg-slate-800/60 rounded-xl border border-slate-700/40">
                   {sellCard.imageUrl ? (
-                    <img src={cardImage(sellCard.imageUrl, 'thumb')} alt={sellCard.name} className="w-12 h-[4.1875rem] object-contain rounded-lg flex-shrink-0" />
+                    <img loading="lazy" decoding="async" src={cardImage(sellCard.imageUrl, 'thumb')} alt={sellCard.name} className="w-12 h-[4.1875rem] object-contain rounded-lg flex-shrink-0" />
                   ) : (
                     <div className="w-12 h-[4.1875rem] bg-slate-700 rounded-lg flex items-center justify-center text-xs text-slate-500 flex-shrink-0">#{sellCard.number}</div>
                   )}

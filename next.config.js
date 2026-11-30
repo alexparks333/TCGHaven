@@ -18,6 +18,14 @@ const nextConfig = {
   // Auth loads its own iframe/scripts from the auth domain) — these four are the safe set.
   // Firebase's sign-in helper pages served from our own address (lib/firebase/config.ts ownSite):
   // the Google pop-up then shows www.tcghaven.org, not tcghaven-85a34.firebaseapp.com
+  // Old addresses, answered by the server at once (as pages, they loaded the whole app first just to
+  // redirect). app/portfolio/page.tsx and app/settings/page.tsx stay as a fallback.
+  async redirects() {
+    return [
+      { source: '/portfolio', destination: '/', permanent: false },
+      { source: '/settings', destination: '/profile?settings=1', permanent: false },
+    ]
+  },
   async rewrites() {
     return [
       { source: '/__/auth/:path*', destination: 'https://tcghaven-85a34.firebaseapp.com/__/auth/:path*' },

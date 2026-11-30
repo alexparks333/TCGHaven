@@ -1,10 +1,11 @@
 'use client'
 
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, createContext, useContext } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, createContext, useContext, useDeferredValue } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { GamePicker } from '@/components/GamePicker'
 import Link from 'next/link'
-import { Package, FolderHeart, ChevronRight, Search, X, Eye, Check, Edit2 } from 'lucide-react'
+import { Package, FolderHeart, ChevronRight, Search, X, Eye, Check, Edit2, Loader2 } from 'lucide-react'
+import dynamic from 'next/dynamic'
 import { useStore, DEFAULT_TRACKED_GAMES } from '@/lib/store'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { GAME_COLORS, TCGPLAYER_SOURCED_GAMES, CONDITION_LABELS, CONDITION_SHORT, isTcgplayerSourced, type Game, type Card, type Language, type TcgplayerSourcedGame } from '@/lib/types'
@@ -12,7 +13,6 @@ import { cn, RARITY_LABELS_BY_GAME, openEbaySearch, zoomGlowColor, printingText,
 import { CARDEX_RARITY_ORDER } from '@/lib/api/catalog'
 import { db as appDb } from '@/lib/firebase/config'
 import { useRarityOrder, sortRarities } from '@/lib/rarityOrder'
-import { PersonalCollectionsView } from './PersonalCollectionsView'
 import { LogoLoader } from '@/components/LogoLoader'
 import { useScrollLock } from '@/lib/useScrollLock'
 import { nearMintPrice, conditionFactor, conditionPrice } from '@/lib/pricing'
@@ -25,6 +25,12 @@ import { TCGPLAYER_GAMES } from '@/scripts/lib/tcgplayer-games.mjs'
 import { FullSlab, slabStyle, type SlabInfo } from '@/components/SlabCase'
 import { PriceChartingCredit, gradedLabel, slabName, useUngradedUrl } from '@/components/GradedPriceTag'
 import type { GradedSource } from '@/lib/api/gradedPrices'
+
+// The Collections tab (and its drag-and-drop library) loads only when it's opened
+const PersonalCollectionsView = dynamic(() => import('./PersonalCollectionsView').then((m) => m.PersonalCollectionsView), {
+  ssr: false,
+  loading: () => <div className="flex justify-center py-16"><Loader2 className="animate-spin text-slate-500" size={22} /></div>,
+})
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -616,7 +622,7 @@ export function SlabTileOverlay({ slab }: { slab: SlabInfo }) {
         }}
       />
       <div
-        className="absolute top-[0.1875rem] inset-x-[0.1875rem] flex items-center justify-between px-1.5 rounded-t-[0.375rem] font-black leading-none pointer-events-none transition-all duration-200 opacity-60 backdrop-blur-[2px] group-hover:opacity-100"
+        className="absolute top-[0.1875rem] inset-x-[0.1875rem] flex items-center justify-between px-1.5 rounded-t-[0.375rem] font-black leading-none pointer-events-none transition-opacity duration-200 opacity-60 backdrop-blur-[2px] group-hover:opacity-100"
         style={{
           height: '14%',
           fontSize: 'clamp(8px, 9cqw, 14px)',
@@ -1184,12 +1190,15 @@ function CardexPageBody({ viewer, picker }: { viewer?: CardexViewer; picker?: Ca
     return sortRarities(Array.from(present), gameCardsReady ? undefined : rarityOrder[activeSet.name])
   }, [baseGame, enriched, gameCardsReady, rarityOrder, activeSet.name])
 
+  // The set's grid filters a beat behind the typing (useDeferredValue), so the search box never waits
+  // on hundreds of tiles redrawing
+  const deferredSearch = useDeferredValue(searchQuery)
   const filteredEnriched = useMemo(() => {
     let list = enriched
-    if (searchQuery.trim()) list = list.filter((c) => matchesSearch(searchQuery, c.name, c.number))
+    if (deferredSearch.trim()) list = list.filter((c) => matchesSearch(deferredSearch, c.name, c.number))
     if (RARITY_TOGGLE_GAMES.has(baseGame) && hiddenRarities.size > 0) list = list.filter((c) => !hiddenRarities.has(c.rarity))
     return list
-  }, [enriched, searchQuery, baseGame, hiddenRarities])
+  }, [enriched, deferredSearch, baseGame, hiddenRarities])
 
   // The whole-game search's results, owned/priced like the set grid, grouped by set in the order
   // the set picker lists them (sets it doesn't list go last)
@@ -1776,7 +1785,7 @@ function CardTile({ card, gameColor, game, language, onZoom, onAdd, eagerArt, on
       title={pick ? 'Click to select · Shift+Click to select everything up to here' : onAdd ? 'Click to view — Shift+Click to add to inventory — ⌘/Ctrl+Click to search eBay sold listings' : 'Click to view'}
     >
       <div
-        className={cn('relative w-full rounded-lg overflow-hidden transition-all duration-200', card.owned ? 'shadow-lg' : 'opacity-30')}
+        className={cn('relative w-full rounded-lg overflow-hidden transition-[box-shadow,opacity,filter] duration-200', card.owned ? 'shadow-lg' : 'opacity-30')}
         style={{
           aspectRatio: '5/7',
           containerType: 'inline-size',
@@ -1927,7 +1936,7 @@ function InventoryCardTile({ card, gameColor, onZoom }: {
       title="Click to view — ⌘/Ctrl+Click to search eBay sold listings"
     >
       <div
-        className="relative w-full rounded-lg overflow-hidden shadow-lg transition-all duration-200"
+        className="relative w-full rounded-lg overflow-hidden shadow-lg transition-[box-shadow,opacity,filter] duration-200"
         style={{
           aspectRatio: '5/7',
           containerType: 'inline-size',

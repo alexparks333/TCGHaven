@@ -14,6 +14,7 @@ import { PinPicker } from './BadgeShowcase'
 import { BadgePin } from './BadgePin'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 import { useTrimmedArt } from './trimmedArt'
+import { usePointerTilt } from './usePointerTilt'
 
 // One pin on the banner. With a mouse it tilts toward the pointer while a glint of light moves
 // across it — the same light-catching tilt as the pin book (BadgeBook.tsx BadgeSpot). Click: the
@@ -30,19 +31,15 @@ function BannerPin({ def, drawn, box, grayscale, title, onClick }: {
   title: string
   onClick: () => void
 }) {
-  const [tilt, setTilt] = useState<{ x: number; y: number } | null>(null)
+  const tilt = usePointerTilt(18)
   const art = useTrimmedArt(def.imageUrl) // the glint is masked to the pin's own shape
   useEffect(() => { preloadPinInspector() }, []) // so a click opens the 3D view at once
   return (
     <button
       type="button"
       onClick={onClick}
-      onPointerMove={(e) => {
-        if (e.pointerType !== 'mouse') return
-        const r = e.currentTarget.getBoundingClientRect()
-        setTilt({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height })
-      }}
-      onPointerLeave={() => setTilt(null)}
+      onPointerMove={tilt.move}
+      onPointerLeave={tilt.leave}
       title={title}
       aria-label={title}
       className="banner-pin relative flex items-center justify-center outline-none cursor-pointer"
@@ -53,26 +50,19 @@ function BannerPin({ def, drawn, box, grayscale, title, onClick }: {
       <span aria-hidden className="banner-pin-backing absolute inset-0 flex items-center justify-center pointer-events-none">
         <BadgePin art={def.art} imageUrl={def.imageUrl} size={drawn} />
       </span>
-      <span
-        className="banner-pin-tilt relative block"
-        style={{
-          transform: tilt
-            ? `perspective(700px) rotateY(${(tilt.x - 0.5) * 18}deg) rotateX(${(0.5 - tilt.y) * 18}deg) translateY(-3px)`
-            : undefined,
-        }}
-      >
+      <span ref={tilt.tiltRef} className="banner-pin-tilt relative block">
         <span className={cn('flex [&>*]:shrink-0 [&>img]:max-w-none', grayscale && 'grayscale')}>
           <BadgePin art={def.art} imageUrl={def.imageUrl} size={drawn} />
         </span>
-        {tilt && (
-          <span
-            className="pinbook-glint absolute inset-0"
-            style={{
-              background: `radial-gradient(circle at ${tilt.x * 100}% ${tilt.y * 100}%, rgba(255,255,255,${grayscale ? 0.48 : 0.55}), rgba(255,255,255,0.06) 35%, transparent 60%)`,
-              ...(art && { WebkitMask: `url("${art.src}") center / contain no-repeat`, mask: `url("${art.src}") center / contain no-repeat` }),
-            }}
-          />
-        )}
+        <span
+          ref={tilt.glintRef}
+          className="pinbook-glint absolute inset-0"
+          style={{
+            opacity: 0,
+            background: `radial-gradient(circle at var(--gx, 50%) var(--gy, 50%), rgba(255,255,255,${grayscale ? 0.48 : 0.55}), rgba(255,255,255,0.06) 35%, transparent 60%)`,
+            ...(art && { WebkitMask: `url("${art.src}") center / contain no-repeat`, mask: `url("${art.src}") center / contain no-repeat` }),
+          }}
+        />
       </span>
     </button>
   )

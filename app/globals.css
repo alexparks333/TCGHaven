@@ -371,6 +371,11 @@
 .card-zoom-flipper.spin-one {
   animation: card-zoom-flip-one 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+/* "Reduce motion": the zoom card arrives without its twist, and a card unlock just appears */
+@media (prefers-reduced-motion: reduce) {
+  .card-zoom-flipper.spin, .card-zoom-flipper.spin-one { animation: none; }
+  .card-unlock-toast, .card-unlock-image, .card-unlock-glow-ring, .card-unlock-shine, .card-unlock-label { animation-duration: 0.01ms; animation-delay: 0s; }
+}
 /* …"No twist (fade in)": no turn — it fades up from a little smaller as it flies in */
 @keyframes card-zoom-fade-pop {
   0%   { opacity: 0; transform: scale(0.94); }
@@ -682,71 +687,6 @@
   background: radial-gradient(circle at 35% 30%, #fff4cf, var(--accent, #d9b25e) 45%, #6e4b16 100%);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55), inset 0 -1px 1px rgba(0, 0, 0, 0.3);
 }
-/* ── The profile's pin display case (components/badges/BadgeShowcase.tsx) — a real object, so it
-   has real depth (like the Badges bookshelf): a walnut frame, velvet sunk into it, a sheet of glass
-   with a still reflection, an engraved brass plaque. Its labels stay flat. ── */
-.case-wood {
-  background-color: #4a321f;
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='240'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.004 0.09' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.12 0 0 0 0 0.07 0 0 0 0 0.03 0 0 0 0.75 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
-    linear-gradient(180deg, #7a5435 0%, #5b3d26 38%, #4a311e 70%, #3a2616 100%);
-  background-size: 600px 240px, 100% 100%;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 226, 180, 0.22), inset 0 -2px 0 rgba(0, 0, 0, 0.35),
-    inset 2px 0 0 rgba(255, 226, 180, 0.08), inset -2px 0 0 rgba(0, 0, 0, 0.25),
-    0 28px 50px -22px rgba(40, 22, 8, 0.75), 0 8px 16px -6px rgba(40, 22, 8, 0.35);
-}
-/* The rebate the glass sits in: a dark bevel between the frame and the velvet */
-.case-well {
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.55), 0 1px 0 1px rgba(255, 226, 180, 0.12),
-    inset 0 14px 22px -8px rgba(0, 0, 0, 0.85), inset 0 -6px 14px -6px rgba(0, 0, 0, 0.6),
-    inset 10px 0 18px -10px rgba(0, 0, 0, 0.7), inset -10px 0 18px -10px rgba(0, 0, 0, 0.7);
-}
-/* The brass bead between the frame and the velvet */
-.case-bead {
-  background: linear-gradient(180deg, #f1d895, #b8893c 45%, #8a6223 60%, #d6b06a);
-  box-shadow: 0 1px 0 rgba(255, 226, 180, 0.15), 0 -1px 0 rgba(0, 0, 0, 0.4);
-}
-/* Overhead light falling into the case */
-.case-light { background: radial-gradient(80% 60% at 50% 0%, rgba(255, 214, 150, 0.09), transparent 70%); }
-/* The glass: a soft diagonal reflection and a bright top edge — still, never moving */
-.case-glass {
-  background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.025) 22%, transparent 34%),
-    linear-gradient(135deg, transparent 52%, rgba(255, 255, 255, 0.03) 56%, rgba(255, 255, 255, 0.012) 62%, transparent 66%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 6%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
-}
-/* A pin's own little pool of light on the velvet, and its shadow where it's pressed in */
-.case-spot {
-  background: radial-gradient(closest-side, rgba(255, 220, 160, 0.26), rgba(255, 220, 160, 0.09) 50%, transparent);
-}
-.case-contact {
-  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.55), transparent);
-}
-/* An empty place, owner's view: a fine engraved ring in the velvet */
-.case-empty {
-  border: 1.5px dashed rgba(217, 178, 94, 0.28);
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 226, 180, 0.05);
-}
-/* Engraved brass: the plaque and the count tag */
-.case-brass {
-  background: linear-gradient(180deg, #f6e1a4 0%, #d9b064 30%, #b88a3e 52%, #a47630 58%, #dcb86e 100%);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(70, 44, 12, 0.6), inset 0 1px 0 rgba(255, 248, 220, 0.75), inset 0 -1px 0 rgba(90, 58, 18, 0.5);
-  color: #4a3010;
-  text-shadow: 0 1px 0 rgba(255, 238, 190, 0.55);
-}
-.case-screw {
-  background: radial-gradient(circle at 35% 30%, #fff0c4, #b8893c 55%, #5e3f12 100%);
-  box-shadow: 0 0 0 0.5px rgba(60, 38, 10, 0.8), inset 0 0 0 0.5px rgba(255, 240, 200, 0.4);
-}
-.case-corner {
-  position: absolute; width: 26px; height: 26px; border-radius: 3px;
-  clip-path: polygon(0 0, 100% 0, 100% 34%, 34% 34%, 34% 100%, 0 100%);
-}
-.case-screw::after { content: ''; position: absolute; inset: 45% 15%; background: rgba(60, 38, 10, 0.75); border-radius: 1px; transform: rotate(35deg); }
-
 /* The pin picker (BadgeShowcase.tsx PinPicker) — the profile header's look: the aged parchment
    banner (.haven-banner) on top, lighter dotted parchment for the pins below. */
 @keyframes picker-in { from { opacity: 0; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: none; } }
@@ -1221,16 +1161,6 @@
   .badge-shelf-in { animation: none; }
   .badge-book-tile, .badge-book-tile:hover { transition: none; transform: none; }
 }
-/* A completed pin book's progress bar: a slow gold shine sweeping across */
-@keyframes badge-bar-shine { from { background-position: -120px 0, 0 0; } to { background-position: 260px 0, 0 0; } }
-.badge-bar-complete {
-  background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.75) 50%, transparent 70%), linear-gradient(90deg, #b8862b, #fbe7a1, #d4a640) !important;
-  background-size: 120px 100%, 100% 100%;
-  background-repeat: no-repeat;
-  animation: badge-bar-shine 2.4s ease-in-out infinite;
-}
-@media (prefers-reduced-motion: reduce) { .badge-bar-complete { animation: none; } }
-.phonebook-open .badge-bar-complete { animation-play-state: paused; } /* under the phone book, out of sight */
 /* An earned pin's moving glint (BadgeBook BadgeSpot) — clipped to the pin's shape */
 .pinbook-glint {
   pointer-events: none;
@@ -1276,11 +1206,6 @@
   .creator-bob, .creator-spark, .creator-foil, .relief-scan-line, .relief-scan-art { animation: none !important; }
 }
 
-/* A creator cover's foil title with Shine on (BadgeLibrary StyledCover): a light streak glides
-   across the letters every few seconds */
-@keyframes coverTitleShine { 0%, 55% { background-position: 160% 0, 0 0; } 100% { background-position: -60% 0, 0 0; } }
-.cover-title-shine { animation: coverTitleShine 4.5s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .cover-title-shine { animation: none; } }
 
 /* The Cardex's click shortcuts (CardexPage header) */
 .cardex-kbd {
@@ -1343,7 +1268,8 @@
   -webkit-backdrop-filter: blur(22px) saturate(0.7);
   animation: pubBackdrop 0.6s ease-out both;
 }
-@keyframes pubBackdrop { from { opacity: 0; backdrop-filter: blur(0); -webkit-backdrop-filter: blur(0); } to { opacity: 1; } }
+/* opacity only — animating the full-screen blur itself re-blurred the page every frame */
+@keyframes pubBackdrop { from { opacity: 0; } to { opacity: 1; } }
 .pub-glow {
   background: radial-gradient(circle, rgba(246, 214, 140, 0.42) 0%, rgba(214, 177, 104, 0.16) 30%, transparent 62%);
   animation: pubGlow 1.4s 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both, pubPulse 3.2s 1.8s ease-in-out infinite;

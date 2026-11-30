@@ -307,7 +307,6 @@ function CollectionDetail({
   onZoom: (el: HTMLElement, data: Omit<ZoomCardData, 'originRect'>) => void
 }) {
   const { user } = useAuth()
-  const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -494,11 +493,19 @@ function CollectionDetail({
   }
 
   const cardsByKey = useMemo(() => new Map(collection.cards.map((c) => [cardKey(c), c])), [collection.cards])
-  const enriched = orderedIds
+  // Owned copies by catalog id, once per change of the collection (isOwned scanned every owned card
+  // for each card here, on every render — hovers and keystrokes included)
+  const ownedById = useMemo(() => {
+    const m = new Map<string, Card[]>()
+    for (const c of ownedCards) if (c.apiId) { const l = m.get(c.apiId); if (l) l.push(c); else m.set(c.apiId, [c]) }
+    return m
+  }, [ownedCards])
+  const enriched = useMemo(() => orderedIds
     .map((k) => cardsByKey.get(k))
     .filter((c): c is PersonalCollectionCard => !!c)
     // Current catalog price (once loaded), not the snapshot saved when the card was added.
-    .map((c) => ({ ...c, ...isOwned(c, ownedCards), marketPrice: livePrices ? (livePrices[cardKey(c)] ?? 0) : c.marketPrice }))
+    .map((c) => ({ ...c, ...isOwned(c, ownedById.get(c.id) ?? []), marketPrice: livePrices ? (livePrices[cardKey(c)] ?? 0) : c.marketPrice })),
+  [orderedIds, cardsByKey, ownedById, livePrices])
   const ownedCount = enriched.filter((c) => c.owned).length
   const totalCount = enriched.length
   const pct = totalCount > 0 ? Math.round((ownedCount / totalCount) * 100) : 0
@@ -612,9 +619,6 @@ function CollectionDetail({
               card={card}
               gameColor={color}
               game={collection.game}
-              isHovered={hoveredId === cardKey(card)}
-              onHover={() => setHoveredId(cardKey(card))}
-              onLeave={() => setHoveredId(null)}
               onZoom={onZoom}
             />
           ))}
@@ -641,9 +645,6 @@ function CollectionDetail({
                   card={card}
                   gameColor={color}
                   game={collection.game}
-                  isHovered={hoveredId === cardKey(card)}
-                  onHover={() => setHoveredId(cardKey(card))}
-                  onLeave={() => setHoveredId(null)}
                       onZoom={onZoom}
                   touchMoving={touchMovingId === cardKey(card)}
                   overTrash={overTrash}
@@ -804,9 +805,6 @@ function SortablePersonalCardTile(props: {
   card: PersonalCollectionCard & { owned: boolean; quantity: number }
   gameColor: string
   game: Game
-  isHovered: boolean
-  onHover: () => void
-  onLeave: () => void
   onZoom: (el: HTMLElement, data: Omit<ZoomCardData, 'originRect'>) => void
   touchMoving: boolean
   overTrash: boolean
@@ -938,16 +936,17 @@ function MoveCue() {
 // ── Card tile — same visual language as the main Cardex grid, plus a remove button ──
 
 function PersonalCardTile({
-  card, gameColor, game, isHovered, onHover, onLeave, onZoom,
+  card, gameColor, game, onZoom,
 }: {
   card: PersonalCollectionCard & { owned: boolean; quantity: number }
   gameColor: string
   game: Game
-  isHovered: boolean
-  onHover: () => void
-  onLeave: () => void
   onZoom: (el: HTMLElement, data: Omit<ZoomCardData, 'originRect'>) => void
 }) {
+  // Hover lives in the tile: hovering one no longer re-renders the whole collection (2026-11-30)
+  const [isHovered, setHovered] = useState(false)
+  const onHover = () => setHovered(true)
+  const onLeave = () => setHovered(false)
   const rarityColor = RARITY_COLORS[card.rarity ?? ''] ?? '#7a6a55'
   const ebayCard = { name: card.name, number: card.number, set: card.setName, game, isFoil: card.isFoil }
 

@@ -396,11 +396,19 @@ export function NoteEditor({ uid, post, startKind, board, boardHolder, badges = 
               e.preventDefault()
               const el = e.currentTarget, w = el.getBoundingClientRect().width, start = { px: e.clientX, py: e.clientY, x: look.pan?.x ?? 0, y: look.pan?.y ?? 0 }
               setPanning(true)
+              // at most one update a frame (a high-rate mouse sent several, each re-rendering the editor)
+              let last: PointerEvent | null = null, frame = 0
               const move = (ev: PointerEvent) => {
-                const k = 2.4 / w // a drag across the sticker moves the photo about as far as it can go
-                put({ pan: { z: look.pan?.z ?? 1, x: clamp1(start.x + (ev.clientX - start.px) * k), y: clamp1(start.y + (ev.clientY - start.py) * k) } })
+                last = ev
+                if (frame) return
+                frame = requestAnimationFrame(() => {
+                  frame = 0
+                  if (!last) return
+                  const k = 2.4 / w // a drag across the sticker moves the photo about as far as it can go
+                  put({ pan: { z: look.pan?.z ?? 1, x: clamp1(start.x + (last.clientX - start.px) * k), y: clamp1(start.y + (last.clientY - start.py) * k) } })
+                })
               }
-              const up = () => { setPanning(false); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+              const up = () => { cancelAnimationFrame(frame); if (last) { const k = 2.4 / w; const ev = last; put({ pan: { z: look.pan?.z ?? 1, x: clamp1(start.x + (ev.clientX - start.px) * k), y: clamp1(start.y + (ev.clientY - start.py) * k) } }) } setPanning(false); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
               window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
             } : undefined}
             onWheel={canPan ? (e) => put({ pan: { x: look.pan?.x ?? 0, y: look.pan?.y ?? 0, z: Math.max(1, Math.min(4, (look.pan?.z ?? 1) * (e.deltaY < 0 ? 1.08 : 1 / 1.08))) } }) : undefined}>

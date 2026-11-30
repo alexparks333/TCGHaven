@@ -2,7 +2,7 @@
 
 import { PrintingTags, LanguageNote } from '@/components/PrintingTags'
 import { GradedPriceTag } from '@/components/GradedPriceTag'
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { TrendingUp, TrendingDown, ArrowUpRight, Search, X, Clock, AlertTriangle, SlidersHorizontal } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useStore, portfolioGames } from '@/lib/store'
@@ -38,6 +38,7 @@ const TIME_FRAME_OPTIONS: { value: 'entry' | '1d' | '7d' | '30d' | '365d'; label
 ]
 
 // Which shared-history baseline (store.priceBaselines, from /api/price-history) each window uses.
+const ROW_STEP = 60
 const BASELINE_KEY = { '1d': 'd1', '7d': 'd7', '30d': 'd30', '365d': 'd365' } as const
 
 export default function PortfolioPage() {
@@ -189,6 +190,21 @@ export default function PortfolioPage() {
       (!q || c.name.toLowerCase().includes(q) || c.set.toLowerCase().includes(q))
     )
   }, [groupedRows, cardSearch, listGame])
+
+  // Rows drawn a screenful at a time, more as the end scrolls near (as Inventory does) — drawing every
+  // row of a big collection on open was slow. Totals come from `filtered`, never from the drawn rows.
+  const [renderLimit, setRenderLimit] = useState(ROW_STEP)
+  const moreRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { setRenderLimit(ROW_STEP) }, [cardSearch, listGame, sort])
+  useEffect(() => {
+    const el = moreRef.current
+    if (!el) return
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) setRenderLimit((n) => n + ROW_STEP * 2)
+    }, { rootMargin: '1200px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [renderLimit, displayRows])
 
   // Totals: for a time period, only count cards that have period data
   const totals = useMemo(() => {
@@ -487,7 +503,7 @@ export default function PortfolioPage() {
                 className="flex items-center gap-3 hover:bg-slate-800/40 rounded-xl p-2 -mx-2 transition-colors group cursor-pointer"
               >
                 {c.imageUrl ? (
-                  <img src={cardImage(c.imageUrl, 'thumb')} alt={c.name} className="w-[2.875rem] h-16 md:w-[3.25rem] md:h-[4.5rem] object-contain rounded-md" />
+                  <img loading="lazy" decoding="async" src={cardImage(c.imageUrl, 'thumb')} alt={c.name} className="w-[2.875rem] h-16 md:w-[3.25rem] md:h-[4.5rem] object-contain rounded-md" />
                 ) : (
                   <div className="w-[2.875rem] h-16 md:w-[3.25rem] md:h-[4.5rem] bg-slate-800 rounded-md flex items-center justify-center text-xs text-slate-600">#{c.number}</div>
                 )}
@@ -593,7 +609,7 @@ export default function PortfolioPage() {
             <span></span>
           </div>
 
-          {displayRows.map((card) => (
+          {displayRows.slice(0, renderLimit).map((card) => (
             <div
               key={card.id}
               onClick={(e) => {
@@ -608,7 +624,7 @@ export default function PortfolioPage() {
                     onto its own line; on the web it stays next to the name. */}
                 <div className="relative shrink-0">
                   {card.imageUrl
-                    ? <img src={cardImage(card.imageUrl, 'thumb')} alt={card.name} className="w-[2.875rem] h-16 md:w-[3.25rem] md:h-[4.5rem] object-contain rounded-md" />
+                    ? <img loading="lazy" decoding="async" src={cardImage(card.imageUrl, 'thumb')} alt={card.name} className="w-[2.875rem] h-16 md:w-[3.25rem] md:h-[4.5rem] object-contain rounded-md" />
                     : <div className="w-[2.875rem] h-16 md:w-[3.25rem] md:h-[4.5rem] bg-slate-800 rounded-md flex items-center justify-center text-xs text-slate-600">{card.number || '?'}</div>
                   }
                   {card.quantity > 1 && <span className="md:hidden absolute -top-1.5 -right-2 min-w-[1.125rem] text-center text-[0.5625rem] font-bold leading-none px-1 py-[0.1875rem] rounded-full bg-violet-700 text-white ring-2 ring-slate-900">×{card.quantity}</span>}
@@ -665,6 +681,7 @@ export default function PortfolioPage() {
             </div>
           ))}
 
+          {displayRows.length > renderLimit && <div ref={moreRef} className="h-12" aria-hidden />}
           {displayRows.length === 0 && (
             <div className="text-center text-slate-600 py-16 text-sm">
               {cardSearch

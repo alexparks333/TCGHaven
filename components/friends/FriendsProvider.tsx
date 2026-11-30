@@ -139,6 +139,10 @@ export function FriendsProvider({ children }: { children: React.ReactNode }) {
   // right after switching accounts the old account's badges must not seed the new one's
   const shown = useRef<{ key: string | null; badges: SharedBadges | null }>({ key: null, badges: null })
   const setMyBadges = useCallback((b: SharedBadges) => {
+    // Unchanged (most recomputes — a price change, the second pass): keep the same object, so the
+    // context and its 16 consumers don't re-render and localStorage isn't rewritten for nothing
+    const cur = shown.current
+    if (cur.key === badgesKey && cur.badges && sameBadges(cur.badges, b)) return
     shown.current = { key: badgesKey, badges: b }
     setMyBadgesState(b)
     try { if (badgesKey) localStorage.setItem(badgesKey, JSON.stringify(b)) } catch { /* full or blocked — fine */ }
