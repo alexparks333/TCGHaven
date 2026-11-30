@@ -428,10 +428,10 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
     `holeBand`? Bump `RELIEF_BUILD_VERSION` so old builds are ignored — each pin then builds live
     (slow) until it's re-saved in the Relief Studio (or bring back a bulk button: git `e9921aa`).
 - **Pin Display (profile Badges tab, 2026-10-29; a 3D museum gallery since 2026-11-30)** —
-  `components/badges/BadgeShowcase.tsx` + `PinGallery.tsx`: `PIN_DISPLAY_SPOTS` (8 — 4 on a free
-  profile, 8 with Premium) spots the owner fills: click an empty spot → pick one of your earned pins;
+  `components/badges/BadgeShowcase.tsx` + `PinGallery.tsx`: `PIN_DISPLAY_SPOTS` (6 — 4 on a free
+  profile, 6 with Premium; 8 until 2026-11-30) spots the owner fills: click an empty spot → pick one of your earned pins;
   click a pin → swap / take off / view in 3D (visitors: view in 3D). Saved as `profiles/{uid}.pinDisplay`
-  (badge ids, '' = empty; rules allow a list ≤ 8) via `updateProfileDetails`, shown at once and put back
+  (badge ids, '' = empty; rules allow a list ≤ 6) via `updateProfileDetails`, shown at once and put back
   if the save fails. Only earned pins show, in their tier's look.
   - **The gallery** (`PinGallery.tsx`, three.js, lazy-loaded), shot like a film: a dark room, each pin
     floating over a black marble plinth (brass trim, engraved plaque: name + "Earned {Mon Year}") in its
@@ -450,7 +450,7 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
     dark, behind a velvet rope.
   - Clicks / hover / keyboard go through invisible buttons over each spot's projected box. Draws only
     on screen, pauses under the picker / inspector, still for reduce-motion, frees its GPU context.
-  - Layout (`galleryLayout.ts`, kept apart so the profile doesn't load three.js early): 4 columns,
+  - Layout (`galleryLayout.ts`, kept apart so the profile doesn't load three.js early): 3 columns,
     2 under 560px; height from the rows. No WebGL → the flat parchment tiles (`PedestalPin`,
     `EmptyDisplaySpot`, globals.css `pedestal-*`).
   The tab's top-right switch "Pin Display | Full Badges" (Full = the shelf of books).

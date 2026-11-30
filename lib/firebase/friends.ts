@@ -39,7 +39,7 @@ export const BIO_MAX = 160
 // The pin display pad on a profile's Badges tab: this many spots, each holding a badge id the owner
 // picked ('' = empty). Only earned badges are shown, whatever is stored.
 // Pin Display spots: 8 stored at most — a free profile shows 4, Haven Premium 8 (2026-11-27, BadgeShowcase `allowed`)
-export const PIN_DISPLAY_SPOTS = 8
+export const PIN_DISPLAY_SPOTS = 6 // 4 free, 6 with Premium (2026-11-30: was 8 — too many)
 // The pins attached to the profile's header banner, beside Settings: this many spots, same rules.
 export const BANNER_PIN_SPOTS = 3
 

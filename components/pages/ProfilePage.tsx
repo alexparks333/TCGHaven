@@ -847,9 +847,9 @@ function BadgesTab({ profile, isMe, isFriend, view, onSaved }: { profile: Profil
   }
   return (
     <>
-      {/* 4 display spots free, 8 with Haven Premium (2026-11-27) — all 8 while the launch switch is off */}
+      {/* 4 display spots free, 6 with Haven Premium (2026-11-30; was 8) — all 6 while the launch switch is off */}
       <BadgeShowcase badges={badges} isMe={isMe} ownerName={profile.displayName} ids={profile.pinDisplay} onChange={isMe ? arrange : undefined}
-        allowed={ownerPremium ? 8 : 4} />
+        allowed={ownerPremium ? 6 : 4} />
       {saveError && <p className="mt-2 text-xs text-red-500">Couldn’t save your display — try again.</p>}
     </>
   )

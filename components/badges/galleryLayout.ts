@@ -7,10 +7,11 @@ export interface GalleryLayout { cols: number; rows: number; height: number }
 
 /** Columns, rows and canvas height for `count` spots at this width */
 export function galleryLayout(count: number, width: number): GalleryLayout {
-  const cols = Math.max(1, Math.min(width < 560 ? 2 : 4, count))
+  // 6 spots: two rows of three (phones: three rows of two)
+  const cols = Math.max(1, Math.min(width < 560 ? 2 : 3, count))
   const rows = Math.max(1, Math.ceil(count / cols))
   const sceneW = Math.max(cols, 2.2) * GALLERY_SPACING_X
-  const sceneH = rows * 1.75 + 0.7
+  const sceneH = rows * 1.5 + 0.6
   const height = Math.round(Math.max(340, Math.min(width < 560 ? 900 : 720, (width * sceneH) / sceneW)))
   return { cols, rows, height }
 }

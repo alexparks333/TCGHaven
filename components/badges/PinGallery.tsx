@@ -39,7 +39,7 @@ const ROW_DEPTH = 1.75   // each row further back…
 const STEP_H = 1.5       // …and this much higher, so the back row stands clear above the front row's pins
 const PLINTH_H = 0.9
 const PIN_GAP = 0.12     // between the plinth top and the pin's lowest point
-const PIN_SIZE = 1.28    // a pin's longer side, at Display size 1
+const PIN_SIZE = 1.36    // a pin's longer side, at Display size 1
 const ROOM = 0x070d0b    // the dark the room falls away into
 const WALL_COLOR = 0x16271f
 const SPOT_COLOR = 0xffdfb2
@@ -429,7 +429,7 @@ function createStage(
       new THREE.Vector3(r.x - 0.45, r.y + PLINTH_H * 0.42, r.z + 0.4), new THREE.Vector3(r.x + 0.45, r.y + PLINTH_H * 0.42, r.z + 0.4))
   }
   // room at the top for the title card
-  const TOP = 0.66, BOTTOM = -0.99, SIDE = 0.95
+  const TOP = 0.7, BOTTOM = -1.0, SIDE = 0.97
   const fit = () => {
     const w = mount.clientWidth, h = mount.clientHeight
     camera.aspect = w / h

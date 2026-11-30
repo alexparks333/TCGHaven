@@ -27,15 +27,15 @@ import { BadgePin } from './BadgePin'
 const PinGallery = dynamic(() => import('./PinGallery'), { ssr: false })
 
 const MAX_PIN = 140
-const COLS = 4 // spots a row: 8 = two rows of 4 (2026-11-27; was 6 in rows of 3)
+const COLS = 3 // spots a row in the flat fallback: 6 = two rows of 3 (2026-11-30)
 
-export function BadgeShowcase({ badges, isMe, ownerName, ids, onChange, allowed = 8 }: {
+export function BadgeShowcase({ badges, isMe, ownerName, ids, onChange, allowed = 6 }: {
   badges: SharedBadges
   isMe: boolean
   ownerName: string
   ids: string[]                       // one per spot, '' = empty
   onChange?: (ids: string[]) => void  // the owner rearranged it
-  /** Spots this profile shows (2026-11-27: 4 free, 8 with Haven Premium — ProfilePage). Pins placed past it
+  /** Spots this profile shows (2026-11-30: 4 free, 6 with Haven Premium — ProfilePage). Pins placed past it
    *  are kept, just not shown; on your own profile those spots show a crown that opens the Premium sheet. */
   allowed?: number
 }) {
@@ -144,9 +144,9 @@ export function BadgeShowcase({ badges, isMe, ownerName, ids, onChange, allowed 
               {earned.length} {earned.length === 1 ? 'pin' : 'pins'} earned
               {isMe && <> · {filled} of {allowed} {allowed === 1 ? 'spot' : 'spots'} filled</>}
             </span>
-            {isMe && allowed < 8 && (
+            {isMe && allowed < 6 && (
               <button type="button" onClick={() => openPremium('pin-display')} className="inline-flex items-center gap-1.5 font-semibold text-[#e6b45a] hover:text-[#f6d58c]">
-                <Crown size={13} />8 spots with Premium
+                <Crown size={13} />6 spots with Premium
               </button>
             )}
           </div>

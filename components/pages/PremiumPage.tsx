@@ -37,7 +37,7 @@ const FREE_LIST: Array<{ label: string; on: boolean }> = [
 ]
 const PREMIUM_LIST: Array<{ strong: string; rest?: string }> = [
   { strong: 'Unlimited card scans' },
-  { strong: '3 banner pins', rest: ' · 8 Pin Display spots' },
+  { strong: '3 banner pins', rest: ' · 6 Pin Display spots' },
   { strong: 'Price history', rest: ' for every card' },
   { strong: 'Portfolio over time', rest: ', profit & analytics' },
   { strong: 'Export', rest: ' your collection' },
