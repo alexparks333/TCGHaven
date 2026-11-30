@@ -16,7 +16,7 @@ import { GALLERY_SPACING_X, type GalleryLayout } from './galleryLayout'
 
 // The profile's Pin Display as a museum gallery, shot like a film (2026-11-30): a dark room where each
 // pin hangs over a black marble plinth in its own spotlight — real lights with soft edges and falloff,
-// a cool rim light catching every edge, dust drifting through the beams, a soft
+// a soft key light from the right that brings out the relief and the foil, a cool rim light catching every edge, dust drifting through the beams, a soft
 // glow on the brightest highlights, a vignette and a little film grain. The camera sits low and close,
 // so the pins fill the frame and the plinths fall away below it. Each pin is the same real 3D pin as the
 // inspect view (pin3d.ts), swaying gently; hovered, it turns square to you, lifts, and its light comes up.
@@ -43,11 +43,13 @@ const PIN_SIZE = 1.36    // a pin's longer side, at Display size 1
 const ROOM = 0x070d0b    // the dark the room falls away into
 const WALL_COLOR = 0x16271f
 const SPOT_COLOR = 0xffdfb2
-const SPOT_POWER = 34    // candela — the pin's own light
+const SPOT_POWER = 16    // candela — the pin's own overhead light: a pool on the plinth, not the main light (the key is)
 
 interface SpotRig {
   spot: GallerySpot
+  index: number
   x: number; y: number; z: number
+  base: THREE.Group         // the plinth (kept); what's on it is the spot's content, below
   pinHolder: THREE.Group
   pin: THREE.Object3D | null
   pinScale: number
@@ -64,6 +66,12 @@ interface SpotRig {
   shadow: THREE.Mesh | null // the pin's soft shadow on the plinth top
   plus: THREE.Mesh | null   // an empty spot's floating +
   ring: THREE.Mesh | null   // …and its ring on the plinth top
+  halo: THREE.MeshBasicMaterial | null // its glow on the wall (back row)
+  // The spot's content — the pin (or + and ring), its shadow and its plaque. Swapped on its own when
+  // that one spot changes, so placing a pin doesn't rebuild the other pins (2026-11-30).
+  content: THREE.Object3D[]
+  contentJunk: Array<{ dispose: () => void }>
+  gen: number               // bumped on every swap: a pin still building for the old content is dropped
 }
 
 export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }: {
@@ -82,7 +90,10 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
   const [rects, setRects] = useState<Array<{ left: number; top: number; width: number; height: number }>>([])
   const [focused, setFocused] = useState<number | null>(null)
 
-  const spotsKey = spots.map((s) => `${s.kind}:${s.kind === 'pin' ? `${s.def.id}/${s.tier}` : ''}:${s.label}`).join('|')
+  // The room (plinths, lights, camera) is rebuilt only when the layout changes; what stands on each
+  // plinth is swapped spot by spot (setSpots), so placing or moving a pin touches only those spots
+  const structureKey = `${layout.cols}|${layout.rows}|${layout.height}|${spots.map((s) => (s.kind === 'locked' ? 'L' : 'o')).join('')}`
+  const contentKey = spots.map(spotContentKey).join('|')
   const spotsRef = useRef(spots)
   spotsRef.current = spots
 
@@ -99,9 +110,12 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
     }
     stageRef.current = stage
     return () => { stage.dispose(); stageRef.current = null }
-    // Rebuilt when the spots or layout change; click handlers are read live from spotsRef
+    // Rebuilt only when the layout changes; click handlers are read live from spotsRef
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spotsKey, layout.cols, layout.rows, layout.height])
+  }, [structureKey])
+
+  // A pin placed, moved or taken off: just those spots
+  useEffect(() => { stageRef.current?.setSpots(spotsRef.current) }, [contentKey])
 
   useEffect(() => { stageRef.current?.setPaused(!!paused) }, [paused])
 
@@ -148,7 +162,13 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
 
 // ── The three.js stage ──────────────────────────────────────────────────────────────────────────────
 
+/** What stands on a plinth — two spots with the same key look the same */
+function spotContentKey(s: GallerySpot) {
+  return s.kind === 'pin' ? `pin:${s.def.id}/${s.tier}/${s.earnedAt ?? ''}` : s.kind
+}
+
 interface Stage {
+  setSpots: (spots: GallerySpot[]) => void
   hover: (i: number, on: boolean) => void
   setPaused: (p: boolean) => void
   dispose: () => void
@@ -223,11 +243,17 @@ function createStage(
   const disposables: Array<{ dispose: () => void }> = [envTex, pmrem]
   const track = <T extends { dispose: () => void }>(x: T) => { disposables.push(x); return x }
 
-  // ── Light: the room dark; a soft warm key for shape, a cool rim behind for edge glints ─────────
+  // ── Light: the room dark. The pins' main light is a soft key from the right, low and to the front:
+  // it rakes across the relief so the sculpting reads, and the foil catches it as each pin sways —
+  // rather than a hot spot from straight above (too harsh, 2026-11-30). A faint fill from the left keeps
+  // the shadow side from going black; a cool rim behind still catches the edges.
   scene.add(new THREE.HemisphereLight(0x8fa39a, 0x0b0806, 0.1))
-  const key = new THREE.DirectionalLight(0xffe6c0, 0.5)
-  key.position.set(-3, 6, 6)
-  const rim = new THREE.DirectionalLight(0x9fbfff, 2.1)
+  const key = new THREE.DirectionalLight(0xfff0dc, 2.2)
+  key.position.set(6, 2.6, 4.5)
+  const fill = new THREE.DirectionalLight(0xc8d4ff, 0.28)
+  fill.position.set(-5, 1.5, 4)
+  scene.add(fill)
+  const rim = new THREE.DirectionalLight(0x9fbfff, 1.4)
   rim.position.set(3.5, 4, -6)
   const rim2 = new THREE.DirectionalLight(0xffc98a, 0.9)
   rim2.position.set(-4, 2.5, -5)
@@ -245,13 +271,16 @@ function createStage(
     const depth = rows - 1 - row                   // 0 = the front row
     return {
       spot,
+      index: i,
+      base: new THREE.Group(),
       x: (col - (inRow - 1) / 2) * SPACING_X,
       y: depth * STEP_H,
       z: -depth * ROW_DEPTH,
       pinHolder: new THREE.Group(),
       pin: null, pinScale: 1, pinH: PIN_SIZE * 0.9, appear: 0, hover: 0, hovered: false,
       phase: i * 1.37, angle: 0, sway: 0,
-      light: null, lightBase: 0, beam: null, shadow: null, plus: null, ring: null,
+      light: null, lightBase: 0, beam: null, shadow: null, plus: null, ring: null, halo: null,
+      content: [], contentJunk: [], gen: 0,
     }
   })
 
@@ -316,7 +345,7 @@ function createStage(
 
   for (const r of rigs) {
     const locked = r.spot.kind === 'locked'
-    const g = new THREE.Group()
+    const g = r.base
     g.position.set(r.x, r.y, r.z)
     scene.add(g)
     const base = new THREE.Mesh(baseGeo, marble); base.position.y = 0.05
@@ -332,15 +361,14 @@ function createStage(
       // The spotlight: high in front, aimed at where the pin floats
       const aim = new THREE.Vector3(r.x, r.y + PLINTH_H + PIN_GAP + PIN_SIZE * 0.42, r.z)
       const from = new THREE.Vector3(r.x * 1.05, aim.y + 3.2, r.z + 1.7)
-      const empty = r.spot.kind === 'empty'
+      // (its strength, and the beam's, are set by what stands on the plinth — dressSpot)
       const light = new THREE.SpotLight(SPOT_COLOR, 0, 5.2, 0.3, 0.8, 2) // reaches its own pin, not the row behind
       light.position.copy(from)
       light.target.position.copy(aim)
       scene.add(light, light.target)
       r.light = light
-      r.lightBase = SPOT_POWER * (empty ? 0.32 : 1)
       // the beam you can see in the haze
-      const beamMat = track(beamMaterial(SPOT_COLOR, empty ? 0.03 : 0.07))
+      const beamMat = track(beamMaterial(SPOT_COLOR, 0.07))
       const beam = new THREE.Mesh(beamGeo, beamMat)
       const dir = aim.clone().sub(from)
       const len = dir.length() + 0.9
@@ -353,54 +381,94 @@ function createStage(
 
     // a halo of light on the wall behind the back row — the pins stand out against it
     if (r.z === backZ && !locked) {
-      const halo = new THREE.Mesh(quad, track(new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffcf96, transparent: true, opacity: r.spot.kind === 'empty' ? 0.035 : 0.09, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })))
+      r.halo = track(new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffcf96, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }))
+      const halo = new THREE.Mesh(quad, r.halo)
       halo.scale.set(2.3, 2.6, 1)
       halo.position.set(r.x, r.y + PLINTH_H + 0.9, wallZ + 0.005)
       scene.add(halo)
     }
 
-    if (r.spot.kind === 'pin') {
-      {
-        const sh = new THREE.Mesh(quad, track(new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0, depthWrite: false })))
-        sh.rotation.x = -Math.PI / 2
-        sh.position.y = PLINTH_H + 0.004
-        g.add(sh)
-        r.shadow = sh
-      }
-    } else if (r.spot.kind === 'empty') {
+    if (locked) g.add(velvetRope(brass, track))
+  }
+
+  // ── What stands on each plinth: built per spot, and swapped on its own when that spot changes ──
+  const ringTex = track(ringTexture())
+  const plusTex = track(plusTexture())
+  const plaqueGeo = track(new THREE.PlaneGeometry(0.54, 0.54 / 2.6))
+  const fontReady = engravedFont()
+  // Pins taken off a plinth during a swap, kept for a moment in case they're moving to another spot
+  const spare = new Map<string, { wrap: THREE.Object3D; scale: number; h: number }>()
+
+  function undressSpot(r: SpotRig) {
+    r.gen++
+    for (const o of r.content) o.removeFromParent()
+    r.content = []
+    r.contentJunk.forEach((d) => d.dispose())
+    r.contentJunk = []
+    if (r.pin) {
+      r.pin.removeFromParent()
+      const s = r.spot
+      if (s.kind === 'pin' && r.appear >= 1) spare.set(`${s.def.id}/${s.tier}`, { wrap: r.pin, scale: r.pinScale, h: r.pinH })
+      else disposeObject(r.pin)
+    }
+    r.pin = null; r.shadow = null; r.plus = null; r.ring = null
+    r.pinScale = 1; r.pinH = PIN_SIZE * 0.9; r.appear = 0
+  }
+
+  function dressSpot(r: SpotRig) {
+    const gen = r.gen
+    const s = r.spot
+    const junk = <T extends { dispose: () => void }>(x: T) => { r.contentJunk.push(x); return x }
+    const empty = s.kind === 'empty'
+    r.lightBase = SPOT_POWER * (empty ? 0.32 : 1)
+    if (r.beam) r.beam.userData.base = empty ? 0.03 : 0.07
+    if (r.halo) r.halo.opacity = empty ? 0.035 : 0.09
+
+    if (s.kind === 'pin') {
+      const sh = new THREE.Mesh(quad, junk(new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0, depthWrite: false })))
+      sh.rotation.x = -Math.PI / 2
+      sh.position.y = PLINTH_H + 0.004
+      r.base.add(sh)
+      r.content.push(sh)
+      r.shadow = sh
+      // moving from another spot: the pin already built there, no rebuild
+      const moved = spare.get(`${s.def.id}/${s.tier}`)
+      if (moved) {
+        spare.delete(`${s.def.id}/${s.tier}`)
+        r.pin = moved.wrap; r.pinScale = moved.scale; r.pinH = moved.h; r.appear = 0.0001
+        r.pinHolder.add(moved.wrap)
+      } else queuePin(r)
+    } else if (empty) {
       // an empty spot: a faint gold ring on the plinth top and a + floating where a pin would be
-      const ring = new THREE.Mesh(quad, track(new THREE.MeshBasicMaterial({ map: track(ringTexture()), transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false })))
+      const ring = new THREE.Mesh(quad, junk(new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false })))
       ring.rotation.x = -Math.PI / 2
       ring.scale.set(0.62, 0.62, 1)
       ring.position.y = PLINTH_H + 0.005
-      g.add(ring)
+      r.base.add(ring)
       r.ring = ring
-      const plus = new THREE.Mesh(quad, track(new THREE.MeshBasicMaterial({ map: track(plusTexture()), transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false })))
+      const plus = new THREE.Mesh(quad, junk(new THREE.MeshBasicMaterial({ map: plusTex, transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false })))
       plus.scale.set(0.44, 0.44, 1)
       plus.position.y = 0.5
       r.pinHolder.add(plus)
       r.plus = plus
-    } else {
-      g.add(velvetRope(brass, track))
+      r.content.push(ring, plus)
     }
-  }
 
-  // A brass plaque on each plinth's front, engraved (drawn once the engraved font is in)
-  engravedFont().then((font) => {
-    if (disposed) return
-    for (const r of rigs) {
-      const text = r.spot.kind === 'pin'
-        ? { name: r.spot.def.name, sub: r.spot.earnedAt ? `Earned ${new Date(r.spot.earnedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}` : 'Haven Badge', crown: false }
-        : r.spot.kind === 'empty' ? { name: 'Add a pin', sub: 'Empty spot', crown: false } : { name: 'Premium spot', sub: 'Haven Premium', crown: true }
-      const tex = track(plaqueTexture(text.name, text.sub, font, text.crown))
+    // A brass plaque on the plinth's front, engraved (drawn once the engraved font is in)
+    fontReady.then((font) => {
+      if (disposed || r.gen !== gen) return
+      const text = s.kind === 'pin'
+        ? { name: s.def.name, sub: s.earnedAt ? `Earned ${new Date(s.earnedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}` : 'Haven Badge', crown: false }
+        : empty ? { name: 'Add a pin', sub: 'Empty spot', crown: false } : { name: 'Premium spot', sub: 'Haven Premium', crown: true }
+      const tex = junk(plaqueTexture(text.name, text.sub, font, text.crown))
       tex.anisotropy = aniso
-      const plaque = new THREE.Mesh(track(new THREE.PlaneGeometry(0.54, 0.54 / 2.6)),
-        track(new THREE.MeshStandardMaterial({ map: tex, metalness: 0.8, roughness: 0.34, envMapIntensity: 1.3 })))
-      plaque.position.set(r.x, r.y + PLINTH_H * 0.6, r.z + 0.36 + 0.004)
-      scene.add(plaque)
-    }
-    invalidate()
-  })
+      const plaque = new THREE.Mesh(plaqueGeo, junk(new THREE.MeshStandardMaterial({ map: tex, metalness: 0.8, roughness: 0.34, envMapIntensity: 1.3 })))
+      plaque.position.set(0, PLINTH_H * 0.6, 0.36 + 0.004)
+      r.base.add(plaque)
+      r.content.push(plaque)
+      invalidate()
+    })
+  }
 
   // ── Dust in the air, drifting slowly through the light ─────────────────────────────────────────
   const DUST = COARSE ? 160 : 420
@@ -491,7 +559,7 @@ function createStage(
   composer.addPass(new RenderPass(scene, camera))
   const clampPass = new ShaderPass(ClampShader)
   composer.addPass(clampPass)
-  const bloom = new UnrealBloomPass(new THREE.Vector2(mount.clientWidth / 2, mount.clientHeight / 2), 0.3, 0.55, 0.9)
+  const bloom = new UnrealBloomPass(new THREE.Vector2(mount.clientWidth / 2, mount.clientHeight / 2), 0.16, 0.5, 1.0)
   composer.addPass(bloom)
   composer.addPass(new OutputPass())
   const film = new ShaderPass(FilmShader)
@@ -499,12 +567,20 @@ function createStage(
 
   // ── The pins: built one at a time, front row first ─────────────────────────────────────────────
   let disposed = false
-  const order = rigs.filter((r) => r.spot.kind === 'pin').sort((a, b) => b.z - a.z || a.x - b.x)
-  ;(async () => {
-    for (const r of order) {
-      if (disposed) return
-      const s = r.spot as Extract<GallerySpot, { kind: 'pin' }>
-      const svg = artHost?.querySelector(`[data-spot="${spots.indexOf(s)}"] svg`) as SVGSVGElement | null
+  const queue: Array<{ r: SpotRig; gen: number }> = []
+  let building = false
+  function queuePin(r: SpotRig) {
+    queue.push({ r, gen: r.gen })
+    if (!building) void buildPins()
+  }
+  async function buildPins() {
+    building = true
+    while (queue.length && !disposed) {
+      queue.sort((a, b) => b.r.z - a.r.z || a.r.x - b.r.x)
+      const { r, gen } = queue.shift()!
+      const s = r.spot
+      if (r.gen !== gen || s.kind !== 'pin') continue // changed again before its turn
+      const svg = artHost?.querySelector(`[data-spot="${r.index}"] svg`) as SVGSVGElement | null
       let obj: THREE.Object3D | null = null
       try {
         obj = await buildPinObject(s.def, s.tier, aniso, svg)
@@ -513,7 +589,8 @@ function createStage(
         try { if (svg) obj = buildStandIn(await svgToCanvas(svg)).group } catch { /* nothing to show */ }
       }
       if (!obj) continue
-      if (disposed) { disposeObject(obj); return }
+      // gone, or this spot changed again while it was building
+      if (disposed || r.gen !== gen) { disposeObject(obj); continue }
       shrinkTextures(obj, COARSE ? 512 : 1024)
       // No see-through clear gems here: three.js's transmission pass came out black on these pins at
       // random in a room like this, and it costs a whole extra render of the scene every frame. At a
@@ -544,7 +621,22 @@ function createStage(
       invalidate()
       await new Promise((res) => setTimeout(res, 60)) // let a frame through between pins
     }
-  })()
+    building = false
+  }
+
+  function setSpots(next: GallerySpot[]) {
+    const changed = rigs.filter((r) => next[r.index] && spotContentKey(next[r.index]) !== spotContentKey(r.spot))
+    // take everything that changed off first (as it was), so a pin moving between two of them is reused
+    for (const r of changed) undressSpot(r)
+    for (const r of rigs) if (next[r.index]) r.spot = next[r.index]
+    if (!changed.length) return
+    for (const r of changed) dressSpot(r)
+    for (const p of Array.from(spare.values())) disposeObject(p.wrap)
+    spare.clear()
+    reportRects()
+    invalidate()
+  }
+  for (const r of rigs) dressSpot(r)
 
   // ── Animation ──────────────────────────────────────────────────────────────────────────────────
   const clock = new THREE.Clock()
@@ -630,6 +722,7 @@ function createStage(
   invalidate()
 
   return {
+    setSpots,
     hover(i, on) {
       const r = rigs[i]
       if (!r) return
@@ -648,6 +741,7 @@ function createStage(
       document.removeEventListener('visibilitychange', onVis)
       for (const r of rigs) {
         if (r.pin) disposeObject(r.pin)
+        r.contentJunk.forEach((d) => d.dispose())
       }
       disposables.forEach((d) => d.dispose())
       bloom.dispose()

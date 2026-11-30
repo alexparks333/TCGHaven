@@ -435,14 +435,19 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
   if the save fails. Only earned pins show, in their tier's look.
   - **The gallery** (`PinGallery.tsx`, three.js, lazy-loaded), shot like a film: a dark room, each pin
     floating over a black marble plinth (brass trim, engraved plaque: name + "Earned {Mon Year}") in its
-    own real SpotLight (soft edge, falloff, a haze beam that fades in near the pin), a cool rim light for
-    edge glints, a warm halo on the wall behind the back row, drifting dust, then post: a clamp pass
+    own real SpotLight (soft edge, falloff, a haze beam that fades in near the pin — kept low, a pool on
+    the plinth: from straight above it blew out the pins' tops), a soft warm **key light from the right**
+    (low, to the front: it rakes the relief and the foil catches it as the pins sway) with a faint fill
+    from the left, a cool rim light for edge glints, a warm halo on the wall behind the back row, drifting dust, then post: a clamp pass
     (hot glints overflowed half-float → NaN → the bloom blacked the whole frame), soft bloom, vignette +
     film grain. Camera low (10°) and close: pins fill the frame, plinths crop at the bottom; the haze
     scales with the camera distance. Title card = HTML over the top-left corner. Rows on tall steps
     (back rows 1.5 higher). **No shadow maps** (8 shadow-casting spots + the relief's maps passed the
     GPU's 16 texture units) — a painted soft shadow under each pin instead. Pins = the inspect view's
-    own (`pin3d.ts` `buildPinObject`), built one at a time front row first, textures scaled down (1024,
+    own (`pin3d.ts` `buildPinObject`), built one at a time front row first. **Only the spots that
+    change are rebuilt** (2026-11-30): the room is rebuilt only when the layout changes; placing, taking
+    off or moving a pin swaps just those plinths' content (`setSpots`), and a pin moving between spots
+    keeps its built model. Textures are scaled down (1024,
     phones 512 — `shrinkTextures`, incl. the relief's shader-only maps via `group.userData.shaderTextures`),
     **clear-gem transmission off** (rendered pins black at random here, and costs a pass). They sway
     (face toward you), bob, and turn square + lift + light up on hover; lights fade up on first show.
