@@ -221,7 +221,7 @@ function createStage(
   renderer.setPixelRatio(dpr)
   renderer.setSize(mount.clientWidth, mount.clientHeight)
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.05
+  renderer.toneMappingExposure = 0.98
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.setClearColor(ROOM)
   // No shadow maps: each shadow-casting spotlight takes a texture slot in every lit material, and with
@@ -238,7 +238,7 @@ function createStage(
   // A little studio reflection for the brass, the black marble and the pins' metal
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: 256 }).texture
   scene.environment = envTex
-  scene.environmentIntensity = 0.22
+  scene.environmentIntensity = 0.16
 
   const disposables: Array<{ dispose: () => void }> = [envTex, pmrem]
   const track = <T extends { dispose: () => void }>(x: T) => { disposables.push(x); return x }
@@ -248,12 +248,12 @@ function createStage(
   // rather than a hot spot from straight above (too harsh, 2026-11-30). A faint fill from the left keeps
   // the shadow side from going black; a cool rim behind still catches the edges.
   scene.add(new THREE.HemisphereLight(0x8fa39a, 0x0b0806, 0.1))
-  const key = new THREE.DirectionalLight(0xfff0dc, 2.2)
+  const key = new THREE.DirectionalLight(0xfff0dc, 1.6)
   key.position.set(6, 2.6, 4.5)
   const fill = new THREE.DirectionalLight(0xc8d4ff, 0.28)
   fill.position.set(-5, 1.5, 4)
   scene.add(fill)
-  const rim = new THREE.DirectionalLight(0x9fbfff, 1.4)
+  const rim = new THREE.DirectionalLight(0x9fbfff, 1.1)
   rim.position.set(3.5, 4, -6)
   const rim2 = new THREE.DirectionalLight(0xffc98a, 0.9)
   rim2.position.set(-4, 2.5, -5)
@@ -559,7 +559,7 @@ function createStage(
   composer.addPass(new RenderPass(scene, camera))
   const clampPass = new ShaderPass(ClampShader)
   composer.addPass(clampPass)
-  const bloom = new UnrealBloomPass(new THREE.Vector2(mount.clientWidth / 2, mount.clientHeight / 2), 0.16, 0.5, 1.0)
+  const bloom = new UnrealBloomPass(new THREE.Vector2(mount.clientWidth / 2, mount.clientHeight / 2), 0.1, 0.5, 1.05)
   composer.addPass(bloom)
   composer.addPass(new OutputPass())
   const film = new ShaderPass(FilmShader)
