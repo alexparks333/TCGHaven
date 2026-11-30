@@ -13,7 +13,11 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { pinDrawSize, type BadgeDef } from '@/lib/badges'
 import { BadgePin } from './BadgePin'
 import { buildPinObject, buildStandIn, disposeObject, prefetchPin, svgToCanvas } from './pin3d'
-import { GALLERY_SPACING_X, type GalleryLayout } from './galleryLayout'
+import { type GalleryLayout } from './galleryLayout'
+import { loadRoom } from './rooms'
+import type { GalleryScene } from '@/lib/galleryScenes'
+import { PLINTH_H, PIN_GAP, PIN_SIZE, type RoomMaker } from './rooms/types'
+import { canvasTex, radialTexture, rng } from './rooms/textures'
 
 // The profile's Pin Display as a museum gallery, shot like a film (2026-11-30): a dark room where each
 // pin hangs over a black marble plinth in its own spotlight — real lights with soft edges and falloff,
@@ -36,18 +40,7 @@ export type GallerySpot =
   | { kind: 'empty'; key: string; label: string; onClick?: () => void }
   | { kind: 'locked'; key: string; label: string; onClick?: () => void }
 
-// ── Scene measurements (1 unit ≈ one pin across) ───────────────────────────────────────────────────
-const SPACING_X = GALLERY_SPACING_X
-const ROW_DEPTH = 1.75   // each row further back…
-const STEP_H = 1.5       // …and this much higher, so the back row stands clear above the front row's pins
-const PLINTH_H = 0.9
-const PIN_GAP = 0.12     // between the plinth top and the pin's lowest point
-const PIN_SIZE = 1.36    // a pin's longer side, at Display size 1
-const ROOM = 0x070d0b    // the dark the room falls away into
-const WALL_COLOR = 0x16271f
-const SPOT_COLOR = 0xffdfb2
 const APPEAR_S = 1.4      // a pin rising into its place
-const SPOT_POWER = 16    // candela — the pin's own overhead light: a pool on the plinth, not the main light (the key is)
 
 interface SpotRig {
   spot: GallerySpot
@@ -79,8 +72,10 @@ interface SpotRig {
   gen: number               // bumped on every swap: a pin still building for the old content is dropped
 }
 
-export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }: {
+export default function PinGallery({ spots, ownerTitle, layout, paused, onFail, scene }: {
   spots: GallerySpot[]
+  /** The room the pins stand in (lib/galleryScenes.ts) */
+  scene: GalleryScene
   /** "Alex's Pin Collection" — over the gallery's top-left corner */
   ownerTitle: string
   layout: GalleryLayout
@@ -102,26 +97,36 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
 
   // The room (plinths, lights, camera) is rebuilt only when the layout changes; what stands on each
   // plinth is swapped spot by spot (setSpots), so placing or moving a pin touches only those spots
-  const structureKey = `${layout.cols}|${layout.rows}|${layout.height}|${spots.map((s) => (s.kind === 'locked' ? 'L' : 'o')).join('')}`
+  const structureKey = `${scene.id}|${layout.cols}|${layout.rows}|${layout.height}|${spots.map((s) => (s.kind === 'locked' ? 'L' : 'o')).join('')}`
   const contentKey = spots.map(spotContentKey).join('|')
   const spotsRef = useRef(spots)
   spotsRef.current = spots
 
+  const pausedRef = useRef(!!paused)
+  pausedRef.current = !!paused
+
   useEffect(() => {
     const mount = mountRef.current
     if (!mount) return
-    let stage: Stage
-    try {
-      setLoad(null)
-      stage = createStage(mount, spotsRef.current, layout, artRef.current, setRects, setLoad)
-    } catch (e) {
-      console.error('Pin gallery: no WebGL', e)
-      onFail()
-      return
-    }
-    stageRef.current = stage
-    return () => { stage.dispose(); stageRef.current = null }
-    // Rebuilt only when the layout changes; click handlers are read live from spotsRef
+    let stage: Stage | null = null
+    let gone = false
+    setLoad(null)
+    setCloseUp(null)
+    // The scene's room first (a scene file downloads here, behind the loading screen), then the stage
+    void loadRoom(scene).then((maker) => {
+      if (gone) return
+      try {
+        stage = createStage(mount, spotsRef.current, layout, artRef.current, setRects, setLoad, maker)
+      } catch (e) {
+        console.error('Pin gallery: no WebGL', e)
+        onFail()
+        return
+      }
+      stage.setPaused(pausedRef.current)
+      stageRef.current = stage
+    })
+    return () => { gone = true; stage?.dispose(); stageRef.current = null }
+    // Rebuilt only when the scene or layout changes; click handlers are read live from spotsRef
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structureKey])
 
@@ -160,7 +165,7 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
       <div ref={mountRef} className="absolute inset-0" />
       {/* the collection's name, like a film's title card */}
       <div className={`pointer-events-none absolute left-0 top-0 p-[clamp(14px,2.4vw,26px)] transition-opacity duration-500 ${shownCloseUp !== null ? 'opacity-0' : 'opacity-100'}`}>
-        <div className="pinbook-serif text-[clamp(0.5625rem,1vw,0.6875rem)] uppercase tracking-[0.42em] text-[#d9b46a]/65">The Haven Gallery</div>
+        <div className="pinbook-serif text-[clamp(0.5625rem,1vw,0.6875rem)] uppercase tracking-[0.42em] text-[#d9b46a]/65">{scene.name}</div>
         <div className="pinbook-serif mt-1 text-[clamp(1.05rem,2.3vw,1.75rem)] font-bold leading-tight bg-gradient-to-b from-[#f7e0a0] via-[#d6a84c] to-[#a87a2c] bg-clip-text text-transparent [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.6))]">
           {ownerTitle}
         </div>
@@ -312,15 +317,14 @@ function createStage(
   artHost: HTMLDivElement | null,
   onRects: (r: Array<{ left: number; top: number; width: number; height: number }>) => void,
   onLoad: (l: GalleryLoad) => void,
+  maker: RoomMaker,
 ): Stage {
   const dpr = Math.min(window.devicePixelRatio, COARSE ? 1.5 : 2)
   const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' })
   renderer.setPixelRatio(dpr)
   renderer.setSize(mount.clientWidth, mount.clientHeight)
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 0.98
   renderer.outputColorSpace = THREE.SRGBColorSpace
-  renderer.setClearColor(ROOM)
   // No shadow maps: each shadow-casting spotlight takes a texture slot in every lit material, and with
   // the relief pins' own maps eight of them went past the GPU's 16 (the pins failed to draw). Each pin
   // casts a soft painted shadow on its plinth instead.
@@ -329,50 +333,46 @@ function createStage(
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy())
 
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color(ROOM)
-  scene.fog = new THREE.Fog(ROOM, 9, 24)
   const pmrem = new THREE.PMREMGenerator(renderer)
   // A little studio reflection for the brass, the black marble and the pins' metal
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04, 0.1, 100, { size: 256 }).texture
   scene.environment = envTex
-  scene.environmentIntensity = 0.16
 
   const disposables: Array<{ dispose: () => void }> = [envTex, pmrem]
   const track = <T extends { dispose: () => void }>(x: T) => { disposables.push(x); return x }
 
-  // ── Light: the room dark. The pins' main light is a soft key from the right, low and to the front:
+  // ── Light: the pins' main light is a soft key from the right, low and to the front, in every room:
   // it rakes across the relief so the sculpting reads, and the foil catches it as each pin sways —
   // rather than a hot spot from straight above (too harsh, 2026-11-30). A faint fill from the left keeps
-  // the shadow side from going black; a cool rim behind still catches the edges.
-  scene.add(new THREE.HemisphereLight(0x8fa39a, 0x0b0806, 0.1))
+  // the shadow side from going black. The room adds its own (rims, sky, candles…).
   const key = new THREE.DirectionalLight(0xfff0dc, 1.6)
   key.position.set(6, 2.6, 4.5)
   const fill = new THREE.DirectionalLight(0xc8d4ff, 0.28)
   fill.position.set(-5, 1.5, 4)
-  scene.add(fill)
-  const rim = new THREE.DirectionalLight(0x9fbfff, 1.1)
-  rim.position.set(3.5, 4, -6)
-  const rim2 = new THREE.DirectionalLight(0xffc98a, 0.9)
-  rim2.position.set(-4, 2.5, -5)
-  scene.add(key, rim, rim2)
+  scene.add(key, fill)
 
-  // ── Layout ─────────────────────────────────────────────────────────────────────────────────────
+  // ── The room (lib/galleryScenes.ts → ./rooms): everything around the pins, and the look ──────────
   const { cols, rows } = layout
-  const backZ = -(rows - 1) * ROW_DEPTH
-  const wallZ = backZ - 1.35
-  const roomW = Math.max(cols, 2.2) * SPACING_X + 8
+  const room = maker.build({ scene, renderer, aniso, track, count: spots.length, cols, rows,
+    locked: spots.map((s) => s.kind === 'locked'), coarse: COARSE, reduced: REDUCED })
+  const roomLook = room.look
+  renderer.toneMappingExposure = roomLook.exposure
+  renderer.setClearColor(roomLook.background)
+  scene.background = new THREE.Color(roomLook.background)
+  if (roomLook.fog) scene.fog = new THREE.Fog(roomLook.background, 9, 24)
+  scene.environmentIntensity = roomLook.env
+  key.intensity = roomLook.key
+  // How high a pin floats over its spot: on a plinth, or (a room with its own pedestals) right at it
+  const LIFT = room.plinths ? PLINTH_H + PIN_GAP : 0
   const rigs: SpotRig[] = spots.map((spot, i) => {
-    const row = Math.floor(i / cols)               // 0 = the back row
-    const inRow = Math.min(cols, spots.length - row * cols)
-    const col = i - row * cols
-    const depth = rows - 1 - row                   // 0 = the front row
+    const at = room.spots[i] ?? new THREE.Vector3(i * 1.6, 0, 0)
     return {
       spot,
       index: i,
       base: new THREE.Group(),
-      x: (col - (inRow - 1) / 2) * SPACING_X,
-      y: depth * STEP_H,
-      z: -depth * ROW_DEPTH,
+      x: at.x,
+      y: at.y,
+      z: at.z,
       pinHolder: new THREE.Group(),
       pin: null, pinScale: 1, pinH: PIN_SIZE * 0.9, pinW: PIN_SIZE * 0.9, appear: 0, hover: 0, hovered: false,
       phase: i * 1.37, angle: 0, sway: 0,
@@ -382,55 +382,14 @@ function createStage(
   })
 
   // ── Shared textures ─────────────────────────────────────────────────────────────────────────────
-  const glowTex = track(radialTexture([[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,0.4)'], [1, 'rgba(255,255,255,0)']]))
   const shadowTex = track(radialTexture([[0, 'rgba(0,0,0,0.85)'], [0.5, 'rgba(0,0,0,0.35)'], [1, 'rgba(0,0,0,0)']]))
   const marbleTex = track(blackMarbleTexture())
   marbleTex.anisotropy = aniso
 
-  // ── The room ───────────────────────────────────────────────────────────────────────────────────
-  const floorTex = track(woodTexture())
-  floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping
-  floorTex.repeat.set(roomW / 3.2, 30 / 3.2)
-  floorTex.anisotropy = aniso
-  const floor = new THREE.Mesh(track(new THREE.PlaneGeometry(roomW + 10, 30)),
-    track(new THREE.MeshStandardMaterial({ map: floorTex, color: 0x9a8a7a, roughness: 0.4, envMapIntensity: 0.25 })))
-  floor.rotation.x = -Math.PI / 2
-  floor.position.set(0, 0, wallZ + 15)
-  scene.add(floor)
-
-  // Wall: deep green plaster, falling away into the dark above (vertex colours over the plaster)
-  const wallTex = track(plasterTexture())
-  wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping
-  wallTex.repeat.set((roomW + 10) / 4, 3)
-  const wallGeo = track(new THREE.PlaneGeometry(roomW + 10, 12, 1, 24))
-  const wc = new Float32Array(wallGeo.attributes.position.count * 3)
-  for (let i = 0; i < wallGeo.attributes.position.count; i++) {
-    const h = wallGeo.attributes.position.getY(i) + 6 // height above the floor
-    const v = Math.max(0.08, 1 - Math.pow(Math.max(0, h - 0.4) / 6.5, 0.8))
-    wc[i * 3] = wc[i * 3 + 1] = wc[i * 3 + 2] = v
-  }
-  wallGeo.setAttribute('color', new THREE.BufferAttribute(wc, 3))
-  const wall = new THREE.Mesh(wallGeo, track(new THREE.MeshStandardMaterial({ color: WALL_COLOR, map: wallTex, vertexColors: true, roughness: 0.92 })))
-  wall.position.set(0, 6, wallZ)
-  scene.add(wall)
-
   const brass = track(new THREE.MeshStandardMaterial({ color: 0xc59a45, metalness: 1, roughness: 0.26 }))
-  const riser = track(new THREE.MeshStandardMaterial({ color: 0x120c08, roughness: 0.55 }))
-  const stepTop = track(new THREE.MeshStandardMaterial({ map: floorTex, color: 0x8a7a6a, roughness: 0.42, envMapIntensity: 0.25 }))
-  const stepW = cols * SPACING_X + 1.4
-  for (let d = 1; d < rows; d++) {
-    const front = -d * ROW_DEPTH + ROW_DEPTH / 2
-    const depthLen = front - wallZ
-    const h = d * STEP_H
-    const step = new THREE.Mesh(track(new THREE.BoxGeometry(stepW, h, depthLen)), [riser, riser, stepTop, riser, riser, riser])
-    step.position.set(0, h / 2, (front + wallZ) / 2)
-    const nose = new THREE.Mesh(track(new THREE.BoxGeometry(stepW + 0.02, 0.03, 0.035)), brass)
-    nose.position.set(0, h - 0.015, front + 0.005)
-    scene.add(step, nose)
-  }
-
   // ── Plinths and their lights ───────────────────────────────────────────────────────────────────
-  const marble = track(new THREE.MeshPhysicalMaterial({ map: marbleTex, roughness: 0.2, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.12, envMapIntensity: 0.9 }))
+  const marble = room.plinthMaterials?.body ?? track(new THREE.MeshPhysicalMaterial({ map: marbleTex, roughness: 0.2, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.12, envMapIntensity: 0.9 }))
+  const trimMat = room.plinthMaterials?.trim ?? brass
   const baseGeo = track(new RoundedBoxGeometry(0.86, 0.1, 0.86, 3, 0.02))
   const shaftGeo = track(new RoundedBoxGeometry(0.72, PLINTH_H - 0.1 - 0.07, 0.72, 3, 0.018))
   const capGeo = track(new RoundedBoxGeometry(0.84, 0.07, 0.84, 3, 0.018))
@@ -445,47 +404,43 @@ function createStage(
     const g = r.base
     g.position.set(r.x, r.y, r.z)
     scene.add(g)
-    const base = new THREE.Mesh(baseGeo, marble); base.position.y = 0.05
-    const shaft = new THREE.Mesh(shaftGeo, marble); shaft.position.y = 0.1 + (PLINTH_H - 0.17) / 2
-    const cap = new THREE.Mesh(capGeo, marble); cap.position.y = PLINTH_H - 0.035
-    const trim = new THREE.Mesh(trimGeo, brass); trim.position.y = PLINTH_H - 0.075
-    g.add(base, shaft, cap, trim)
+    if (room.plinths) {
+      const base = new THREE.Mesh(baseGeo, marble); base.position.y = 0.05
+      const shaft = new THREE.Mesh(shaftGeo, marble); shaft.position.y = 0.1 + (PLINTH_H - 0.17) / 2
+      const cap = new THREE.Mesh(capGeo, marble); cap.position.y = PLINTH_H - 0.035
+      const trim = new THREE.Mesh(trimGeo, trimMat); trim.position.y = PLINTH_H - 0.075
+      g.add(base, shaft, cap, trim)
+    }
 
-    r.pinHolder.position.y = PLINTH_H + PIN_GAP
+    r.pinHolder.position.y = LIFT
     g.add(r.pinHolder)
 
     if (!locked) {
       // The spotlight: high in front, aimed at where the pin floats
-      const aim = new THREE.Vector3(r.x, r.y + PLINTH_H + PIN_GAP + PIN_SIZE * 0.42, r.z)
+      const aim = new THREE.Vector3(r.x, r.y + LIFT + PIN_SIZE * 0.42, r.z)
       const from = new THREE.Vector3(r.x * 1.05, aim.y + 3.2, r.z + 1.7)
       // (its strength, and the beam's, are set by what stands on the plinth — dressSpot)
-      const light = new THREE.SpotLight(SPOT_COLOR, 0, 5.2, 0.3, 0.8, 2) // reaches its own pin, not the row behind
+      const light = new THREE.SpotLight(roomLook.spotColor, 0, 5.2, 0.3, 0.8, 2) // reaches its own pin, not the row behind
       light.position.copy(from)
       light.target.position.copy(aim)
       scene.add(light, light.target)
       r.light = light
       // the beam you can see in the haze
-      const beamMat = track(beamMaterial(SPOT_COLOR, 0.07))
-      const beam = new THREE.Mesh(beamGeo, beamMat)
-      const dir = aim.clone().sub(from)
-      const len = dir.length() + 0.9
-      beam.position.copy(from)
-      beam.quaternion.setFromUnitVectors(down, dir.normalize())
-      beam.scale.set(1, len, 1)
-      scene.add(beam)
-      r.beam = beamMat
+      if (roomLook.beams) {
+        const beamMat = track(beamMaterial(roomLook.spotColor, 0.07))
+        const beam = new THREE.Mesh(beamGeo, beamMat)
+        const dir = aim.clone().sub(from)
+        const len = dir.length() + 0.9
+        beam.position.copy(from)
+        beam.quaternion.setFromUnitVectors(down, dir.normalize())
+        beam.scale.set(1, len, 1)
+        scene.add(beam)
+        r.beam = beamMat
+      }
     }
+    r.halo = room.halos?.[r.index] ?? null
 
-    // a halo of light on the wall behind the back row — the pins stand out against it
-    if (r.z === backZ && !locked) {
-      r.halo = track(new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffcf96, transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }))
-      const halo = new THREE.Mesh(quad, r.halo)
-      halo.scale.set(2.3, 2.6, 1)
-      halo.position.set(r.x, r.y + PLINTH_H + 0.9, wallZ + 0.005)
-      scene.add(halo)
-    }
-
-    if (locked) g.add(velvetRope(brass, track))
+    if (locked && room.plinths) g.add(velvetRope(brass, track))
   }
 
   // ── What stands on each plinth: built per spot, and swapped on its own when that spot changes ──
@@ -517,17 +472,19 @@ function createStage(
     const s = r.spot
     const junk = <T extends { dispose: () => void }>(x: T) => { r.contentJunk.push(x); return x }
     const empty = s.kind === 'empty'
-    r.lightBase = SPOT_POWER * (empty ? 0.32 : 1)
+    r.lightBase = roomLook.spotPower * (empty ? 0.32 : 1)
     if (r.beam) r.beam.userData.base = empty ? 0.03 : 0.07
     if (r.halo) r.halo.opacity = empty ? 0.035 : 0.09
 
-    if (s.kind === 'pin') {
+    if (s.kind === 'pin' && room.plinths) {
       const sh = new THREE.Mesh(quad, junk(new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0, depthWrite: false })))
       sh.rotation.x = -Math.PI / 2
       sh.position.y = PLINTH_H + 0.004
       r.base.add(sh)
       r.content.push(sh)
       r.shadow = sh
+    }
+    if (s.kind === 'pin') {
       // moving from another spot: the pin already built there, no rebuild
       const moved = spare.get(`${s.def.id}/${s.tier}`)
       if (moved) {
@@ -540,7 +497,8 @@ function createStage(
       const ring = new THREE.Mesh(quad, junk(new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false })))
       ring.rotation.x = -Math.PI / 2
       ring.scale.set(0.62, 0.62, 1)
-      ring.position.y = PLINTH_H + 0.005
+      ring.position.y = LIFT - PIN_GAP + 0.005
+      ring.visible = room.plinths
       r.base.add(ring)
       r.ring = ring
       const plus = new THREE.Mesh(quad, junk(new THREE.MeshBasicMaterial({ map: plusTex, transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false })))
@@ -552,7 +510,7 @@ function createStage(
     }
 
     // A brass plaque on the plinth's front, engraved (drawn once the engraved font is in)
-    fontReady.then((font) => {
+    if (room.plinths) fontReady.then((font) => {
       if (disposed || r.gen !== gen) return
       const text = s.kind === 'pin'
         ? { name: s.def.name, sub: s.earnedAt ? `Earned ${new Date(s.earnedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}` : 'Haven Badge', crown: false }
@@ -567,31 +525,15 @@ function createStage(
     })
   }
 
-  // ── Dust in the air, drifting slowly through the light ─────────────────────────────────────────
-  const DUST = COARSE ? 160 : 420
-  const dustPos = new Float32Array(DUST * 3)
-  const dustRand = rng(5)
-  const spanX = Math.max(cols, 2) * SPACING_X + 1, spanY = rows * STEP_H + 3.2, spanZ = rows * ROW_DEPTH + 1.5
-  for (let i = 0; i < DUST; i++) {
-    dustPos[i * 3] = (dustRand() - 0.5) * spanX
-    dustPos[i * 3 + 1] = dustRand() * spanY
-    dustPos[i * 3 + 2] = wallZ + 0.3 + dustRand() * spanZ
-  }
-  const dustGeo = track(new THREE.BufferGeometry())
-  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3))
-  const dust = new THREE.Points(dustGeo, track(new THREE.PointsMaterial({
-    map: glowTex, color: 0xffe2b8, size: 0.028, sizeAttenuation: true, transparent: true, opacity: 0.5,
-    blending: THREE.AdditiveBlending, depthWrite: false,
-  })))
-  scene.add(dust)
-
   // ── Camera: low and close, the pins filling the frame, the plinths falling away below ───────────
   const camera = new THREE.PerspectiveCamera(COARSE ? 32 : 28, mount.clientWidth / mount.clientHeight, 0.1, 60)
   const keyPoints: THREE.Vector3[] = []
+  // the lowest part of a spot to keep in frame: the plinth's plaque, or just under a floating pin
+  const FOOT = room.plinths ? PLINTH_H * 0.42 : -0.15
   for (const r of rigs) {
-    const top = r.y + PLINTH_H + PIN_GAP + PIN_SIZE * 1.12
+    const top = r.y + LIFT + PIN_SIZE * 1.12
     keyPoints.push(new THREE.Vector3(r.x - 0.7, top, r.z), new THREE.Vector3(r.x + 0.7, top, r.z),
-      new THREE.Vector3(r.x - 0.45, r.y + PLINTH_H * 0.42, r.z + 0.4), new THREE.Vector3(r.x + 0.45, r.y + PLINTH_H * 0.42, r.z + 0.4))
+      new THREE.Vector3(r.x - 0.45, r.y + FOOT, r.z + 0.4), new THREE.Vector3(r.x + 0.45, r.y + FOOT, r.z + 0.4))
   }
   // ── The close-up: a click on a pin flies the camera in to it, and back out ───────────────────────
   type View = { pos: THREE.Vector3; look: THREE.Vector3 }
@@ -610,7 +552,7 @@ function createStage(
     // the pin fills ~60% of the frame, a touch above centre (the name bar sits below it)
     const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
     const d = Math.max(r.pinH / 0.6 / 2 / tanV, r.pinW / 0.6 / 2 / (tanV * camera.aspect))
-    out.look.set(r.x, r.y + PLINTH_H + PIN_GAP + r.pinH * 0.5 + 0.08 - r.pinH * 0.1, r.z)
+    out.look.set(r.x, r.y + LIFT + r.pinH * 0.5 + 0.08 - r.pinH * 0.1, r.z)
     out.pos.copy(out.look).addScaledVector(CLOSE_DIR, d)
   }
   function placeCamera() {
@@ -667,9 +609,8 @@ function createStage(
     home.look.copy(target)
     placeCamera()
     // the haze starts just behind the front row however far the camera had to stand back
-    const fog = scene.fog as THREE.Fog
-    fog.near = dist * 1.0
-    fog.far = dist * 2.6
+    const fog = scene.fog as THREE.Fog | null // (a room may have none)
+    if (fog) { fog.near = dist * 1.0; fog.far = dist * 2.6 }
     reportRects()
   }
 
@@ -680,8 +621,8 @@ function createStage(
     const v = new THREE.Vector3()
     onRects(rigs.map((r) => {
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
-      const top = PLINTH_H + PIN_GAP + r.pinH + 0.04
-      for (const [dx, dy, dz] of [[-0.45, PLINTH_H * 0.4, 0.4], [0.45, PLINTH_H * 0.4, 0.4], [-0.62, top, 0], [0.62, top, 0]]) {
+      const top = LIFT + r.pinH + 0.04
+      for (const [dx, dy, dz] of [[-0.45, FOOT, 0.4], [0.45, FOOT, 0.4], [-0.62, top, 0], [0.62, top, 0]]) {
         v.set(r.x + dx, r.y + dy, r.z + dz).project(camera)
         const sx = (v.x + 1) / 2 * w, sy = (1 - v.y) / 2 * h
         minX = Math.min(minX, sx); maxX = Math.max(maxX, sx); minY = Math.min(minY, sy); maxY = Math.max(maxY, sy)
@@ -698,10 +639,12 @@ function createStage(
   composer.addPass(new RenderPass(scene, camera))
   const clampPass = new ShaderPass(ClampShader)
   composer.addPass(clampPass)
-  const bloom = new UnrealBloomPass(new THREE.Vector2(mount.clientWidth / 2, mount.clientHeight / 2), 0.1, 0.5, 1.05)
+  const bloom = new UnrealBloomPass(new THREE.Vector2(mount.clientWidth / 2, mount.clientHeight / 2), ...roomLook.bloom)
   composer.addPass(bloom)
   composer.addPass(new OutputPass())
   const film = new ShaderPass(FilmShader)
+  film.uniforms.vignette.value = roomLook.vignette
+  film.uniforms.grain.value = roomLook.grain
   composer.addPass(film)
 
   // ── The pins: built one at a time, front row first ─────────────────────────────────────────────
@@ -888,15 +831,9 @@ function createStage(
         if (!REDUCED) r.ring.rotation.z = t * 0.12
       }
     }
-    // the dust drifts up and sideways, wrapping round
-    if (!REDUCED) {
-      for (let i = 0; i < DUST; i++) {
-        dustPos[i * 3 + 1] += dt * (0.025 + (i % 7) * 0.004)
-        dustPos[i * 3] += Math.sin(t * 0.3 + i) * dt * 0.012
-        if (dustPos[i * 3 + 1] > spanY) dustPos[i * 3 + 1] = 0
-      }
-      dustGeo.attributes.position.needsUpdate = true
-    }
+    // the room's own motion: dust, vines, fireflies, a scene file's animations
+    room.update?.(t, dt)
+    if (room.animated) busy = true
     film.uniforms.time.value = t
     composer.render()
     if (settle > 0) settle--
@@ -940,6 +877,7 @@ function createStage(
       io.disconnect()
       ro.disconnect()
       document.removeEventListener('visibilitychange', onVis)
+      room.dispose?.()
       for (const r of rigs) {
         if (r.pin) disposeObject(r.pin)
         r.contentJunk.forEach((d) => d.dispose())
@@ -1100,84 +1038,6 @@ async function engravedFont(): Promise<string> {
   const fam = getComputedStyle(document.body).getPropertyValue('--font-engraved').trim() || 'Georgia, serif'
   try { await Promise.all([document.fonts.load(`700 80px ${fam}`), document.fonts.load(`500 80px ${fam}`)]) } catch { /* fallback face */ }
   return fam
-}
-
-function canvasTex(c: HTMLCanvasElement, srgb = true) {
-  const t = new THREE.CanvasTexture(c)
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace
-  return t
-}
-
-function radialTexture(stops: Array<[number, string]>) {
-  const c = document.createElement('canvas')
-  c.width = c.height = 256
-  const ctx = c.getContext('2d')!
-  const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128)
-  for (const [o, col] of stops) g.addColorStop(o, col)
-  ctx.fillStyle = g
-  ctx.fillRect(0, 0, 256, 256)
-  return canvasTex(c)
-}
-
-// A seeded random, so every visit draws the same marble and wood
-function rng(seed: number) {
-  return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646 }
-}
-
-// Dark polished walnut planks with grain and seams
-function woodTexture() {
-  const S = 1024
-  const c = document.createElement('canvas')
-  c.width = c.height = S
-  const ctx = c.getContext('2d')!
-  const rand = rng(31)
-  const planks = 6
-  const pw = S / planks
-  for (let p = 0; p < planks; p++) {
-    // each plank in two lengths, ends staggered
-    const cut = (0.25 + rand() * 0.5) * S
-    for (const [y0, y1] of [[0, cut], [cut, S]]) {
-      const tone = 34 + rand() * 18
-      ctx.fillStyle = `rgb(${tone + 22},${tone + 6},${tone - 8})`
-      ctx.fillRect(p * pw, y0, pw, y1 - y0)
-      // grain
-      for (let i = 0; i < 26; i++) {
-        const gx = p * pw + rand() * pw
-        ctx.strokeStyle = rand() > 0.5 ? `rgba(20,10,4,${0.12 + rand() * 0.18})` : `rgba(120,80,48,${0.06 + rand() * 0.1})`
-        ctx.lineWidth = 0.6 + rand() * 1.6
-        ctx.beginPath()
-        ctx.moveTo(gx, y0)
-        for (let y = y0; y < y1; y += 40) ctx.lineTo(gx + Math.sin(y * 0.01 + i) * 3 + (rand() - 0.5) * 2, y)
-        ctx.lineTo(gx, y1)
-        ctx.stroke()
-      }
-      // the seam at the plank's end
-      ctx.fillStyle = 'rgba(8,4,2,0.7)'
-      ctx.fillRect(p * pw, y0, pw, 2)
-    }
-    ctx.fillStyle = 'rgba(8,4,2,0.75)'
-    ctx.fillRect(p * pw, 0, 2, S)
-  }
-  return canvasTex(c)
-}
-
-// Soft plaster noise (tinted green by the wall's material colour)
-function plasterTexture() {
-  const S = 256
-  const c = document.createElement('canvas')
-  c.width = c.height = S
-  const ctx = c.getContext('2d')!
-  const img = ctx.createImageData(S, S)
-  const rand = rng(3)
-  for (let i = 0; i < S * S; i++) {
-    const v = 218 + rand() * 37
-    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v
-    img.data[i * 4 + 3] = 255
-  }
-  ctx.putImageData(img, 0, 0)
-  ctx.filter = 'blur(1.2px)'
-  ctx.drawImage(c, 0, 0)
-  return canvasTex(c)
 }
 
 // An empty spot's ring: a dashed gold circle with a + in the middle

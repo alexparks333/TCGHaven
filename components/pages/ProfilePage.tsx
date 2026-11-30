@@ -878,11 +878,18 @@ function BadgesTab({ profile, isMe, isFriend, view, ownerPremium, onSaved }: { p
     onSaved({ ...profile, pinDisplay })
     try { await updateProfileDetails(profile.uid, { pinDisplay }) } catch { onSaved(before); setSaveError(true) }
   }
+  // Choosing the museum's scene: the same, shown at once and saved behind
+  async function chooseScene(galleryScene: string) {
+    const before = profile
+    setSaveError(false)
+    onSaved({ ...profile, galleryScene })
+    try { await updateProfileDetails(profile.uid, { galleryScene }) } catch { onSaved(before); setSaveError(true) }
+  }
   return (
     <>
       {/* The 3D Pin Museum — Haven Premium (2026-11-30), 6 spots */}
       <BadgeShowcase badges={badges} isMe={isMe} ownerName={profile.displayName} ids={profile.pinDisplay} onChange={isMe ? arrange : undefined}
-        allowed={6} />
+        allowed={6} sceneId={profile.galleryScene} onScene={isMe ? chooseScene : undefined} />
       {saveError && <p className="mt-2 text-xs text-red-500">Couldn’t save your display — try again.</p>}
     </>
   )

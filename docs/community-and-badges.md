@@ -455,6 +455,9 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
     (face toward you), bob, and turn square + lift + light up on hover; lights fade up on first show.
     Owner's empty spots: a dim light, faint gold ring + floating "+"; a free display's Premium spots:
     dark, behind a velvet rope.
+  - **Scenes** (2026-11-30): the room around the pins is swappable — the Haven Gallery, the Overgrown
+    Conservatory, and scenes made in Blender as .glb. Everything in this section stays the same in every
+    scene; the room, its lights and its motion change. `docs/pin-museum-scenes.md`.
   - **Opening** (2026-11-30): a "Lighting the gallery" loading screen (CSS spinner + progress bar, so it
     keeps moving while a pin builds) until every pin is built **and** on the GPU (`warm()`: shaders
     compiled, every texture `initTexture`d, one draw for the meshes); then the lights come up and the

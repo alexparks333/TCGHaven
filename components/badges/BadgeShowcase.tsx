@@ -6,7 +6,9 @@ import dynamic from 'next/dynamic'
 import { galleryLayout } from './galleryLayout'
 import type { GallerySpot } from './PinGallery'
 import { PinInspector } from './pinInspectorLoader'
-import { Plus, X, Box, Trash2, Search, Sparkles, Crown } from 'lucide-react'
+import { Plus, X, Box, Trash2, Search, Sparkles, Crown, Palette } from 'lucide-react'
+import { ScenePicker, useSceneAccess } from './ScenePicker'
+import { DEFAULT_SCENE, canUseScene, sceneById } from '@/lib/galleryScenes'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 import { cn } from '@/lib/utils'
 import { badgeTier, pinSize, pinDrawSize, type BadgeDef } from '@/lib/badges'
@@ -30,7 +32,7 @@ const PinGallery = dynamic(() => import('./PinGallery'), { ssr: false })
 const MAX_PIN = 140
 const COLS = 3 // spots a row in the flat fallback: 6 = two rows of 3 (2026-11-30)
 
-export function BadgeShowcase({ badges: realBadges, isMe, ownerName, ids, onChange, allowed = 6 }: {
+export function BadgeShowcase({ badges: realBadges, isMe, ownerName, ids, onChange, allowed = 6, sceneId, onScene }: {
   badges: SharedBadges
   isMe: boolean
   ownerName: string
@@ -39,9 +41,18 @@ export function BadgeShowcase({ badges: realBadges, isMe, ownerName, ids, onChan
   /** Spots this profile shows (2026-11-30: 4 free, 6 with Haven Premium — ProfilePage). Pins placed past it
    *  are kept, just not shown; on your own profile those spots show a crown that opens the Premium sheet. */
   allowed?: number
+  /** The museum's scene (lib/galleryScenes.ts) — the profile's `galleryScene` */
+  sceneId?: string
+  /** The owner chose another scene */
+  onScene?: (id: string) => void
 }) {
   const { openPremium } = usePremiumAccess()
   const { catalog } = useBadgeCatalog()
+  // The scene: yours only while you can use it (Premium ended → the Haven Gallery); a visitor sees the owner's
+  const sceneAccess = useSceneAccess()
+  const stored = sceneById(sceneId)
+  const scene = isMe && !canUseScene(stored, sceneAccess) ? sceneById(DEFAULT_SCENE) : stored
+  const [choosingScene, setChoosingScene] = useState(false)
   // Dev server only: the Dev panel's "Preview badge progress" over your own badges (at 100% every pin can be placed)
   const badges = useDevBadges(realBadges, isMe)
   const byId = useMemo(() => new Map(catalog.badges.map((b) => [b.id, b])), [catalog.badges])
@@ -116,7 +127,7 @@ export function BadgeShowcase({ badges: realBadges, isMe, ownerName, ids, onChan
         ) : !flat ? (
           <div style={{ height: width > 0 ? layout.height : 320 }}>
             {width > 0 && (
-              <PinGallery spots={spots} ownerTitle={owner} layout={layout} paused={picking !== null || inspect !== null} onFail={() => setFlat(true)} />
+              <PinGallery spots={spots} scene={scene} ownerTitle={owner} layout={layout} paused={picking !== null || inspect !== null || choosingScene} onFail={() => setFlat(true)} />
             )}
           </div>
         ) : (
@@ -153,10 +164,18 @@ export function BadgeShowcase({ badges: realBadges, isMe, ownerName, ids, onChan
                 <Crown size={13} />6 spots with Premium
               </button>
             )}
+            {isMe && onScene && !flat && (
+              <button type="button" onClick={() => setChoosingScene(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#e6b45a] hover:text-[#f6d58c]">
+                <Palette size={13} />Scene: {scene.name}
+              </button>
+            )}
           </div>
         )}
       </div>
 
+      {choosingScene && onScene && (
+        <ScenePicker current={scene.id} onPick={(id) => { setChoosingScene(false); if (id !== scene.id) onScene(id) }} onClose={() => setChoosingScene(false)} />
+      )}
       {picking !== null && (
         <PinPicker
           current={shown[picking]}

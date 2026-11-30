@@ -14,6 +14,9 @@ export interface Entitlement {
   willRenew: boolean
   trial: boolean
   updatedAt: number
+  /** When this collector's Premium began (ms) — for Pin Museum scenes unlocked by time with Premium
+   *  (lib/galleryScenes.ts). Written by the server; null until it records it. */
+  premiumSince?: number | null
 }
 
 export interface PremiumLaunch {
@@ -39,6 +42,7 @@ export function toEntitlement(d: Record<string, unknown> | undefined): Entitleme
     willRenew: d.willRenew === true,
     trial: d.trial === true,
     updatedAt: millis(d.updatedAt) ?? 0,
+    premiumSince: millis(d.premiumSince),
   }
 }
 

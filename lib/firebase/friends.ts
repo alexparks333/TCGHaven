@@ -52,6 +52,8 @@ export interface Profile {
   privacy: ProfilePrivacy
   pinDisplay: string[]  // PIN_DISPLAY_SPOTS long, '' for an empty spot
   bannerPins?: string[] // BANNER_PIN_SPOTS long, '' for an empty spot (absent before the first save)
+  /** The Pin Museum's scene (lib/galleryScenes.ts); absent = the Haven Gallery */
+  galleryScene?: string
   friendCount?: number  // how many accepted friends — kept by the owner's own app (FriendsProvider), so visitors see the number, never the list
 }
 
@@ -98,6 +100,7 @@ export function toProfile(uid: string, d: Record<string, unknown> | undefined): 
     privacy: { ...DEFAULT_PRIVACY, ...(d.privacy as Partial<ProfilePrivacy> | undefined) },
     pinDisplay: toPinDisplay(d.pinDisplay),
     bannerPins: toBannerPins(d.bannerPins),
+    ...(typeof d.galleryScene === 'string' && d.galleryScene && { galleryScene: d.galleryScene.slice(0, 40) }),
     ...(typeof d.friendCount === 'number' && { friendCount: d.friendCount }),
   }
 }
@@ -263,7 +266,7 @@ export async function updateFriendCount(uid: string, friendCount: number): Promi
 }
 
 /** Saves what the user curates on their profile: bio, what friends can see, and the pins on display. */
-export async function updateProfileDetails(uid: string, patch: { bio?: string; privacy?: ProfilePrivacy; pinDisplay?: string[]; bannerPins?: string[] }): Promise<void> {
+export async function updateProfileDetails(uid: string, patch: { bio?: string; privacy?: ProfilePrivacy; pinDisplay?: string[]; bannerPins?: string[]; galleryScene?: string }): Promise<void> {
   const data: Record<string, unknown> = { updatedAt: serverTimestamp() }
   // Trailing empty spots aren't saved (a free display saves 4 or fewer — fits firestore.rules either way)
   if (patch.pinDisplay) {
@@ -273,6 +276,7 @@ export async function updateProfileDetails(uid: string, patch: { bio?: string; p
     data.pinDisplay = spots.slice(0, end)
   }
   if (patch.bannerPins) data.bannerPins = toBannerPins(patch.bannerPins)
+  if (patch.galleryScene !== undefined) data.galleryScene = patch.galleryScene.slice(0, 40)
   if (patch.bio !== undefined) data.bio = patch.bio.trim().slice(0, BIO_MAX)
   if (patch.privacy) data.privacy = { cardex: !!patch.privacy.cardex, badges: !!patch.privacy.badges, friends: patch.privacy.friends !== false }
   await updateDoc(doc(db, 'profiles', uid), data)
