@@ -8,20 +8,8 @@ import { useAuth } from '@/components/auth/AuthProvider'
 import { useFriends } from './FriendsProvider'
 import { Avatar } from './Avatar'
 import { removeFriendship, profilePath } from '@/lib/firebase/friends'
+import { timeAgo } from '@/lib/timeAgo'
 
-/** "just now", "5 minutes ago", "3 hours ago", "2 days ago", then a date. */
-export function timeAgo(ms: number, now = Date.now()): string {
-  if (!ms) return ''
-  const s = Math.max(0, Math.round((now - ms) / 1000))
-  if (s < 60) return 'just now'
-  const m = Math.round(s / 60)
-  if (m < 60) return `${m} minute${m === 1 ? '' : 's'} ago`
-  const h = Math.round(m / 60)
-  if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`
-  const d = Math.round(h / 24)
-  if (d < 14) return `${d} day${d === 1 ? '' : 's'} ago`
-  return `on ${new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`
-}
 
 // Your active sent requests — opened from the "Sent" tile on the Friends page. Each shows who and
 // how long ago you sent it, with Cancel. Portaled to <body> (it opens from inside a blurred card).

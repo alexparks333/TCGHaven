@@ -11,6 +11,7 @@ import { useAccountRole, titleLabel } from '@/lib/accountRoles'
 import { db } from '@/lib/firebase/config'
 import { loadPremiumConfig, yearlySaving, DEFAULT_PREMIUM, type PremiumConfig } from '@/lib/premium'
 import type { Plan } from '@/lib/premiumPurchase'
+import { formatUSD } from '@/lib/utils'
 
 // /premium — Haven Premium's page (2026-11-27): your current tier, then the two plans side by side —
 // Free on the left, Premium on the right — each with its price and button, then its checklist (Free's
@@ -19,7 +20,7 @@ import type { Plan } from '@/lib/premiumPurchase'
 // (/premium?checkout={session id}): the purchase is confirmed with the server (POST /api/premium/refresh).
 
 const GOLD = '#b8862b'
-const money = (n: number) => `$${n.toFixed(2)}`
+const money = formatUSD // with thousands separators ($1,234.56)
 
 /** Keep in step with docs/premium-business.md and the locks themselves */
 const FREE_LIST: Array<{ label: string; on: boolean }> = [
@@ -28,8 +29,9 @@ const FREE_LIST: Array<{ label: string; on: boolean }> = [
   { label: 'Friends, profiles & communities', on: true },
   { label: 'Haven Badges — full colour & 3D pins', on: true },
   { label: `${FREE_SCANS_PER_MONTH} card scans a month`, on: true },
-  { label: '1 banner pin · 4 Pin Display spots', on: true },
+  { label: '1 banner pin on your profile', on: true },
   { label: 'Your collection’s value today', on: true },
+  { label: 'Your 3D Pin Museum', on: false },
   { label: 'Price history', on: false },
   { label: 'Portfolio over time, profit & analytics', on: false },
   { label: 'Export your collection', on: false },
@@ -37,7 +39,8 @@ const FREE_LIST: Array<{ label: string; on: boolean }> = [
 ]
 const PREMIUM_LIST: Array<{ strong: string; rest?: string }> = [
   { strong: 'Unlimited card scans' },
-  { strong: '3 banner pins', rest: ' · 6 Pin Display spots' },
+  { strong: 'Your 3D Pin Museum', rest: ' — six pins under the spotlights' },
+  { strong: '3 banner pins', rest: ' on your profile' },
   { strong: 'Price history', rest: ' for every card' },
   { strong: 'Portfolio over time', rest: ', profit & analytics' },
   { strong: 'Export', rest: ' your collection' },

@@ -11,6 +11,7 @@ import {
   canDeleteAccount, cancelDeleteRequest, checkDeleteLink, confirmIdentity, deleteAccount, sendDeleteEmail,
   type DeleteStep,
 } from '@/lib/firebase/deleteAccount'
+import { useSoldCards } from '@/lib/soldCards'
 
 // Deleting an account takes two factors (lib/firebase/deleteAccount.ts):
 //   RequestDelete (Settings)      — what goes, type your username, and we email a confirmation link
@@ -35,12 +36,13 @@ function WhatGoes() {
   const { user, dataLoading } = useAuth()
   const { me } = useFriends()
   const cards = useStore((s) => s.cards.length)
+  const soldLoaded = useSoldCards(user?.uid)
   const sold = useStore((s) => s.soldCards.length)
   return (
     <div className="rounded-2xl border border-red-600/30 bg-red-100/10 p-4 text-sm text-slate-300">
       <p className="font-semibold text-red-600 mb-2">This deletes everything, for good. It can’t be undone.</p>
       <ul className="list-disc pl-5 space-y-1 text-[0.8125rem]">
-        <li>Your collection{dataLoading ? '' : ` — ${cards.toLocaleString()} card${cards === 1 ? '' : 's'}${sold ? `, ${sold.toLocaleString()} sold` : ''} —`} and your collections</li>
+        <li>Your collection{dataLoading || !soldLoaded ? '' : ` — ${cards.toLocaleString()} card${cards === 1 ? '' : 's'}${sold ? `, ${sold.toLocaleString()} sold` : ''} —`} and your collections</li>
         <li>Your profile{me ? ` and @${me.username}` : ''}, badges and Pin Display</li>
         <li>Your friends and friend requests</li>
         <li>Your sign-in ({user?.email})</li>

@@ -9,6 +9,7 @@ import {
   STAFF_TITLES, STAFF_TITLE_COLORS, type StaffMember, type StaffPresence, type StaffTitle,
 } from '@/lib/firebase/staff'
 import { useStaff } from './StaffAuthProvider'
+import { timeAgo } from '@/lib/timeAgo'
 
 // Team (Owner only) — who can sign in to the staff portal, their job titles (just labels; every
 // staff member can do the same work, only the Owner manages people), when they joined, and who's
@@ -27,17 +28,6 @@ function makeTempPassword(): string {
 
 const ASSIGNABLE: StaffTitle[] = STAFF_TITLES.filter((t) => t !== 'Owner')
 
-function ago(ms: number, now: number): string {
-  const s = Math.max(0, Math.round((now - ms) / 1000))
-  if (s < 60) return 'just now'
-  const m = Math.round(s / 60)
-  if (m < 60) return `${m} min ago`
-  const h = Math.round(m / 60)
-  if (h < 24) return `${h} hr${h === 1 ? '' : 's'} ago`
-  const d = Math.round(h / 24)
-  if (d < 30) return `${d} day${d === 1 ? '' : 's'} ago`
-  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-}
 
 const fmtJoined = (iso?: string) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : '—')
 
@@ -221,7 +211,7 @@ function MemberCard({ m, presence, online, now, addedByName, isYou, onRetitle, o
           <div className={cn('text-xs font-semibold mt-0.5', online ? 'text-emerald-700' : 'text-slate-400')}>
             {m.mustChangePassword && !presence ? 'Hasn’t signed in yet'
               : online ? <>Online · {presence?.page || 'Portal'}</>
-              : presence ? `Last seen ${ago(presence.lastSeen, now)}`
+              : presence ? `Last seen ${timeAgo(presence.lastSeen, now)}`
               : 'Not seen yet'}
           </div>
         </div>

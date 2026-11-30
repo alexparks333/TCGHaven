@@ -19,6 +19,8 @@ import { cardImage } from '@/lib/cardImage'
 import { CardName } from '@/components/CardName'
 import { displayCurrency } from '@/lib/currency'
 import { ALL_GAMES } from '@/lib/types'
+import { useAuth } from '@/components/auth/AuthProvider'
+import { useSoldCards } from '@/lib/soldCards'
 
 // The charts library (recharts, ~100 KB) loads with the chart, not with Portfolio — the home page
 // (2026-11-30 perf pass). Its placeholder keeps the chart's space so nothing jumps.
@@ -49,6 +51,8 @@ export default function PortfolioPage() {
     hiddenGroups, portfolioSort: sort, setPortfolioSort: setSort, includeSold, setIncludeSold,
     showFilters, setShowFilters,
   } = useStore(useShallow((s) => ({ cards: s.cards, priceBaselines: s.priceBaselines, gradedSources: s.gradedSources, priceStatus: s.priceStatus, priceLoad: s.priceLoad, soldCards: s.soldCards, calcFloor: s.calcFloor, slabFilter: s.slabFilter, setSlabFilter: s.setSlabFilter, activeGames: s.activeGames, trackedGames: s.trackedGames, timeFrame: s.timeFrame, setTimeFrame: s.setTimeFrame, hiddenGroups: s.hiddenGroups, portfolioSort: s.portfolioSort, setPortfolioSort: s.setPortfolioSort, includeSold: s.includeSold, setIncludeSold: s.setIncludeSold, showFilters: s.showFilters, setShowFilters: s.setShowFilters })))
+  // sold cards load only when they count here ("include sold") — lib/soldCards.ts
+  useSoldCards(useAuth().user?.uid, includeSold)
   // Only games the user tracks (Inventory's game tabs) count toward anything on this page — see
   // portfolioGames() in lib/store.ts.
   const activeGames = useMemo(() => portfolioGames(filterGames, trackedGames), [filterGames, trackedGames])

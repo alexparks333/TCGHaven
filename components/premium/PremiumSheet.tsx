@@ -11,6 +11,7 @@ import { buyPremium, canBuyHere, manageSubscription, restorePremium, type Plan }
 import { inApp } from '@/lib/nativeApp'
 import { authFetch } from '@/lib/firebase/authFetch'
 import { usePremiumAccess, type PremiumReason } from './PremiumProvider'
+import { formatUSD } from '@/lib/utils'
 
 // The Haven Premium sheet: what it unlocks, the two plans, and the buy / restore / manage buttons.
 // Opened with usePremiumAccess().openPremium(reason) — the headline speaks to what they just tried.
@@ -30,13 +31,13 @@ const HEADLINES: Record<PremiumReason, { title: string; sub: string }> = {
 const FEATURES: Array<{ icon: typeof ScanLine; label: string; reason: PremiumReason }> = [
   { icon: ScanLine, label: 'Unlimited card scans', reason: 'scan-limit' },
   { icon: Award, label: 'Price history for every card', reason: 'graded' },
-  { icon: Sparkles, label: 'Up to 3 banner pins and 6 Pin Display spots (1 and 4 free)', reason: 'pin-display' },
+  { icon: Sparkles, label: 'Your own 3D Pin Museum, and up to 3 banner pins (1 free)', reason: 'pin-display' },
   { icon: LineChart, label: 'Portfolio over time, profit & analytics', reason: 'portfolio-time' },
   { icon: Download, label: 'Export your collection', reason: 'export' },
   { icon: Tag, label: 'The gold Premium tag next to your name', reason: 'general' },
 ]
 
-const money = (n: number) => `$${n.toFixed(2)}`
+const money = formatUSD // with thousands separators ($1,234.56)
 
 export function PremiumSheet({ reason, onClose }: { reason: PremiumReason; onClose: () => void }) {
   const { member } = usePremiumAccess()

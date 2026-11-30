@@ -8,6 +8,7 @@ import { useStore } from '@/lib/store'
 import { useShallow } from 'zustand/react/shallow'
 import { inApp } from '@/lib/nativeApp'
 import { batchIsEmpty, emptyBatch, flushUsage, saveSummary, sectionOf, summarize, usageDay } from '@/lib/usage'
+import { countSoldCards } from '@/lib/firebase/db'
 
 // Feeds the staff portal's Statistics (lib/usage.ts): how long and where the app is used, and a
 // counts-only summary of the account. Mounted once in ClientWrapper; renders nothing.
@@ -27,7 +28,7 @@ const SUMMARY_KEY = 'tcghaven-usage-summary'
 export function UsageTracker() {
   const { user, loading, dataLoading } = useAuth()
   const { friends, myBadges } = useFriends()
-  const { cards, soldCards } = useStore(useShallow((s) => ({ cards: s.cards, soldCards: s.soldCards })))
+  const { cards, soldCards, soldLoaded } = useStore(useShallow((s) => ({ cards: s.cards, soldCards: s.soldCards, soldLoaded: s.soldLoaded })))
   const pathname = usePathname() ?? '/'
   const uid = user?.uid ?? null
   const platform: 'app' | 'web' = inApp() ? 'app' : 'web'
@@ -104,12 +105,15 @@ export function UsageTracker() {
     // Only once the collection has really loaded — never a "0 cards" summary from a half-loaded app
     if (!uid || !user || loading || dataLoading || !myBadges) return
     const firstDay = user.metadata.creationTime ? usageDay(Date.parse(user.metadata.creationTime)) : usageDay()
-    const t = setTimeout(() => {
+    const t = setTimeout(async () => {
       let prev: { uid: string; sig: string; at: number } | null = null
       try { prev = JSON.parse(localStorage.getItem(SUMMARY_KEY) || 'null') } catch {}
       // saved under 30 minutes ago: nothing to do — checked before walking every card to summarize
       if (prev?.uid === uid && Date.now() - prev.at < SUMMARY_MIN_MS) return
-      const s = summarize(cards, soldCards.length, friends.length, earned, firstDay, platform)
+      // sold cards load only when needed (lib/soldCards.ts): if they aren't in, just count them (one read)
+      let soldCount = soldCards.length
+      if (!soldLoaded) { try { soldCount = await countSoldCards(uid) } catch { return } }
+      const s = summarize(cards, soldCount, friends.length, earned, firstDay, platform)
       const sig = JSON.stringify(s)
       if (prev?.uid === uid && prev.sig === sig) return
       saveSummary(uid, s)
@@ -117,7 +121,7 @@ export function UsageTracker() {
         .catch(() => {})
     }, 5_000) // let quick bursts of changes settle into one save
     return () => clearTimeout(t)
-  }, [uid, user, loading, dataLoading, myBadges, cards, soldCards.length, friends.length, earned, platform])
+  }, [uid, user, loading, dataLoading, myBadges, cards, soldCards.length, soldLoaded, friends.length, earned, platform])
 
   return null
 }

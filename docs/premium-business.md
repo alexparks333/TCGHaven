@@ -22,14 +22,17 @@ side is in `docs/insights.md` (Statistics, Finances, the Haven Premium page) and
 - **Name:** stays **Haven Premium** everywhere.
 - **Free:** Inventory, Cardex, search, raw prices, Friends, profiles, joining Creator communities,
   earning badges (Grayscale look), basic portfolio value, **10 scans a month**.
-- **Badges: free for everyone since 2026-11-27** (all looks, 3D pins, Pin Display) — Premium only
+- **Badges: free for everyone since 2026-11-27** (all looks, 3D pins) — Premium only
   raises the profile banner from **1 pin to 3** (`BannerPins` `allowed`, ProfilePage; pins placed past
   the limit are kept, just hidden; on your own free profile those spots show a crown → Premium sheet).
-  Same for the profile's **Pin Display: 4 spots free, 6 with Premium** (8 until 2026-11-30) (`BadgeShowcase` `allowed`;
-  `PIN_DISPLAY_SPOTS` = 6 stored (4 free, 6 Premium — 8 until 2026-11-30), trailing empty spots not saved; firestore.rules allows ≤ 6).
+  **The 3D Pin Museum (the profile's Pin Display) is Premium only (2026-11-30)** — 6 spots
+  (`PIN_DISPLAY_SPOTS`, firestore.rules ≤ 6). ProfilePage `useOwnerPremium`: a free profile opens on
+  Full Badges and visitors never see a museum there; your own free profile's "Pin Museum" shows
+  `MuseumLocked` (a real render, public/museum-preview.webp) → Premium sheet. Saved pins are kept, so
+  they show again the moment the account has Premium. (Was 4 free / 8 Premium, then 4 / 6.)
 - **The Premium page** (`/premium`, components/pages/PremiumPage.tsx, 2026-11-27): free vs Premium side by side and the plans (`PremiumOffer`, shared with the Premium sheet); the sidebar's Buy Premium opens it, the sheet links to it (a full button when you already have Premium).
 - **Premium:** unlimited scans; price history; 3 banner pins (1 free); badges' Full look (now free),
-  3D pins, Pin Display, banner pins; Portfolio over time / P&L / Analytics; CSV export. Suggested:
+  3D pins, the Pin Museum, banner pins; Portfolio over time / P&L / Analytics; CSV export. Suggested:
   a 7-day free trial and a "founding member" price lock.
 - **Payments:** RevenueCat ties it together. iPhone = Apple in-app purchase, Android = Google Play
   Billing, website = Stripe Checkout + Stripe's billing portal. RevenueCat's webhook tells our

@@ -1,6 +1,6 @@
 import {
   collection, doc, updateDoc, deleteDoc, getDocs, setDoc, writeBatch, query, where,
-  serverTimestamp, Timestamp, type QueryDocumentSnapshot, type DocumentData,
+  serverTimestamp, Timestamp, type QueryDocumentSnapshot, type DocumentData, getCountFromServer,
 } from 'firebase/firestore'
 import { db } from './config'
 import type { Card, SoldCard } from '../types'
@@ -112,6 +112,11 @@ export async function removeCards(userId: string, cardIds: string[]): Promise<vo
 export async function loadSoldCards(userId: string): Promise<SoldCard[]> {
   const snap = await getDocs(collection(db, 'users', userId, 'soldCards'))
   return snap.docs.map((d) => ({ id: d.id, ...d.data() } as SoldCard))
+}
+
+/** How many cards you've sold — one aggregate read, without downloading them (the usage summary) */
+export async function countSoldCards(userId: string): Promise<number> {
+  return (await getCountFromServer(collection(db, 'users', userId, 'soldCards'))).data().count
 }
 
 export async function saveSoldCard(userId: string, cardId: string, card: Omit<SoldCard, 'id'>): Promise<void> {

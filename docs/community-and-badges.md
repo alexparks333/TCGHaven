@@ -453,7 +453,8 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
   - Layout (`galleryLayout.ts`, kept apart so the profile doesn't load three.js early): 3 columns,
     2 under 560px; height from the rows. No WebGL → the flat parchment tiles (`PedestalPin`,
     `EmptyDisplaySpot`, globals.css `pedestal-*`).
-  The tab's top-right switch "Pin Display | Full Badges" (Full = the shelf of books).
+  The tab's top-right switch "Pin Museum | Full Badges" (Full = the shelf of books). **Premium only**
+  (2026-11-30, docs/premium-business.md): free profiles open on Full Badges; visitors get no switch.
 - **Banner pins (profile header, 2026-11-15)** — `components/badges/BannerPins.tsx`: up to
   `BANNER_PIN_SPOTS` (3) earned pins pinned straight onto the profile banner, left of Settings, sized
   to fill the banner top to bottom (ProfilePage measures it; capped on phones so they clear the

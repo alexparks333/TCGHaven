@@ -16,7 +16,7 @@ import { PriceChartingLink } from '@/components/admin/PriceChartingLink'
 import { adminFetch } from '@/lib/firebase/authFetch'
 import { regenerateSnapshot, refreshCatalogCaches, normNum, CARDEX_RARITY_ORDER } from '@/lib/api/catalog'
 import { getAllSyncStatuses, getSyncStatus, type SyncStatus, type PokemonSourceReport } from '@/lib/api/syncStatus'
-import { cn, RARITY_LABELS_BY_GAME } from '@/lib/utils'
+import { cn, RARITY_LABELS_BY_GAME, formatUSD } from '@/lib/utils'
 import { GAME_COLORS, type Game } from '@/lib/types'
 import { useScrollLock } from '@/lib/useScrollLock'
 import { StaffModal } from '@/components/admin/StaffModal'
@@ -24,6 +24,7 @@ import { CardName } from '@/components/CardName'
 import { CategoriesPanel, groupSets, hasCategories, useCategories } from '@/components/admin/CatalogCategories'
 import { cardImage } from '@/lib/cardImage'
 import { ALL_GAMES } from '@/lib/types'
+import { timeAgo } from '@/lib/timeAgo'
 
 interface SetOption {
   code: string
@@ -145,17 +146,6 @@ const SYNC_GAMES: { game: SyncJob; label: string }[] = [
 const SYNC_ALL_GAMES = SYNC_GAMES.filter((g) => g.game !== 'mtg').map((g) => g.game)
 const SYNC_ALL_AT_ONCE = 3
 
-// Relative "how long ago" for a sync_status timestamp — short-form since it sits inline next to
-// a small status line, not a full date picker.
-function timeAgo(iso: string): string {
-  const ms = Date.now() - new Date(iso).getTime()
-  const min = Math.floor(ms / 60000)
-  if (min < 1) return 'just now'
-  if (min < 60) return `${min}m ago`
-  const hr = Math.floor(min / 60)
-  if (hr < 24) return `${hr}h ago`
-  return `${Math.floor(hr / 24)}d ago`
-}
 
 export function SyncPanel({ heading }: { heading?: React.ReactNode }) {
   // The staff portal only renders for staff, so this is always true here; kept as a guard.
@@ -1507,8 +1497,8 @@ function CardTable({
                   ) : c.rarity ? rarityLabel(game, c.rarity) : '—'}
                 </td>
                 <td className="px-3 py-2 text-slate-300">
-                  {c.marketPrice ? `$${c.marketPrice.toFixed(2)}` : '—'}
-                  {c.marketPriceFoil ? <span className="text-slate-500"> / ${c.marketPriceFoil.toFixed(2)} foil</span> : null}
+                  {c.marketPrice ? formatUSD(c.marketPrice) : '—'}
+                  {c.marketPriceFoil ? <span className="text-slate-500"> / {formatUSD(c.marketPriceFoil)} foil</span> : null}
                   <PriceLink game={game} card={c} />
                 </td>
                 <td className="px-3 py-2 text-right">
@@ -1558,10 +1548,10 @@ function CardTable({
                       {c.publicCode && <DetailField label="Public code" value={c.publicCode} mono />}
                       {c.cardType && <DetailField label="Card type" value={c.cardType} />}
                       {c.tags && c.tags.length > 0 && <DetailField label="Tags" value={c.tags.join(', ')} />}
-                      <DetailField label="Market price" value={c.marketPrice ? `$${c.marketPrice.toFixed(2)}` : '—'} />
-                      <DetailField label="Foil price" value={c.marketPriceFoil ? `$${c.marketPriceFoil.toFixed(2)}` : '—'} />
-                      {typeof c.lowPriceNM === 'number' && c.lowPriceNM > 0 && <DetailField label="Low price" value={`$${c.lowPriceNM.toFixed(2)}`} />}
-                      {typeof c.lowPriceNMFoil === 'number' && c.lowPriceNMFoil > 0 && <DetailField label="Low price (foil)" value={`$${c.lowPriceNMFoil.toFixed(2)}`} />}
+                      <DetailField label="Market price" value={c.marketPrice ? formatUSD(c.marketPrice) : '—'} />
+                      <DetailField label="Foil price" value={c.marketPriceFoil ? formatUSD(c.marketPriceFoil) : '—'} />
+                      {typeof c.lowPriceNM === 'number' && c.lowPriceNM > 0 && <DetailField label="Low price" value={formatUSD(c.lowPriceNM)} />}
+                      {typeof c.lowPriceNMFoil === 'number' && c.lowPriceNMFoil > 0 && <DetailField label="Low price (foil)" value={formatUSD(c.lowPriceNMFoil)} />}
                       <DetailField label="Image URL" value={c.imageUrl || '—'} mono truncate />
                     </div>
                     {c.notes && (
@@ -2404,8 +2394,8 @@ function EditCardForm({
               prices them — the sync keeps a hand price), have a price to type. */}
           {priceLinked ? (
             <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/40 px-3 py-2 text-xs text-slate-400">
-              <span className="text-ink font-medium">{card.marketPrice ? `$${card.marketPrice.toFixed(2)}` : '—'}</span>
-              {!!card.marketPriceFoil && <span>/ ${card.marketPriceFoil.toFixed(2)} foil</span>}
+              <span className="text-ink font-medium">{card.marketPrice ? formatUSD(card.marketPrice) : '—'}</span>
+              {!!card.marketPriceFoil && <span>/ {formatUSD(card.marketPriceFoil)} foil</span>}
               <span className="ml-auto"><PriceLink game={game} card={card} /></span>
             </div>
           ) : (

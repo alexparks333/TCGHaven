@@ -104,6 +104,11 @@ exports `loadSoldCards`/`saveSoldCard`/`deleteSoldCard`; a sold card can be rest
 active inventory (calls the same `addCard` path AddCardDialog uses, deliberately *not* treated
 as a "new card unlock" — see the CardUnlockToast note under [§20](#zustand-store)).
 
+**Loaded on first need (2026-11-30), not at sign-in:** `lib/soldCards.ts` `ensureSoldCards` /
+`useSoldCards(uid, when)` — the Sold page, Portfolio while "include sold" is on, and the delete-account
+summary; the store's `soldLoaded` says whether they're in. A card sold before they've loaded is kept when
+the list arrives. The usage summary only counts them (`countSoldCards`, one aggregate read).
+
 ### Invite-Gated Signup
 
 New account creation is gated by a single shared passcode, not open signup — `app/signup/

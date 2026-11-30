@@ -14,6 +14,8 @@ import { cardImage } from '@/lib/cardImage'
 import { CardName } from '@/components/CardName'
 import { GamePicker } from '@/components/GamePicker'
 import { ALL_GAMES } from '@/lib/types'
+import { LogoLoader } from '@/components/LogoLoader'
+import { useSoldCards } from '@/lib/soldCards'
 
 const GAMES: Game[] = [...ALL_GAMES]
 
@@ -36,6 +38,7 @@ function startOf(filter: TimeFilter): Date | null {
 export default function SoldPage() {
   const { soldCards, removeSoldCard, addCard, activeGame, setActiveGame, trackedGames } = useStore(useShallow((s) => ({ soldCards: s.soldCards, removeSoldCard: s.removeSoldCard, addCard: s.addCard, activeGame: s.activeGame, setActiveGame: s.setActiveGame, trackedGames: s.trackedGames })))
   const { user } = useAuth()
+  const soldLoaded = useSoldCards(user?.uid) // read on first visit, not on every app open
   const [timeFilter, setTimeFilter] = useState<TimeFilter>('all')
   const [restoringId, setRestoringId] = useState<string | null>(null)
 
@@ -98,7 +101,7 @@ export default function SoldPage() {
 
   return (
     <AuthGuard>
-      <div>
+      {!soldLoaded ? <LogoLoader label="Loading your sold cards…" /> : <div>
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-bold text-ink">Sold</h1>
@@ -233,7 +236,7 @@ export default function SoldPage() {
             })}
           </div>
         )}
-      </div>
+      </div>}
     </AuthGuard>
   )
 }

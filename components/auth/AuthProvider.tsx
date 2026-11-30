@@ -17,7 +17,7 @@ import {
 import { doc, getDoc } from 'firebase/firestore'
 import { auth, db, googleProvider } from '@/lib/firebase/config'
 import { inApp, nativeGoogleIdToken } from '@/lib/nativeApp'
-import { loadCards, loadCardChanges, loadSoldCards } from '@/lib/firebase/db'
+import { loadCards, loadCardChanges } from '@/lib/firebase/db'
 import { readInventoryCache, writeInventoryCache, clearInventoryCache, INVENTORY_FULL_SYNC_EVERY_MS } from '@/lib/inventoryCache'
 import type { Card } from '@/lib/types'
 import { loadTrackedGames } from '@/lib/firebase/preferences'
@@ -45,7 +45,8 @@ export interface DataLoadProgress {
 }
 
 // Price history isn't loaded per user anymore — it's shared and served by /api/price-history.
-const DATA_STEPS = ['your cards', 'sold cards', 'your games'] as const
+// Sold cards aren't here: they load on first need (lib/soldCards.ts, 2026-11-30)
+const DATA_STEPS = ['your cards', 'your games'] as const
 
 // The user's inventory: this device's saved copy plus only what changed since it was saved
 // (lib/inventoryCache.ts + loadCardChanges), or a full read when there's no usable copy (new
@@ -165,7 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [dataProgress, setDataProgress] = useState<DataLoadProgress>({ done: 0, total: DATA_STEPS.length, pending: [...DATA_STEPS] })
   // The store's actions never change — read them once, rather than subscribing this provider (and so
   // every useAuth() consumer) to every store change (2026-11-30 perf pass)
-  const { loadUserCards, loadUserSoldCards, clearUserData, applyAccountTrackedGames } = useStore.getState()
+  const { loadUserCards, clearUserData, applyAccountTrackedGames } = useStore.getState()
 
   useEffect(() => {
     // Tracks the uid the current in-flight load belongs to, so a load that
@@ -203,11 +204,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // data loss).
         Promise.all([
           track('your cards', loadInventory(firebaseUser.uid).catch((err) => { console.error('Failed to load cards:', err); return null })),
-          track('sold cards', loadSoldCards(firebaseUser.uid).catch((err) => { console.error('Failed to load sold cards:', err); return [] as Awaited<ReturnType<typeof loadSoldCards>> })),
           // undefined (read failed) leaves whatever the store already has alone, rather than
           // snapping a multi-game user back to the Riftbound-only default over a network blip.
           track('your games', loadTrackedGames(firebaseUser.uid).catch((err) => { console.error('Failed to load tracked games:', err); return undefined })),
-        ]).then(([inventory, soldCards, trackedGames]) => {
+        ]).then(([inventory, trackedGames]) => {
           if (activeUid !== firebaseUser.uid) return // signed out mid-load
           if (trackedGames !== undefined) applyAccountTrackedGames(trackedGames ?? DEFAULT_TRACKED_GAMES)
           loadUserCards(inventory?.cards ?? [])
@@ -215,7 +215,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // so the next open only has to ask Firestore for changes made elsewhere.
           stopCacheSync?.()
           stopCacheSync = inventory ? startInventoryCacheSync(firebaseUser.uid, inventory.cursor, inventory.fullSyncAt) : null
-          loadUserSoldCards(soldCards)
           setDataLoading(false)
         }).catch((err) => {
           // Only reachable now for something outside the reads above (e.g. a synchronous

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore'
 import { Bot, Check, Copy, ExternalLink, Link2, Loader2, Search } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { cn, formatUSD } from '@/lib/utils'
 import { staffDb } from '@/lib/firebase/staff'
 import { adminFetch } from '@/lib/firebase/authFetch'
 import { refreshCatalogCaches } from '@/lib/api/catalog'
@@ -36,7 +36,7 @@ const REASON: Record<Reason, { label: string; hint: string; cls: string }> = {
   'hand-added': { label: 'Hand-added card', hint: 'Added by hand — no sync ever prices it', cls: 'bg-amber-500/15 text-amber-700' },
   manual: { label: 'Priced by hand', hint: 'Its sync has no price, so it was priced by hand — re-check it now and then', cls: 'bg-violet-500/15 text-violet-700' },
 }
-const usd = (n: number) => `$${n.toFixed(2)}`
+const usd = formatUSD // with thousands separators ($1,234.56)
 interface Product { productId: number; groupId: number | null; name: string; extNumber: string; marketPrice: number }
 const AGENT_COMMAND = '/update-stagnant-prices'
 

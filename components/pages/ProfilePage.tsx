@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
   BookOpen, Lock, Award, Pencil, Check, Loader2, UserPlus, UserMinus, Clock, ChevronRight, Users,
-  LayoutGrid, Sparkles, Settings, X,
+  LayoutGrid, Sparkles, Settings, X, Crown,
 } from 'lucide-react'
 import { LogoLoader } from '@/components/LogoLoader'
 import { cn, RARITY_LABELS_BY_GAME, zoomGlowColor } from '@/lib/utils'
@@ -479,12 +479,27 @@ type ShowcaseTab = 'cardex' | 'badges'
 type CardexView = 'top' | 'full'
 type BadgesView = 'display' | 'full'
 
+/** Whether a profile's owner has Haven Premium (their title, paid Premium, or — your own — your entitlement);
+ *  everyone counts while the launch switch is off */
+function useOwnerPremium(uid: string, isMe: boolean): boolean {
+  const premiumAccess = usePremiumAccess()
+  const ownerRole = useAccountRole(uid).record
+  const ownerPaid = usePaidPremium(uid)
+  return !premiumAccess.gatesOn || hasPremium(shownTitle(ownerRole, ownerPaid)) || (isMe && premiumAccess.member)
+}
+
 function Showcase({ profile, isMe, isFriend, onSaved }: { profile: Profile; isMe: boolean; isFriend: boolean; onSaved: (p: Profile) => void }) {
   const [tab, setTab] = useState<ShowcaseTab>('cardex')
+  // The 3D Pin Museum is Haven Premium's (2026-11-30): a free profile shows its books ("Full Badges");
+  // visitors never see a museum there, and your own shows what Premium would unlock
+  const ownerPremium = useOwnerPremium(profile.uid, isMe)
   // Cardex tab: "Top cards" (best-first showcase) or "Full Cardex" (every set, owned and missing)
   const [view, setView] = useState<CardexView>('top')
   // Badges tab: the pins the owner put on display, or every book ("Full Badges")
-  const [badgesView, setBadgesView] = useState<BadgesView>('display')
+  // null = not picked: a Premium owner's profile opens on the museum, a free one on its books (its own
+  // owner can still peek at the museum). Worked out live, as the owner's Premium status loads.
+  const [badgesView, setBadgesView] = useState<BadgesView | null>(null)
+  const shownBadgesView: BadgesView = !ownerPremium && !isMe ? 'full' : badgesView ?? (ownerPremium ? 'display' : 'full')
   // Everyone sees what's set to Everyone; what's set to Friends, only accepted friends (and you)
   const cardexVisible = isMe || profile.privacy.cardex || isFriend
   const badgesVisible = isMe || profile.privacy.badges || isFriend
@@ -523,13 +538,13 @@ function Showcase({ profile, isMe, isFriend, onSaved }: { profile: Profile; isMe
           {tab === 'cardex' && cardexVisible && (
             <ViewSwitch value={view} onChange={setView} options={[['top', 'Top cards', Sparkles], ['full', 'Full Cardex', LayoutGrid]]} />
           )}
-          {tab === 'badges' && badgesVisible && (
-            <ViewSwitch value={badgesView} onChange={setBadgesView} options={[['display', 'Pin Display', Sparkles], ['full', 'Full Badges', BookOpen]]} />
+          {tab === 'badges' && badgesVisible && (ownerPremium || isMe) && (
+            <ViewSwitch value={shownBadgesView} onChange={setBadgesView} options={[['display', 'Pin Museum', ownerPremium ? Sparkles : Crown], ['full', 'Full Badges', BookOpen]]} />
           )}
         </div>
         {tab === 'cardex'
           ? <CardexTab profile={profile} isMe={isMe} isFriend={isFriend} view={view} onCount={setCardCount} />
-          : <BadgesTab profile={profile} isMe={isMe} isFriend={isFriend} view={badgesView} onSaved={onSaved} />}
+          : <BadgesTab profile={profile} isMe={isMe} isFriend={isFriend} view={shownBadgesView} ownerPremium={ownerPremium} onSaved={onSaved} />}
       </div>
     </section>
   )
@@ -808,14 +823,31 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
   )
 }
 
+// Your own free profile's Pin Museum: a look at the real thing, and the way to unlock it
+function MuseumLocked() {
+  const { openPremium } = usePremiumAccess()
+  return (
+    <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-[#070d0b]">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/museum-preview.webp" alt="" className="block w-full h-auto opacity-55" loading="lazy" decoding="async" />
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(7,13,11,0.35),rgba(7,13,11,0.92)_75%)]" />
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+        <Crown size={28} className="text-[#e2b65c]" strokeWidth={1.5} />
+        <div className="pinbook-serif mt-2 text-[0.625rem] uppercase tracking-[0.42em] text-[#d9b46a]/75">Haven Premium</div>
+        <h3 className="pinbook-serif mt-1 text-[clamp(1.3rem,3vw,2rem)] font-bold leading-tight bg-gradient-to-b from-[#f7e0a0] via-[#d6a84c] to-[#a87a2c] bg-clip-text text-transparent">Your own Pin Museum</h3>
+        <p className="mt-2 max-w-md text-sm text-[#e9dcc0]/80">Put your six best pins on show in 3D — each on a marble plinth under its own spotlight, for everyone who visits your profile.</p>
+        <button type="button" onClick={() => openPremium('pin-display')}
+          className="mt-5 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-[#1a1206] bg-gradient-to-b from-[#f3d88f] to-[#c79a45] shadow-[0_8px_24px_-8px_rgba(226,182,92,0.6)] hover:brightness-110">
+          <Crown size={15} />Unlock your museum
+        </button>
+      </div>
+    </div>
+  )
+}
+
 // ── Badges: the Haven Badges pin book ──────────────────────────────────────────────────────
 
-function BadgesTab({ profile, isMe, isFriend, view, onSaved }: { profile: Profile; isMe: boolean; isFriend: boolean; view: BadgesView; onSaved: (p: Profile) => void }) {
-  // Whether this profile's owner has Haven Premium (their title, paid Premium, or — your own — your entitlement)
-  const premiumAccess = usePremiumAccess()
-  const ownerRole = useAccountRole(profile.uid).record
-  const ownerPaid = usePaidPremium(profile.uid)
-  const ownerPremium = !premiumAccess.gatesOn || hasPremium(shownTitle(ownerRole, ownerPaid)) || (isMe && premiumAccess.member)
+function BadgesTab({ profile, isMe, isFriend, view, ownerPremium, onSaved }: { profile: Profile; isMe: boolean; isFriend: boolean; view: BadgesView; ownerPremium: boolean; onSaved: (p: Profile) => void }) {
   const [saveError, setSaveError] = useState(false)
   const { myBadges } = useFriends()
   const [theirs, setTheirs] = useState<SharedBadges | 'private' | undefined>(undefined)
@@ -836,7 +868,8 @@ function BadgesTab({ profile, isMe, isFriend, view, onSaved }: { profile: Profil
   if (!badges) {
     return <LogoLoader label={isMe ? 'Loading your badges…' : `Loading ${first}’s badges…`} />
   }
-  if (view === 'full') return <BadgeLibrary ownerName={profile.displayName} badges={badges} isMe={isMe} />
+  if (view === 'full' || (!ownerPremium && !isMe)) return <BadgeLibrary ownerName={profile.displayName} badges={badges} isMe={isMe} />
+  if (!ownerPremium) return <MuseumLocked />
 
   // Arranging your own display: shown at once, saved in the background (put back if it fails)
   async function arrange(pinDisplay: string[]) {
@@ -847,9 +880,9 @@ function BadgesTab({ profile, isMe, isFriend, view, onSaved }: { profile: Profil
   }
   return (
     <>
-      {/* 4 display spots free, 6 with Haven Premium (2026-11-30; was 8) — all 6 while the launch switch is off */}
+      {/* The 3D Pin Museum — Haven Premium (2026-11-30), 6 spots */}
       <BadgeShowcase badges={badges} isMe={isMe} ownerName={profile.displayName} ids={profile.pinDisplay} onChange={isMe ? arrange : undefined}
-        allowed={ownerPremium ? 6 : 4} />
+        allowed={6} />
       {saveError && <p className="mt-2 text-xs text-red-500">Couldn’t save your display — try again.</p>}
     </>
   )

@@ -27,6 +27,8 @@ import { cardImage } from '@/lib/cardImage'
 import { GAME_COLORS, GAME_LABELS, type Game } from '@/lib/types'
 import { CardZoomOverlay, type ZoomCardData } from '@/components/pages/CardexPage'
 import { cn } from '@/lib/utils'
+import { timeAgo } from '@/lib/timeAgo'
+export { timeAgo } // CreatorWall reads it from here
 
 export interface BlockContext {
   uid: string; community: CommunityEntry; book: CreatorBook | null
@@ -56,15 +58,6 @@ export function Section({ title, icon, sub, children, className }: { title?: str
   )
 }
 
-export function timeAgo(ms: number) {
-  const m = Math.round((Date.now() - ms) / 60000)
-  if (m < 1) return 'just now'
-  if (m < 60) return `${m} min ago`
-  const h = Math.round(m / 60)
-  if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`
-  const d = Math.round(h / 24)
-  return d < 30 ? `${d} day${d === 1 ? '' : 's'} ago` : new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-}
 
 /** An About or Text block's alignment and text size (Style → Layout) */
 function textLayout(b: Block): React.CSSProperties {

@@ -11,6 +11,8 @@ import { ALL_GAMES } from './types'
 interface TCGStore {
   cards: Card[]
   soldCards: SoldCard[]
+  /** soldCards has been read from Firestore this session (it's loaded on first need — lib/soldCards.ts) */
+  soldLoaded: boolean
   // Live catalog price per user card id (from app/api/prices/*), laid over each card's
   // currentPrice in memory by withLivePrice() — never written to Firestore. Prices live only in
   // the shared catalog; see components/PriceAutoUpdater.tsx.
@@ -129,6 +131,7 @@ export const useStore = create<TCGStore>()(
     (set) => ({
   cards: [],
   soldCards: [],
+  soldLoaded: false,
   livePrices: {},
   gradedSources: {},
   gradedOn: false,
@@ -154,8 +157,8 @@ export const useStore = create<TCGStore>()(
   cardUnlocks: [] as { id: string; card: Card }[],
 
   loadUserCards: (cards) => set((state) => ({ cards: cards.map((c) => withLivePrice(c, state.livePrices)) })),
-  loadUserSoldCards: (soldCards) => set({ soldCards: soldCards.map((c) => ({ ...c, imageUrl: sharpImageUrl(c.imageUrl) })) }),
-  clearUserData: () => set({ cards: [], soldCards: [], livePrices: {}, gradedSources: {}, gradedOn: false, priceBaselines: {}, priceLoad: { done: 0, total: 0, complete: false }, lastPriceRefresh: null, cardUnlocks: [], trackedGames: DEFAULT_TRACKED_GAMES }),
+  loadUserSoldCards: (soldCards) => set({ soldLoaded: true, soldCards: soldCards.map((c) => ({ ...c, imageUrl: sharpImageUrl(c.imageUrl) })) }),
+  clearUserData: () => set({ cards: [], soldCards: [], soldLoaded: false, livePrices: {}, gradedSources: {}, gradedOn: false, priceBaselines: {}, priceLoad: { done: 0, total: 0, complete: false }, lastPriceRefresh: null, cardUnlocks: [], trackedGames: DEFAULT_TRACKED_GAMES }),
 
   addCard: (card) =>
     set((state) => ({ cards: [...state.cards, withLivePrice(card, state.livePrices)] })),

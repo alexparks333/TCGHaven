@@ -11,6 +11,7 @@ import { GradedTag, useGradedStatus, type GradedStatus } from './GradedTag'
 import { cardImage, NO_CARD_IMAGE } from '@/lib/cardImage'
 import { cn, formatUSD as formatCurrency } from '@/lib/utils'
 import { GAME_COLORS } from '@/lib/types'
+import { timeAgo } from '@/lib/timeAgo'
 
 // One per game with promo review: Riftbound, Lorcana and Pokémon (see ReviewGame). Only odd cards
 // come here — promos and other TCGplayer-only products; new regular sets arrive on their own.
@@ -102,13 +103,6 @@ const STATUS_LABEL: Record<Status, string> = { accepted: 'Accepted', ignored: 'I
 // The change that sends a decided card back to "To review", undecided
 const bringBack = (p: Placement): Omit<Change, 'productId'> =>
   isDenied(p) ? { denied: false } : p.ignored ? { ignored: false } : { reviewed: false }
-function timeAgo(iso: string): string {
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-}
 const syncTime = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
