@@ -181,6 +181,12 @@
   border-radius: 0.6rem; padding: 0.55rem 0.75rem; background: #f6eedb; border: 1px solid #d6c49f;
 }
 .card-stage-wrap { animation: card-stage-wrap-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; transform: translateY(-50%); }
+/* The Pin Museum's close-up controls (PinGallery) */
+@keyframes galleryFade {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
 @keyframes card-stage-wrap-in {
   from { opacity: 0; transform: translate(-48px, -50%) scale(0.96); }
   to { opacity: 1; transform: translate(0, -50%); }

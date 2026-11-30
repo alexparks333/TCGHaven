@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, Box, Pencil, X } from 'lucide-react'
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
@@ -25,11 +26,13 @@ import { GALLERY_SPACING_X, type GalleryLayout } from './galleryLayout'
 //
 // One WebGL canvas for the whole gallery (phones allow only a few). Clicks, hover and keyboard focus go
 // through invisible buttons laid over each spot. It draws only while on screen, pauses under the picker /
-// inspect view, and holds still for "reduce motion". BadgeShowcase.tsx lays it out (galleryLayout.ts)
+// inspect view, and holds still for "reduce motion". A click on a pin flies the camera in close to it
+// (the other spotlights dim, the pin turns slowly in the key light), with its name, ‹ › to the next pin,
+// View in 3D and Change; a click anywhere, Back or Esc flies back out. BadgeShowcase.tsx lays it out (galleryLayout.ts)
 // and keeps the flat tiles as the fallback when WebGL isn't available.
 
 export type GallerySpot =
-  | { kind: 'pin'; key: string; def: BadgeDef; tier: number; earnedAt?: number; label: string; onClick: () => void }
+  | { kind: 'pin'; key: string; def: BadgeDef; tier: number; earnedAt?: number; label: string; onInspect: () => void; onChange?: () => void; onClick?: undefined }
   | { kind: 'empty'; key: string; label: string; onClick?: () => void }
   | { kind: 'locked'; key: string; label: string; onClick?: () => void }
 
@@ -54,6 +57,7 @@ interface SpotRig {
   pin: THREE.Object3D | null
   pinScale: number
   pinH: number
+  pinW: number
   appear: number            // 0 → 1 as the pin arrives
   hover: number             // eased 0 → 1
   hovered: boolean
@@ -89,6 +93,8 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
   const stageRef = useRef<Stage | null>(null)
   const [rects, setRects] = useState<Array<{ left: number; top: number; width: number; height: number }>>([])
   const [focused, setFocused] = useState<number | null>(null)
+  // The pin the camera has flown in to (a click on a pin), or null: the whole gallery
+  const [closeUp, setCloseUp] = useState<number | null>(null)
 
   // The room (plinths, lights, camera) is rebuilt only when the layout changes; what stands on each
   // plinth is swapped spot by spot (setSpots), so placing or moving a pin touches only those spots
@@ -119,11 +125,36 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
 
   useEffect(() => { stageRef.current?.setPaused(!!paused) }, [paused])
 
+  // The close-up: the camera flies to the pin, and back. Gone if that spot no longer holds a pin.
+  const pinSpots = spots.map((s, i) => (s.kind === 'pin' ? i : -1)).filter((i) => i >= 0)
+  const shownCloseUp = closeUp !== null && spots[closeUp]?.kind === 'pin' ? closeUp : null
+  useEffect(() => { stageRef.current?.focus(shownCloseUp) }, [shownCloseUp, structureKey])
+  const step = (by: number) => {
+    if (shownCloseUp === null || !pinSpots.length) return
+    const at = pinSpots.indexOf(shownCloseUp)
+    setCloseUp(pinSpots[(at + by + pinSpots.length) % pinSpots.length])
+  }
+  const stepRef = useRef(step)
+  stepRef.current = step
+  useEffect(() => {
+    if (shownCloseUp === null || paused) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCloseUp(null)
+      else if (e.key === 'ArrowRight') stepRef.current(1)
+      else if (e.key === 'ArrowLeft') stepRef.current(-1)
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [shownCloseUp, paused])
+  const close = shownCloseUp !== null ? spots[shownCloseUp] : null
+
   return (
     <div className="relative w-full select-none overflow-hidden" style={{ height: layout.height, background: '#070d0b' }}>
       <div ref={mountRef} className="absolute inset-0" />
       {/* the collection's name, like a film's title card */}
-      <div className="pointer-events-none absolute left-0 top-0 p-[clamp(14px,2.4vw,26px)]">
+      <div className={`pointer-events-none absolute left-0 top-0 p-[clamp(14px,2.4vw,26px)] transition-opacity duration-500 ${shownCloseUp !== null ? 'opacity-0' : 'opacity-100'}`}>
         <div className="pinbook-serif text-[clamp(0.5625rem,1vw,0.6875rem)] uppercase tracking-[0.42em] text-[#d9b46a]/65">The Haven Gallery</div>
         <div className="pinbook-serif mt-1 text-[clamp(1.05rem,2.3vw,1.75rem)] font-bold leading-tight bg-gradient-to-b from-[#f7e0a0] via-[#d6a84c] to-[#a87a2c] bg-clip-text text-transparent [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.6))]">
           {ownerTitle}
@@ -134,16 +165,19 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
         {spots.map((s, i) => s.kind === 'pin' ? <div key={s.key} data-spot={i}><BadgePin art={s.def.art} size={100} /></div> : null)}
       </div>
       {/* one invisible button over each spot: click, hover and keyboard focus */}
-      {rects.map((r, i) => {
+      {shownCloseUp === null && rects.map((r, i) => {
         const s = spots[i]
-        if (!s || !s.onClick) return null
+        if (!s || (s.kind !== 'pin' && !s.onClick)) return null
         return (
           <button
             key={s.key}
             type="button"
             aria-label={s.label}
             title={s.label}
-            onClick={() => spotsRef.current[i]?.onClick?.()}
+            onClick={() => {
+              const now = spotsRef.current[i]
+              if (now?.kind === 'pin') { setFocused(null); stageRef.current?.hover(i, false); setCloseUp(i) } else now?.onClick?.()
+            }}
             onPointerEnter={(e) => { if (e.pointerType === 'mouse') stageRef.current?.hover(i, true) }}
             onPointerLeave={() => stageRef.current?.hover(i, false)}
             onFocus={() => { setFocused(i); stageRef.current?.hover(i, true) }}
@@ -156,6 +190,44 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail }
           />
         )
       })}
+      {/* The close-up: click anywhere (or Esc) to fly back out; ‹ › (or the arrow keys) to the next pin */}
+      {close?.kind === 'pin' && (
+        <>
+          <button type="button" aria-label="Back to the whole gallery" onClick={() => setCloseUp(null)} className="absolute inset-0 cursor-zoom-out" />
+          <button type="button" onClick={() => setCloseUp(null)}
+            className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-xs font-semibold text-[#f1dfb6] ring-1 ring-[#d9b46a]/30 backdrop-blur-sm hover:bg-black/65 animate-[galleryFade_0.5s_ease-out_0.35s_both]">
+            <X className="h-3.5 w-3.5" /> Back
+          </button>
+          <div key={close.key} className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-[clamp(10px,2vw,20px)] animate-[galleryFade_0.6s_ease-out_0.45s_both]">
+            <div className="pointer-events-auto flex max-w-full items-center gap-1 rounded-2xl bg-black/55 p-1.5 ring-1 ring-[#d9b46a]/25 backdrop-blur-md">
+              {pinSpots.length > 1 && (
+                <button type="button" aria-label="Previous pin" onClick={() => step(-1)} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-[#f1dfb6] hover:bg-white/10">
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+              )}
+              <div className="min-w-0 px-2 text-center">
+                <div className="pinbook-serif truncate text-sm font-bold text-[#f3dc9f] sm:text-base">{close.def.name}</div>
+                <div className="whitespace-nowrap text-[0.6875rem] uppercase tracking-[0.2em] text-[#d9b46a]/70">
+                  {close.earnedAt ? `Earned ${new Date(close.earnedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}` : 'Haven Badge'}
+                </div>
+              </div>
+              <button type="button" onClick={close.onInspect} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[#d9b46a]/15 px-3 text-xs font-semibold text-[#f3dc9f] hover:bg-[#d9b46a]/25">
+                <Box className="h-4 w-4" /> <span className="hidden sm:inline">View in 3D</span>
+              </button>
+              {close.onChange && (
+                <button type="button" onClick={close.onChange} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-[#f1dfb6]/85 hover:bg-white/10">
+                  <Pencil className="h-4 w-4" /> <span className="hidden sm:inline">Change</span>
+                </button>
+              )}
+              {pinSpots.length > 1 && (
+                <button type="button" aria-label="Next pin" onClick={() => step(1)} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-[#f1dfb6] hover:bg-white/10">
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   )
 }
@@ -169,6 +241,8 @@ function spotContentKey(s: GallerySpot) {
 
 interface Stage {
   setSpots: (spots: GallerySpot[]) => void
+  /** Fly the camera in to this spot's pin, or back out to the whole gallery (null) */
+  focus: (i: number | null) => void
   hover: (i: number, on: boolean) => void
   setPaused: (p: boolean) => void
   dispose: () => void
@@ -277,7 +351,7 @@ function createStage(
       y: depth * STEP_H,
       z: -depth * ROW_DEPTH,
       pinHolder: new THREE.Group(),
-      pin: null, pinScale: 1, pinH: PIN_SIZE * 0.9, appear: 0, hover: 0, hovered: false,
+      pin: null, pinScale: 1, pinH: PIN_SIZE * 0.9, pinW: PIN_SIZE * 0.9, appear: 0, hover: 0, hovered: false,
       phase: i * 1.37, angle: 0, sway: 0,
       light: null, lightBase: 0, beam: null, shadow: null, plus: null, ring: null, halo: null,
       content: [], contentJunk: [], gen: 0,
@@ -397,7 +471,7 @@ function createStage(
   const plaqueGeo = track(new THREE.PlaneGeometry(0.54, 0.54 / 2.6))
   const fontReady = engravedFont()
   // Pins taken off a plinth during a swap, kept for a moment in case they're moving to another spot
-  const spare = new Map<string, { wrap: THREE.Object3D; scale: number; h: number }>()
+  const spare = new Map<string, { wrap: THREE.Object3D; scale: number; h: number; w: number }>()
 
   function undressSpot(r: SpotRig) {
     r.gen++
@@ -408,11 +482,11 @@ function createStage(
     if (r.pin) {
       r.pin.removeFromParent()
       const s = r.spot
-      if (s.kind === 'pin' && r.appear >= 1) spare.set(`${s.def.id}/${s.tier}`, { wrap: r.pin, scale: r.pinScale, h: r.pinH })
+      if (s.kind === 'pin' && r.appear >= 1) spare.set(`${s.def.id}/${s.tier}`, { wrap: r.pin, scale: r.pinScale, h: r.pinH, w: r.pinW })
       else disposeObject(r.pin)
     }
     r.pin = null; r.shadow = null; r.plus = null; r.ring = null
-    r.pinScale = 1; r.pinH = PIN_SIZE * 0.9; r.appear = 0
+    r.pinScale = 1; r.pinH = PIN_SIZE * 0.9; r.pinW = PIN_SIZE * 0.9; r.appear = 0
   }
 
   function dressSpot(r: SpotRig) {
@@ -435,7 +509,7 @@ function createStage(
       const moved = spare.get(`${s.def.id}/${s.tier}`)
       if (moved) {
         spare.delete(`${s.def.id}/${s.tier}`)
-        r.pin = moved.wrap; r.pinScale = moved.scale; r.pinH = moved.h; r.appear = 0.0001
+        r.pin = moved.wrap; r.pinScale = moved.scale; r.pinH = moved.h; r.pinW = moved.w; r.appear = 0.0001
         r.pinHolder.add(moved.wrap)
       } else queuePin(r)
     } else if (empty) {
@@ -496,6 +570,44 @@ function createStage(
     keyPoints.push(new THREE.Vector3(r.x - 0.7, top, r.z), new THREE.Vector3(r.x + 0.7, top, r.z),
       new THREE.Vector3(r.x - 0.45, r.y + PLINTH_H * 0.42, r.z + 0.4), new THREE.Vector3(r.x + 0.45, r.y + PLINTH_H * 0.42, r.z + 0.4))
   }
+  // ── The close-up: a click on a pin flies the camera in to it, and back out ───────────────────────
+  type View = { pos: THREE.Vector3; look: THREE.Vector3 }
+  const home: View = { pos: new THREE.Vector3(), look: new THREE.Vector3() } // the whole gallery (fit)
+  const flyFrom: View = { pos: new THREE.Vector3(), look: new THREE.Vector3() }
+  const dest: View = { pos: new THREE.Vector3(), look: new THREE.Vector3() }
+  const look = new THREE.Vector3()  // where the camera is looking now
+  let focusAt: number | null = null
+  let flyT = 1                      // 0 → 1 through a flight
+  let focusAmt = 0                  // eased 0 → 1: the other spotlights dim while one pin is close up
+  const CLOSE_DIR = new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(6)), Math.cos(THREE.MathUtils.degToRad(6)))
+  const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+  function destination(out: View) {
+    const r = focusAt === null ? null : rigs[focusAt]
+    if (!r) { out.pos.copy(home.pos); out.look.copy(home.look); return }
+    // the pin fills ~60% of the frame, a touch above centre (the name bar sits below it)
+    const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+    const d = Math.max(r.pinH / 0.6 / 2 / tanV, r.pinW / 0.6 / 2 / (tanV * camera.aspect))
+    out.look.set(r.x, r.y + PLINTH_H + PIN_GAP + r.pinH * 0.5 + 0.08 - r.pinH * 0.1, r.z)
+    out.pos.copy(out.look).addScaledVector(CLOSE_DIR, d)
+  }
+  function placeCamera() {
+    destination(dest)
+    const e = easeInOut(flyT)
+    camera.position.lerpVectors(flyFrom.pos, dest.pos, e)
+    look.lerpVectors(flyFrom.look, dest.look, e)
+    camera.lookAt(look)
+    camera.updateMatrixWorld()
+  }
+  function focus(i: number | null) {
+    if (i === focusAt || (i !== null && !rigs[i])) return
+    flyFrom.pos.copy(camera.position)
+    flyFrom.look.copy(look)
+    focusAt = i
+    flyT = 0
+    if (i !== null) for (const r of rigs) r.hovered = false
+    invalidate()
+  }
+
   // room at the top for the title card
   const TOP = 0.7, BOTTOM = -1.0, SIDE = 0.97
   const fit = () => {
@@ -528,6 +640,9 @@ function createStage(
     }
     const dist = nearest()
     measure(dist)
+    home.pos.copy(camera.position)
+    home.look.copy(target)
+    placeCamera()
     // the haze starts just behind the front row however far the camera had to stand back
     const fog = scene.fog as THREE.Fog
     fog.near = dist * 1.0
@@ -537,6 +652,7 @@ function createStage(
 
   // The screen box of each spot (its pin and the top of its plinth) for the click buttons over it
   function reportRects() {
+    if (focusAt !== null || flyT < 1) return // the buttons are hidden in a close-up; sent once home again
     const w = mount.clientWidth, h = mount.clientHeight
     const v = new THREE.Vector3()
     onRects(rigs.map((r) => {
@@ -612,6 +728,7 @@ function createStage(
       r.pinScale = k
       wrap.scale.setScalar(0.0001)
       r.pinH = size.y * k
+      r.pinW = size.x * k
       wrap.position.y = r.pinH / 2
       r.pin = wrap
       r.pinHolder.add(wrap)
@@ -656,17 +773,31 @@ function createStage(
     let busy = !REDUCED
     if (lightsUp.v < 1) { lightsUp.v = REDUCED ? 1 : Math.min(1, lightsUp.v + dt / 1.4); busy = true }
     const up = lightsUp.v * lightsUp.v * (3 - 2 * lightsUp.v)
+    // the camera's flight in to a pin or back out
+    if (flyT < 1) {
+      flyT = REDUCED ? 1 : Math.min(1, flyT + dt / 1.15)
+      busy = true
+      placeCamera()
+      if (flyT >= 1 && focusAt === null) reportRects()
+    }
+    const wantFocus = focusAt === null ? 0 : 1
+    focusAmt += (wantFocus - focusAmt) * Math.min(1, dt * 3)
+    if (Math.abs(wantFocus - focusAmt) > 0.002) busy = true
     for (const r of rigs) {
-      r.hover += ((r.hovered ? 1 : 0) - r.hover) * Math.min(1, dt * 7)
-      if (Math.abs((r.hovered ? 1 : 0) - r.hover) > 0.002) busy = true
-      if (r.light) r.light.intensity = r.lightBase * up * (1 + r.hover * 0.6)
-      if (r.beam) r.beam.uniforms.opacity.value = (r.beam.userData.base ??= r.beam.uniforms.opacity.value) * up * (1 + r.hover * 0.8)
+      const close = focusAt === r.index
+      const lit = r.hovered || close
+      r.hover += ((lit ? 1 : 0) - r.hover) * Math.min(1, dt * 7)
+      if (Math.abs((lit ? 1 : 0) - r.hover) > 0.002) busy = true
+      const dim = close ? 1 : 1 - focusAmt * 0.65
+      if (r.light) r.light.intensity = r.lightBase * up * (1 + r.hover * 0.6) * dim
+      if (r.beam) r.beam.uniforms.opacity.value = (r.beam.userData.base ??= r.beam.uniforms.opacity.value) * up * (1 + r.hover * 0.8) * dim
       if (r.pin) {
         if (r.appear < 1) { r.appear = Math.min(1, r.appear + dt / 0.9); busy = true }
         const a = REDUCED ? 1 : easeOutBack(r.appear)
         // swaying slowly side to side, its face always toward you; hovered, it turns square to you
-        r.sway += dt * (r.hovered ? 0 : 1)
-        const want = REDUCED ? -0.28 : r.hovered ? 0 : Math.sin(r.sway * (Math.PI * 2 / 10) + r.phase) * 0.55
+        r.sway += dt * (r.hovered && !close ? 0 : 1)
+        // close up, it turns slowly side to side so the foil catches the key light
+        const want = REDUCED ? (close ? 0 : -0.28) : close ? Math.sin(t * 0.55) * 0.32 : r.hovered ? 0 : Math.sin(r.sway * (Math.PI * 2 / 10) + r.phase) * 0.55
         r.angle += (want - r.angle) * Math.min(1, dt * (r.hovered ? 5 : 3))
         const bob = REDUCED ? 0 : Math.sin(t * (Math.PI * 2 / 5) + r.phase) * 0.035
         const lift = bob + r.hover * 0.08 + (1 - Math.min(1, r.appear * 1.4)) * -0.2
@@ -723,6 +854,7 @@ function createStage(
 
   return {
     setSpots,
+    focus,
     hover(i, on) {
       const r = rigs[i]
       if (!r) return

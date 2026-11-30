@@ -453,6 +453,11 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
     (face toward you), bob, and turn square + lift + light up on hover; lights fade up on first show.
     Owner's empty spots: a dim light, faint gold ring + floating "+"; a free display's Premium spots:
     dark, behind a velvet rope.
+  - **Close-up** (2026-11-30): a click on a pin flies the camera in to it (1.15 s ease, the pin ~60% of
+    the frame, `focus()`): the other spotlights dim, the pin turns slowly so the foil catches the key, the
+    title fades; a bar shows its name, ‹ › (arrow keys) to step through the pins, View in 3D (the
+    inspector) and, on your own profile, Change (the picker). A click anywhere, Back or Esc flies out.
+    Empty and Premium spots still act straight away.
   - Clicks / hover / keyboard go through invisible buttons over each spot's projected box. Draws only
     on screen, pauses under the picker / inspector, still for reduce-motion, frees its GPU context.
   - Layout (`galleryLayout.ts`, kept apart so the profile doesn't load three.js early): 3 columns,

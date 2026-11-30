@@ -94,8 +94,9 @@ export function BadgeShowcase({ badges: realBadges, isMe, ownerName, ids, onChan
   // behind a rope), visitors only the pins
   const spots: GallerySpot[] = places.map(({ def, i }) => def
     ? { kind: 'pin', key: `${i}-${def.id}`, def, tier: tierOf(def), earnedAt: badges.earned[def.id],
-        label: isMe ? `${def.name} — change or take off` : `${def.name} — view in 3D`,
-        onClick: () => (isMe ? setPicking(i) : setInspect(def)) }
+        label: `${def.name} — take a closer look`,
+        // a click flies the camera to the pin (PinGallery); these are the buttons shown with it
+        onInspect: () => setInspect(def), onChange: isMe ? () => setPicking(i) : undefined }
     : i >= allowed
       ? { kind: 'locked', key: `${i}-locked`, label: 'More display spots with Haven Premium', onClick: () => openPremium('pin-display') }
       : { kind: 'empty', key: `${i}-empty`, label: 'Put a pin here', onClick: () => setPicking(i) })
