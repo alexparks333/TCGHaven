@@ -59,8 +59,8 @@ export default function PortfolioPage() {
   const [cardSearch, setCardSearch] = useState('')
 
   const totalSoldRevenue = useMemo(
-    () => soldCards.filter((c) => activeGames.includes(c.game)).reduce((s, c) => s + c.soldPrice, 0),
-    [soldCards, activeGames],
+    () => soldCards.filter((c) => activeGames.includes(c.game) && (!c.group || !hiddenGroups.includes(c.group))).reduce((s, c) => s + c.soldPrice, 0),
+    [soldCards, activeGames, hiddenGroups],
   )
 
   // All cards enriched + sorted (respects activeGames filter)
