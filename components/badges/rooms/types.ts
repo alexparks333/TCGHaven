@@ -69,8 +69,44 @@ export interface Room {
   /** Every frame while the gallery draws. `animated`: the room always moves, so keep drawing */
   update?: (t: number, dt: number) => void
   animated: boolean
-  /** Bounds of the room around the spots (for particles and framing) */
   dispose?: () => void
+  // ── A scene file's own direction (rooms/glb.ts — the naming in docs/pin-museum-scenes.md) ──────────
+  /** Its cameras: the overview, an opening shot, and a close-up flight per spot */
+  shots?: RoomShots
+  /** Which way each spot's pin faces (its PIN_n null's rotation); null = toward the front */
+  spotTurns?: Array<THREE.Quaternion | null>
+  /** It has its own key light (LIGHT_KEY): the gallery's is switched off */
+  ownsKey?: boolean
+  /** Spots it lights itself (PINLIGHT_n): the gallery adds no spotlight there */
+  litSpots?: boolean[]
+  /** A spot's close-up began (its index) or ended (null) — FOCUS_PIN_n_ animations */
+  onFocus?: (i: number | null) => void
+  /** The loading screen lifted — INTRO_ animations */
+  onReveal?: () => void
+}
+
+/** Where a camera is and what it sees: its lens's vertical field of view (degrees), and depth of field
+ *  (focus distance in scene units, 0 = on the pin; f-stop, 0 = none) */
+export interface CamPose { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; focus: number; fstop: number }
+export const newPose = (): CamPose => ({ pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 28, focus: 0, fstop: 0 })
+
+/** A camera move from the scene file, sampled at any time (0 … duration; a still camera has 0) */
+export interface ShotTrack {
+  duration: number
+  /** The width ÷ height it was framed for — narrower screens keep its width */
+  aspect: number | null
+  sample: (t: number, out: CamPose) => void
+}
+
+export interface RoomShots {
+  /** CAM_MAIN — the overview (loops if animated) */
+  main?: ShotTrack
+  /** CAM_INTRO — plays once as the gallery opens, then hands over to the overview */
+  intro?: ShotTrack
+  /** CAM_PIN_n — the flight in to spot n-1 (played backwards to fly out) */
+  pins: Array<ShotTrack | undefined>
+  /** Some lens has an f-stop: depth of field is on */
+  dof: boolean
 }
 
 export interface RoomMaker {

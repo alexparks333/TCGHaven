@@ -16,7 +16,9 @@ the museum) and the Overgrown Conservatory (with Haven Premium).
 | The room contract every scene fulfils | `components/badges/rooms/types.ts` (`RoomMaker`, `Room`, `RoomLook`) |
 | Picking the room for a scene (each one its own download) | `components/badges/rooms/index.ts` (`loadRoom`) |
 | Code-built rooms | `rooms/haven.ts`, `rooms/conservatory.ts` |
-| Scene files (Blender → .glb) | `rooms/glb.ts` (`glbRoom`) |
+| Scene files (.glb): the naming, cameras, lens, cues | `rooms/glb.ts` (`glbRoom`, `NAMES`) |
+| The import check | `rooms/sceneCheck.ts` (`checkSceneFile`) |
+| The starter scene (download) | `rooms/starterScene.ts` (`makeStarterScene`) |
 | Everything that stays the same in every scene | `components/badges/PinGallery.tsx` |
 
 **PinGallery owns** the pins and everything that happens to them (building, the loading screen and
@@ -48,40 +50,68 @@ Unlocks are checked in the app only for now (choosing a scene); the scene itself
 are sold, the server should refuse saving a `galleryScene` the collector can't use (a callable / API route
 instead of the direct profile write, or a rule that reads their owned list).
 
-## Making a scene in Blender (or any 3D tool) — the artist's guide
+## Making a scene — the artist's guide (Houdini, Blender, Maya)
 
-1. **Scale and axes.** 1 unit ≈ one pin across (a pin is ~1.36 units tall at Display size 1). Y is up
-   (Blender's glTF export converts Z-up for you). The camera looks toward −Z from the front, slightly
-   above; it frames the pins automatically, so build the room around where they stand.
-2. **Spots.** Add six empties named **`PIN_1` … `PIN_6`**. PIN_1–3 are the back row (left to right),
-   PIN_4–6 the front — the order the display fills them. Each marks the point **the pin's bottom floats
-   at**. If you'd rather have the gallery's marble plinths under them, set the scene property
-   `plinths = true` and put the empties on the floor where each plinth should stand.
-3. **Animation.** Anything animated in the file loops forever, in real time — bones, shape keys, object
-   transforms (vines, banners, water, a slowly turning chandelier). Bake complex simulations to keyframes
-   or shape keys. Keep loops seamless.
-4. **Lights.** Point, spot and sun lights export with the file (KHR_lights_punctual) and light the
-   pins too. The gallery adds its own key light on the pins from the right and a spotlight over each spot
-   — light the room, not the pins. Bake as much of the room's lighting into its textures as you can
-   (much cheaper than real-time lights on phones). No shadows in real time — bake them.
-5. **The look** — custom properties on the Blender **scene** (exported as glTF extras):
+**Start from the starter scene:** staff portal → 3D → Locations → **Download starter scene**. It's a
+small rotunda with every name below in use and working (made by `components/badges/rooms/starterScene.ts`),
+so open it in your package and build on it. Everything is driven by **names** (matched without caring
+about case; a camera or light may sit inside a null of that name — Houdini's usual export):
 
-   | Property | Example | Default |
-   |---|---|---|
-   | `background` | `"#0a1410"` | `#070d0b` |
-   | `fog` | `1` (haze behind the front row) | off |
-   | `exposure` | `1.0` | `0.98` |
-   | `env` (studio reflections) | `0.2` | `0.16` |
-   | `bloom` | `[0.15, 0.5, 1.0]` (strength, radius, threshold) | `[0.1, 0.5, 1.05]` |
-   | `vignette` / `grain` | `0.6` / `0.03` | `0.62` / `0.035` |
-   | `spotColor` / `spotPower` / `beams` | `"#ffdfb2"` / `16` / `1` | warm / 16 / off |
-   | `key` (the pins' key light) | `1.6` — keep near this so pins look alike everywhere | `1.6` |
-   | `plinths` | `1` | off |
+| Name | Kind | What the museum does |
+|---|---|---|
+| `PIN_1` … `PIN_6` | null / empty / locator | Where each pin floats (its bottom). Its rotation turns the pin — **+Z is the pin's front**. 1–3 back row, 4–6 front. |
+| `CAM_MAIN` | camera | The overview, replacing the gallery's own framing. Animated = it loops (a slow drift). |
+| `CAM_INTRO` | camera, animated | The opening shot, played once as the museum opens, handing over to `CAM_MAIN`. |
+| `CAM_PIN_n` | camera, animated | The flight in to pin n — played forwards to fly in, **backwards to fly out**. Start it near `CAM_MAIN`'s framing (the museum eases from wherever the camera is over the first ~0.45 s); 1.5–3 s. A still `CAM_PIN_n` is glided to. Pin to pin (‹ ›) is always a straight glide. |
+| `CAM_…_LENS` | null | Beside any camera (`CAM_PIN_2_LENS`…): **translate X = focal length in mm** (36 × 24 mm sensor), **Y = f-stop** (0 = no depth of field), **Z = focus distance** in scene units (0 = on the pin). Animate it. |
+| `LIGHT_KEY` | light | Your key light on the pins (the gallery's own switches off). |
+| `PINLIGHT_n` | spot light | Lights pin n yourself (the gallery's spotlight there switches off). |
+| `INTRO_…` | anything animated | Plays once as the museum opens (curtain rising, doors opening). |
+| `FOCUS_PIN_n_…` | anything animated | Plays while pin n is close up; reverses on the way out. |
+| `…_desktop` | anything | Left out on phones (heavy extras). |
+| anything else animated | | Loops forever, each object on its own length. |
 
-6. **Budget** (phones run it too): under ~150k triangles for the room, textures ≤ 2048 px (1024 for
-   anything small), a few materials, ≤ 4 real-time lights. Compress with `gltfpack -cc` (meshopt —
-   supported); Draco and KTX2 textures aren't wired in yet.
-7. **Export:** glTF Binary (.glb), +Y up, include custom properties, animations and punctual lights.
+**Why a lens null?** glTF can only animate an object's move / rotate / scale — focal length, f-stop and
+focus aren't in the format (every exporter drops depth of field; animated focal length is lost too). A
+null's translation always exports, from every package, so the museum reads the lens from it every frame.
+Set your cameras' sensor to 36 mm wide (Houdini Aperture 36, Blender Sensor 36, Maya Film Back 1.417 in)
+so the numbers match what you see. Depth of field is drawn on computers only (it renders the scene twice).
+
+**Bake everything.** Constraints, follow-paths, rigs and simulations become plain keyframes on export —
+bake them (and remove keys that never change; the checker counts them). Curves don't export: put the
+camera on your path and bake it.
+
+**Exporting:**
+- **Houdini** — ROP glTF (or the LOP glTF export) as glTF Binary (.glb). Name the objects at the OBJ level
+  (or `name` attributes become node names). Check in Locations what made it through — the checker lists
+  every name it recognised.
+- **Blender** — File → Export → glTF 2.0, format glTF Binary; include Cameras, Punctual Lights, Custom
+  Properties; Animation → bake all, sampling on; +Y up.
+- **Maya** — no built-in glTF export: use the maya2glTF or Babylon.js exporter, or round-trip through
+  Blender (FBX in, glTF out). Bake cameras before exporting.
+- Compress with `gltfpack -cc` (meshopt — supported). **Draco and KTX2 textures aren't supported yet** (the
+  checker blocks them).
+
+**The look** (exposure, reflections, key and spot strength, glow, vignette, grain, background, haze,
+beams, marble plinths) is tuned in Locations under each scene, live in the preview — not in the file. (A
+file's own custom properties are still read as its defaults: background, fog, exposure, env, bloom,
+vignette, grain, spotColor, spotPower, beams, key, plinths.)
+
+**Budget — does complexity matter? Yes; phones are the limit.** In order of cost:
+1. **Live lights** — each costs on every surface, every frame; no real-time shadows. Bake lighting and
+   shadows into textures; ≤ 4 point / spot lights.
+2. **Draws** (objects × materials) — merge static geometry by material, instance repeats; < 150.
+3. **Texture memory** — a 4K texture is ~90 MB on the graphics card; 2K at most, atlas small ones; < 200 MB.
+4. **Transparency** — layered see-through (foliage cards, glass, smoke) is slow on phones; use alpha-clip.
+5. **Triangles** — < 150k on phones (name extras `…_desktop`), < 500k on computers.
+6. **Download** — < 20 MB (60 MB is the hard limit).
+
+**The checker** (Locations → Choose .glb) reads the file in the browser before it uploads
+(`components/badges/rooms/sceneCheck.ts`): **Recognised** (every name it understood, flight lengths,
+lenses, lights, animations), **Needs fixing** (missing pins, cameras with no camera in them, duplicate
+names, near-miss names like `Cam_Pin1` with the fix, unsupported formats — red blocks the upload),
+**Speed** (all the budgets above, uncompressed data, oversized textures, constant animation channels),
+and **where the megabytes go** (textures / geometry / animation).
 
 ### Adding a finished scene — no code, no deploy (staff portal → 3D → Locations)
 

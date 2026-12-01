@@ -20,6 +20,24 @@ export type SceneSource =
   | { kind: 'code'; room: 'haven' | 'conservatory' }
   | { kind: 'glb'; url: string }
 
+/** A scene's look, tuned in Locations over the room's own (components/badges/rooms/types.ts RoomLook).
+ *  Colours are 0xRRGGBB numbers. */
+export interface SceneLook {
+  background?: number
+  fog?: boolean
+  exposure?: number
+  env?: number
+  bloom?: [number, number, number]
+  vignette?: number
+  grain?: number
+  spotColor?: number
+  spotPower?: number
+  beams?: boolean
+  key?: number
+  /** The gallery's marble plinths under the pins (a scene file without its own pedestals) */
+  plinths?: boolean
+}
+
 export interface GalleryScene {
   id: string
   name: string
@@ -33,6 +51,8 @@ export interface GalleryScene {
   unlock: SceneUnlock[]
   /** 'draft': staff are still working on it — only the Owner (and the dev server) can pick it */
   status?: 'live' | 'draft'
+  /** Its look, tuned in Locations (over the room's own) */
+  look?: SceneLook
 }
 
 export const DEFAULT_SCENE = 'haven-gallery'

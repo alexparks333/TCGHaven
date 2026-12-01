@@ -8,6 +8,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
+import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { pinDrawSize, type BadgeDef } from '@/lib/badges'
@@ -15,8 +16,14 @@ import { BadgePin } from './BadgePin'
 import { buildPinObject, buildStandIn, disposeObject, prefetchPin, svgToCanvas } from './pin3d'
 import { type GalleryLayout } from './galleryLayout'
 import { loadRoom } from './rooms'
-import type { GalleryScene } from '@/lib/galleryScenes'
-import { PLINTH_H, PIN_GAP, PIN_SIZE, type RoomMaker } from './rooms/types'
+import type { GalleryScene, SceneLook } from '@/lib/galleryScenes'
+
+/** The look settings that are set, without `plinths` (that one changes the room's build) */
+function stripUndefined(l: SceneLook): Partial<RoomLook> {
+  const { plinths: _plinths, ...rest } = l
+  return Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) as Partial<RoomLook>
+}
+import { PLINTH_H, PIN_GAP, PIN_SIZE, newPose, type CamPose, type RoomLook, type RoomMaker, type ShotTrack } from './rooms/types'
 import { canvasTex, radialTexture, rng } from './rooms/textures'
 
 // The profile's Pin Display as a museum gallery, shot like a film (2026-11-30): a dark room where each
@@ -99,11 +106,16 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail, 
 
   // The room (plinths, lights, camera) is rebuilt only when the layout changes; what stands on each
   // plinth is swapped spot by spot (setSpots), so placing or moving a pin touches only those spots
-  const structureKey = `${scene.id}:${scene.source.kind === 'glb' ? scene.source.url : ''}|${layout.cols}|${layout.rows}|${layout.height}|${spots.map((s) => (s.kind === 'locked' ? 'L' : 'o')).join('')}`
+  const structureKey = `${scene.id}:${scene.source.kind === 'glb' ? scene.source.url : ''}:${scene.look?.plinths ?? ''}:${scene.look?.beams ?? ''}|${layout.cols}|${layout.rows}|${layout.height}|${spots.map((s) => (s.kind === 'locked' ? 'L' : 'o')).join('')}`
   const contentKey = spots.map(spotContentKey).join('|')
   const spotsRef = useRef(spots)
   spotsRef.current = spots
 
+  // The look (Locations' sliders) changes live; plinths and beams rebuild the room
+  const lookRef = useRef(scene.look)
+  lookRef.current = scene.look
+  const lookKey = JSON.stringify(scene.look ?? {})
+  useEffect(() => { stageRef.current?.setLook(lookRef.current ?? {}) }, [lookKey])
   const pausedRef = useRef(!!paused)
   pausedRef.current = !!paused
 
@@ -118,7 +130,7 @@ export default function PinGallery({ spots, ownerTitle, layout, paused, onFail, 
     void loadRoom(scene).then((maker) => {
       if (gone) return
       try {
-        stage = createStage(mount, spotsRef.current, layout, artRef.current, setRects, setLoad, maker)
+        stage = createStage(mount, spotsRef.current, layout, artRef.current, setRects, setLoad, maker, lookRef.current)
       } catch (e) {
         console.error('Pin gallery: no WebGL', e)
         onFail()
@@ -275,6 +287,8 @@ interface Stage {
   focus: (i: number | null) => void
   hover: (i: number, on: boolean) => void
   setPaused: (p: boolean) => void
+  /** Locations' look sliders, live */
+  setLook: (l: SceneLook) => void
   /** A still of the frame, as WebP */
   snapshot: () => Promise<Blob | null>
   dispose: () => void
@@ -323,6 +337,7 @@ function createStage(
   onRects: (r: Array<{ left: number; top: number; width: number; height: number }>) => void,
   onLoad: (l: GalleryLoad) => void,
   maker: RoomMaker,
+  lookOverride?: SceneLook,
 ): Stage {
   const dpr = Math.min(window.devicePixelRatio, COARSE ? 1.5 : 2)
   const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' })
@@ -360,15 +375,18 @@ function createStage(
   const { cols, rows } = layout
   const room = maker.build({ scene, renderer, aniso, track, count: spots.length, cols, rows,
     locked: spots.map((s) => s.kind === 'locked'), coarse: COARSE, reduced: REDUCED })
-  const roomLook = room.look
+  // The scene's look: the room's own, with Locations' sliders over it (scene.look)
+  const roomLook: RoomLook = { ...room.look, ...stripUndefined(lookOverride ?? {}) }
+  const plinths = lookOverride?.plinths ?? room.plinths
   renderer.toneMappingExposure = roomLook.exposure
   renderer.setClearColor(roomLook.background)
   scene.background = new THREE.Color(roomLook.background)
   if (roomLook.fog) scene.fog = new THREE.Fog(roomLook.background, 9, 24)
   scene.environmentIntensity = roomLook.env
   key.intensity = roomLook.key
+  key.visible = !room.ownsKey // a scene file with its own LIGHT_KEY
   // How high a pin floats over its spot: on a plinth, or (a room with its own pedestals) right at it
-  const LIFT = room.plinths ? PLINTH_H + PIN_GAP : 0
+  const LIFT = plinths ? PLINTH_H + PIN_GAP : 0
   const rigs: SpotRig[] = spots.map((spot, i) => {
     const at = room.spots[i] ?? new THREE.Vector3(i * 1.6, 0, 0)
     return {
@@ -408,8 +426,12 @@ function createStage(
     const locked = r.spot.kind === 'locked'
     const g = r.base
     g.position.set(r.x, r.y, r.z)
+    // which way the pin faces (a scene file's PIN_n null)
+    const turn = room.spotTurns?.[r.index]
+    if (turn) g.quaternion.copy(turn)
     scene.add(g)
-    if (room.plinths) {
+    g.updateMatrixWorld(true)
+    if (plinths) {
       const base = new THREE.Mesh(baseGeo, marble); base.position.y = 0.05
       const shaft = new THREE.Mesh(shaftGeo, marble); shaft.position.y = 0.1 + (PLINTH_H - 0.17) / 2
       const cap = new THREE.Mesh(capGeo, marble); cap.position.y = PLINTH_H - 0.035
@@ -420,10 +442,10 @@ function createStage(
     r.pinHolder.position.y = LIFT
     g.add(r.pinHolder)
 
-    if (!locked) {
-      // The spotlight: high in front, aimed at where the pin floats
-      const aim = new THREE.Vector3(r.x, r.y + LIFT + PIN_SIZE * 0.42, r.z)
-      const from = new THREE.Vector3(r.x * 1.05, aim.y + 3.2, r.z + 1.7)
+    if (!locked && !room.litSpots?.[r.index]) {
+      // The spotlight: high in front (of the way the pin faces), aimed at where the pin floats
+      const aim = g.localToWorld(new THREE.Vector3(0, LIFT + PIN_SIZE * 0.42, 0))
+      const from = g.localToWorld(new THREE.Vector3(r.x * 0.05, LIFT + PIN_SIZE * 0.42 + 3.2, 1.7))
       // (its strength, and the beam's, are set by what stands on the plinth — dressSpot)
       const light = new THREE.SpotLight(roomLook.spotColor, 0, 5.2, 0.3, 0.8, 2) // reaches its own pin, not the row behind
       light.position.copy(from)
@@ -445,7 +467,7 @@ function createStage(
     }
     r.halo = room.halos?.[r.index] ?? null
 
-    if (locked && room.plinths) g.add(velvetRope(brass, track))
+    if (locked && plinths) g.add(velvetRope(brass, track))
   }
 
   // ── What stands on each plinth: built per spot, and swapped on its own when that spot changes ──
@@ -481,7 +503,7 @@ function createStage(
     if (r.beam) r.beam.userData.base = empty ? 0.03 : 0.07
     if (r.halo) r.halo.opacity = empty ? 0.035 : 0.09
 
-    if (s.kind === 'pin' && room.plinths) {
+    if (s.kind === 'pin' && plinths) {
       const sh = new THREE.Mesh(quad, junk(new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0, depthWrite: false })))
       sh.rotation.x = -Math.PI / 2
       sh.position.y = PLINTH_H + 0.004
@@ -503,7 +525,7 @@ function createStage(
       ring.rotation.x = -Math.PI / 2
       ring.scale.set(0.62, 0.62, 1)
       ring.position.y = LIFT - PIN_GAP + 0.005
-      ring.visible = room.plinths
+      ring.visible = plinths
       r.base.add(ring)
       r.ring = ring
       const plus = new THREE.Mesh(quad, junk(new THREE.MeshBasicMaterial({ map: plusTex, transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false })))
@@ -515,7 +537,7 @@ function createStage(
     }
 
     // A brass plaque on the plinth's front, engraved (drawn once the engraved font is in)
-    if (room.plinths) fontReady.then((font) => {
+    if (plinths) fontReady.then((font) => {
       if (disposed || r.gen !== gen) return
       const text = s.kind === 'pin'
         ? { name: s.def.name, sub: s.earnedAt ? `Earned ${new Date(s.earnedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}` : 'Haven Badge', crown: false }
@@ -534,47 +556,165 @@ function createStage(
   const camera = new THREE.PerspectiveCamera(COARSE ? 32 : 28, mount.clientWidth / mount.clientHeight, 0.1, 60)
   const keyPoints: THREE.Vector3[] = []
   // the lowest part of a spot to keep in frame: the plinth's plaque, or just under a floating pin
-  const FOOT = room.plinths ? PLINTH_H * 0.42 : -0.15
+  const FOOT = plinths ? PLINTH_H * 0.42 : -0.15
   for (const r of rigs) {
     const top = r.y + LIFT + PIN_SIZE * 1.12
     keyPoints.push(new THREE.Vector3(r.x - 0.7, top, r.z), new THREE.Vector3(r.x + 0.7, top, r.z),
       new THREE.Vector3(r.x - 0.45, r.y + FOOT, r.z + 0.4), new THREE.Vector3(r.x + 0.45, r.y + FOOT, r.z + 0.4))
   }
-  // ── The close-up: a click on a pin flies the camera in to it, and back out ───────────────────────
-  type View = { pos: THREE.Vector3; look: THREE.Vector3 }
-  const home: View = { pos: new THREE.Vector3(), look: new THREE.Vector3() } // the whole gallery (fit)
-  const flyFrom: View = { pos: new THREE.Vector3(), look: new THREE.Vector3() }
-  const dest: View = { pos: new THREE.Vector3(), look: new THREE.Vector3() }
-  const look = new THREE.Vector3()  // where the camera is looking now
+  // ── The camera, as poses: where it is, which way it looks, its lens. Without a scene file's cameras it
+  // frames the spots itself (fit); with them (rooms/glb.ts) it follows CAM_MAIN, opens on CAM_INTRO, and
+  // flies each CAM_PIN_n forwards in and backwards out. A click on a pin flies in; a click anywhere, out.
+  const shots = room.shots
+  const autoHome = newPose()         // the whole gallery, framed by fit()
+  const UP = new THREE.Vector3(0, 1, 0), m4 = new THREE.Matrix4(), tmpV = new THREE.Vector3()
+  function lookPose(out: CamPose, pos: THREE.Vector3, target: THREE.Vector3, fov: number) {
+    out.pos.copy(pos)
+    out.quat.setFromRotationMatrix(m4.lookAt(pos, target, UP))
+    out.fov = fov
+    out.focus = pos.distanceTo(target)
+    out.fstop = 0
+    return out
+  }
+  function mixPose(out: CamPose, a: CamPose, b: CamPose, w: number) {
+    out.pos.lerpVectors(a.pos, b.pos, w)
+    out.quat.slerpQuaternions(a.quat, b.quat, w)
+    out.fov = a.fov + (b.fov - a.fov) * w
+    out.focus = a.focus + (b.focus - a.focus) * w
+    out.fstop = a.fstop + (b.fstop - a.fstop) * w
+    return out
+  }
+  const copyPose = (out: CamPose, a: CamPose) => mixPose(out, a, a, 0)
   let focusAt: number | null = null
-  let flyT = 1                      // 0 → 1 through a flight
   let focusAmt = 0                  // eased 0 → 1: the other spotlights dim while one pin is close up
+  let shotAspect: number | null = null
   const CLOSE_DIR = new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(6)), Math.cos(THREE.MathUtils.degToRad(6)))
   const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
-  function destination(out: View) {
-    const r = focusAt === null ? null : rigs[focusAt]
-    if (!r) { out.pos.copy(home.pos); out.look.copy(home.look); return }
+  const smooth = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x) }
+  const BASE_FOV = COARSE ? 32 : 28
+
+  /** The overview, now (CAM_MAIN loops on the gallery's clock) */
+  let mainT = 0
+  function mainPose(out: CamPose) {
+    if (shots?.main) { shots.main.sample(shots.main.duration > 0 ? mainT % shots.main.duration : 0, out); shotAspect = shots.main.aspect }
+    else { copyPose(out, autoHome); shotAspect = null }
+    return out
+  }
+  /** Close up on spot i, settled: its CAM_PIN's last frame, or framed by the gallery */
+  function pinPose(out: CamPose, i: number) {
+    const shot = shots?.pins[i]
+    if (shot) { shot.sample(shot.duration, out); shotAspect = shot.aspect; return out }
+    const r = rigs[i]
     // the pin fills ~60% of the frame, a touch above centre (the name bar sits below it)
-    const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+    const tanV = Math.tan(THREE.MathUtils.degToRad(BASE_FOV / 2))
     const d = Math.max(r.pinH / 0.6 / 2 / tanV, r.pinW / 0.6 / 2 / (tanV * camera.aspect))
-    out.look.set(r.x, r.y + LIFT + r.pinH * 0.5 + 0.08 - r.pinH * 0.1, r.z)
-    out.pos.copy(out.look).addScaledVector(CLOSE_DIR, d)
+    const target = r.base.localToWorld(tmpV.set(0, LIFT + r.pinH * 0.5 + 0.08 - r.pinH * 0.1, 0)).clone()
+    const dir = CLOSE_DIR.clone().applyQuaternion(r.base.quaternion)
+    shotAspect = null
+    return lookPose(out, target.clone().addScaledVector(dir, d), target, BASE_FOV)
   }
-  function placeCamera() {
-    destination(dest)
-    const e = easeInOut(flyT)
-    camera.position.lerpVectors(flyFrom.pos, dest.pos, e)
-    look.lerpVectors(flyFrom.look, dest.look, e)
-    camera.lookAt(look)
+
+  // What the camera is doing: the opening shot, a flight, or holding (the overview or a close-up)
+  type Flight = { to: number | null; from: number | null; start: CamPose; t: number; track: ShotTrack | null }
+  let flight: Flight | null = null
+  let intro: { t: number } | null = null
+  const pose = newPose(), pa = newPose(), pb = newPose()
+  const BLEND_IN = 0.45, BLEND_OUT = 0.6, GLIDE = 1.15, INTRO_HANDOFF = 0.9
+  function flightLength(f: Flight) {
+    if (REDUCED) return 0
+    if (!f.track || f.track.duration <= 0) return GLIDE
+    return f.to !== null ? f.track.duration : f.track.duration + BLEND_OUT
+  }
+  /** Where the camera is this frame */
+  function currentPose(out: CamPose) {
+    if (intro && shots?.intro) {
+      const d = shots.intro.duration
+      if (intro.t < d) { shots.intro.sample(intro.t, out); shotAspect = shots.intro.aspect; return out }
+      shots.intro.sample(d, pa)
+      return mixPose(out, pa, mainPose(pb), smooth((intro.t - d) / INTRO_HANDOFF))
+    }
+    const f = flight
+    if (f) {
+      const tr = f.track
+      if (tr && tr.duration > 0) {
+        if (f.to !== null) {
+          // flying in along CAM_PIN_n, eased in from wherever the camera was
+          tr.sample(Math.min(f.t, tr.duration), pa)
+          shotAspect = tr.aspect
+          return mixPose(out, f.start, pa, smooth(f.t / BLEND_IN))
+        }
+        // flying out: CAM_PIN_n backwards, then settling onto the overview
+        if (f.t < tr.duration) {
+          tr.sample(tr.duration - f.t, pa)
+          shotAspect = tr.aspect
+          return mixPose(out, f.start, pa, smooth(f.t / 0.25))
+        }
+        tr.sample(0, pa)
+        return mixPose(out, pa, mainPose(pb), smooth((f.t - tr.duration) / BLEND_OUT))
+      }
+      // no baked move: a smooth glide
+      const target = f.to !== null ? pinPose(pb, f.to) : mainPose(pb)
+      return mixPose(out, f.start, target, easeInOut(Math.min(1, f.t / GLIDE)))
+    }
+    return focusAt !== null ? pinPose(out, focusAt) : mainPose(out)
+  }
+  let lastFov = -1
+  /** Put the camera on this frame's pose (a narrower screen than the shot was framed for keeps its width) */
+  function updateCamera(dt: number): boolean {
+    let moving = false
+    if (intro) {
+      intro.t += dt
+      moving = true
+      if (!shots?.intro || intro.t >= shots.intro.duration + INTRO_HANDOFF) { intro = null; reportRects() }
+    }
+    if (flight) {
+      flight.t += dt
+      moving = true
+      if (flight.t >= flightLength(flight)) {
+        const home = flight.to === null
+        flight = null
+        if (home) reportRects()
+      }
+    }
+    if (shots?.main && shots.main.duration > 0 && focusAt === null) { mainT += dt; moving = true }
+    currentPose(pose)
+    camera.position.copy(pose.pos)
+    camera.quaternion.copy(pose.quat)
+    let fov = pose.fov
+    if (shotAspect && camera.aspect < shotAspect) {
+      const h = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov) / 2) * shotAspect)
+      fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(h / 2) / camera.aspect))
+    }
+    if (Math.abs(fov - lastFov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); lastFov = fov }
     camera.updateMatrixWorld()
+    if (bokeh) {
+      // depth of field from the lens null: focus on the pin unless the lens says where
+      const on = pose.fstop > 0
+      bokeh.enabled = on
+      if (on) {
+        const pinAt = focusAt !== null ? rigs[focusAt]?.base.getWorldPosition(tmpV) : null
+        const focusDist = pose.focus > 0 ? pose.focus : pinAt ? camera.position.distanceTo(pinAt) : 6
+        const fmm = 12 / Math.tan(THREE.MathUtils.degToRad(pose.fov) / 2)
+        ;(bokeh.uniforms as Record<string, { value: number }>).focus.value = focusDist
+        ;(bokeh.uniforms as Record<string, { value: number }>).aperture.value = Math.min(0.03, (fmm / 1000) ** 2 / (pose.fstop * Math.max(0.5, focusDist)) / 0.024)
+      }
+    }
+    // an overview that moves: the click areas follow it, a few times a second
+    if (moving && !flight && !intro && focusAt === null) { rectsClock += dt; if (rectsClock > 0.25) { rectsClock = 0; reportRects() } }
+    return moving
   }
+  let rectsClock = 0
   function focus(i: number | null) {
     if (i === focusAt || (i !== null && !rigs[i])) return
-    flyFrom.pos.copy(camera.position)
-    flyFrom.look.copy(look)
+    const start = currentPose(newPose())
+    const from = focusAt
+    // a baked flight only from the overview in, or from a close-up out — pin to pin is a straight glide
+    const track = i !== null ? (from === null ? shots?.pins[i] ?? null : null) : from !== null ? shots?.pins[from] ?? null : null
+    flight = { to: i, from, start, t: 0, track }
+    intro = null
     focusAt = i
-    flyT = 0
     if (i !== null) for (const r of rigs) r.hovered = false
+    room.onFocus?.(i)
     invalidate()
   }
 
@@ -583,6 +723,7 @@ function createStage(
   const fit = () => {
     const w = mount.clientWidth, h = mount.clientHeight
     camera.aspect = w / h
+    camera.fov = BASE_FOV
     camera.updateProjectionMatrix()
     const pitch = THREE.MathUtils.degToRad(10)
     const dir = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch))
@@ -610,18 +751,20 @@ function createStage(
     }
     const dist = nearest()
     measure(dist)
-    home.pos.copy(camera.position)
-    home.look.copy(target)
-    placeCamera()
+    lookPose(autoHome, camera.position, target, BASE_FOV)
+    camera.fov = BASE_FOV; camera.updateProjectionMatrix(); lastFov = -1
+    updateCamera(0)
     // the haze starts just behind the front row however far the camera had to stand back
     const fog = scene.fog as THREE.Fog | null // (a room may have none)
-    if (fog) { fog.near = dist * 1.0; fog.far = dist * 2.6 }
+    // (with the scene's own overview camera: measured from there)
+    const fogDist = shots?.main ? Math.max(2, mainPose(newPose()).pos.distanceTo(new THREE.Box3().setFromPoints(keyPoints).getCenter(new THREE.Vector3()))) : dist
+    if (fog) { fog.near = fogDist * 1.0; fog.far = fogDist * 2.6 }
     reportRects()
   }
 
   // The screen box of each spot (its pin and the top of its plinth) for the click buttons over it
   function reportRects() {
-    if (focusAt !== null || flyT < 1) return // the buttons are hidden in a close-up; sent once home again
+    if (focusAt !== null || flight || intro) return // the buttons are hidden in a close-up; sent once home again
     const w = mount.clientWidth, h = mount.clientHeight
     const v = new THREE.Vector3()
     onRects(rigs.map((r) => {
@@ -642,6 +785,10 @@ function createStage(
   composer.setPixelRatio(dpr)
   composer.setSize(mount.clientWidth, mount.clientHeight)
   composer.addPass(new RenderPass(scene, camera))
+  // Depth of field — only for a scene whose lens nulls give an f-stop, and not on phones (it draws the
+  // scene a second time)
+  const bokeh = shots?.dof && !COARSE ? new BokehPass(scene, camera, { focus: 6, aperture: 0, maxblur: 0.012 }) : null
+  if (bokeh) { bokeh.enabled = false; composer.addPass(bokeh) }
   const clampPass = new ShaderPass(ClampShader)
   composer.addPass(clampPass)
   const bloom = new UnrealBloomPass(new THREE.Vector2(mount.clientWidth / 2, mount.clientHeight / 2), ...roomLook.bloom)
@@ -748,6 +895,9 @@ function createStage(
     const showing = rigs.filter((r) => r.pin).sort((a, b) => b.z - a.z || a.x - b.x)
     showing.forEach((r, k) => { r.appear = REDUCED ? 1 : -(0.35 + k * 0.14) / APPEAR_S })
     onLoad({ done: firstTotal, total: firstTotal, ready: true })
+    // the scene's own opening: its INTRO_ animations, and the CAM_INTRO shot
+    room.onReveal?.()
+    if (shots?.intro && !REDUCED) intro = { t: 0 }
     reportRects()
     clock.getDelta()
     invalidate()
@@ -786,13 +936,8 @@ function createStage(
     let busy = !REDUCED
     if (lightsUp.v < 1) { lightsUp.v = REDUCED ? 1 : Math.min(1, lightsUp.v + dt / 1.4); busy = true }
     const up = lightsUp.v * lightsUp.v * (3 - 2 * lightsUp.v)
-    // the camera's flight in to a pin or back out
-    if (flyT < 1) {
-      flyT = REDUCED ? 1 : Math.min(1, flyT + dt / 1.15)
-      busy = true
-      placeCamera()
-      if (flyT >= 1 && focusAt === null) reportRects()
-    }
+    // the camera: the opening shot, a flight in to a pin or back out, or a moving overview
+    if (updateCamera(dt)) busy = true
     const wantFocus = focusAt === null ? 0 : 1
     focusAmt += (wantFocus - focusAmt) * Math.min(1, dt * 3)
     if (Math.abs(wantFocus - focusAmt) > 0.002) busy = true
@@ -866,6 +1011,22 @@ function createStage(
   return {
     setSpots,
     focus,
+    setLook(l) {
+      const look: RoomLook = { ...room.look, ...stripUndefined(l) }
+      renderer.toneMappingExposure = look.exposure
+      renderer.setClearColor(look.background)
+      ;(scene.background as THREE.Color).set(look.background)
+      if (scene.fog) (scene.fog as THREE.Fog).color.set(look.background)
+      scene.environmentIntensity = look.env
+      key.intensity = look.key
+      bloom.strength = look.bloom[0]; bloom.radius = look.bloom[1]; bloom.threshold = look.bloom[2]
+      film.uniforms.vignette.value = look.vignette
+      film.uniforms.grain.value = look.grain
+      for (const r of rigs) {
+        if (r.light) { r.light.color.set(look.spotColor); r.lightBase = look.spotPower * (r.spot.kind === 'empty' ? 0.32 : 1) }
+      }
+      invalidate()
+    },
     snapshot() {
       // drawn and read in the same task, so the frame is still there to copy
       composer.render()

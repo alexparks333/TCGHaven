@@ -3,16 +3,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
-import { ArrowDown, ArrowUp, Camera, Check, Crown, FileBox, ImageUp, Loader2, Plus, Save, Trash2, Undo2, Upload, AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Camera, Check, Crown, FileBox, ImageUp, Loader2, Plus, Save, Trash2, Undo2, Upload, AlertTriangle, CheckCircle2, Info, Download, BookOpen, ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { staffDb, staffStorage } from '@/lib/firebase/staff'
 import { useBadgeCatalog } from '@/lib/badgeCatalog'
 import { useGalleryScenes, saveGalleryScenes } from '@/lib/galleryScenesLive'
-import { DEFAULT_SCENE, GALLERY_SCENES, unlockLabel, type GalleryScene, type SceneUnlock } from '@/lib/galleryScenes'
+import { DEFAULT_SCENE, GALLERY_SCENES, unlockLabel, type GalleryScene, type SceneLook, type SceneUnlock } from '@/lib/galleryScenes'
+import { DEFAULT_LOOK } from '@/components/badges/rooms/types'
 import { sameValue } from '@/lib/rebase'
 import { galleryLayout } from '@/components/badges/galleryLayout'
 import type { GallerySpot } from '@/components/badges/PinGallery'
-import type { SceneFileReport } from '@/components/badges/rooms/glb'
+import type { CheckItem, SceneCheck } from '@/components/badges/rooms/sceneCheck'
 
 // Staff portal → 3D → Locations (2026-11-30): the Pin Museum's scenes — where collectors stand their
 // pins. Name, describe, order, publish (Live / Draft), set how each unlocks and its price, upload a
@@ -21,8 +22,6 @@ import type { SceneFileReport } from '@/components/badges/rooms/glb'
 
 const PinGallery = dynamic(() => import('@/components/badges/PinGallery'), { ssr: false })
 
-// The phone budget (docs/pin-museum-scenes.md) — past these the check warns
-const BUDGET = { triangles: 150_000, texture: 2048, lights: 4, mb: 40 }
 
 export function LocationsAdmin() {
   const { scenes, loaded } = useGalleryScenes(staffDb)
@@ -77,6 +76,7 @@ export function LocationsAdmin() {
         <button onClick={() => setAdding((v) => !v)} className="btn-primary"><Plus size={16} />New scene</button>
       </div>
 
+      <ArtistGuide />
       {adding && <NewScene busy={busy === 'add'} onAdd={addScene} onCancel={() => setAdding(false)} />}
       {error && <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
@@ -121,6 +121,78 @@ export function LocationsAdmin() {
           />
         )}
       </div>
+    </div>
+  )
+}
+
+// ── For the 3D artist: the names the museum reads, and a starter scene with all of them ──────────────
+const GUIDE: Array<[string, string, string]> = [
+  ['PIN_1 … PIN_6', 'Null / Empty / Locator', 'Where each pin floats (its bottom). Its rotation turns the pin: +Z is the front. 1–3 back row, 4–6 front.'],
+  ['CAM_MAIN', 'Camera', 'The overview. Animate it for a slow drift — it loops.'],
+  ['CAM_INTRO', 'Camera, animated', 'The opening shot, played once as the museum opens, ending on CAM_MAIN.'],
+  ['CAM_PIN_1 … 6', 'Camera, animated', 'The flight in to that pin — played forwards to fly in, backwards to fly out. Start it near CAM_MAIN; 1.5–3 s.'],
+  ['CAM_…_LENS', 'Null', 'Beside any camera (CAM_PIN_2_LENS…). Translate X = focal length mm (36 × 24 sensor), Y = f-stop (0 = no depth of field), Z = focus distance (0 = on the pin). Animate it.'],
+  ['LIGHT_KEY', 'Light', 'Your key light on the pins (the museum’s own switches off).'],
+  ['PINLIGHT_1 … 6', 'Spot light', 'Lights that pin yourself (the museum’s spotlight there switches off).'],
+  ['INTRO_…', 'Anything animated', 'Plays once as the museum opens (a curtain rising, doors opening).'],
+  ['FOCUS_PIN_3_…', 'Anything animated', 'Plays while pin 3 is close up, reverses on the way out.'],
+  ['…_desktop', 'Anything', 'Left out on phones — heavy extras.'],
+  ['(anything else animated)', '', 'Loops forever, each on its own length.'],
+]
+
+function ArtistGuide() {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function download() {
+    setBusy(true); setError(null)
+    try {
+      const { makeStarterScene } = await import('@/components/badges/rooms/starterScene')
+      const blob = await makeStarterScene()
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = 'pin-museum-starter.glb'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+    } catch (e) { setError((e as Error).message) }
+    setBusy(false)
+  }
+  return (
+    <div className="card-glass mb-6 p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-2 text-sm font-semibold text-ink">
+          <BookOpen size={16} />Making a scene — the naming guide
+          <ChevronDown size={15} className={cn('transition-transform', open ? '' : '-rotate-90')} />
+        </button>
+        <span className="text-xs text-slate-500">Houdini, Blender or Maya → glTF Binary (.glb). Everything is driven by names.</span>
+        <button type="button" onClick={download} disabled={busy} className="btn-secondary ml-auto">
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}Download starter scene
+        </button>
+      </div>
+      {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
+      {open && (
+        <div className="mt-4 space-y-3">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-[0.6875rem] uppercase tracking-wide text-slate-500">
+                <tr><th className="py-1.5 pr-4">Name</th><th className="py-1.5 pr-4">What</th><th className="py-1.5">What the museum does</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {GUIDE.map(([n, what, does]) => (
+                  <tr key={n}><td className="whitespace-nowrap py-2 pr-4 font-mono font-semibold text-ink">{n}</td><td className="whitespace-nowrap py-2 pr-4 text-slate-500">{what}</td><td className="py-2 text-slate-400">{does}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className="list-disc space-y-1 pl-5 text-xs text-slate-500">
+            <li>Names ignore case; a camera or light can sit inside a null with the name (Houdini’s usual export).</li>
+            <li>Bake everything: constraints, paths and simulations become keyframes on export. glTF can’t animate a lens — that’s what the _LENS null is for.</li>
+            <li>Bake lighting and shadows into textures where you can; keep live point/spot lights to about 4. Textures 2K at most; compress with <code>gltfpack -cc</code> (Draco and KTX2 aren’t supported yet).</li>
+            <li>The look (exposure, glow, haze, colours) is tuned here, under each scene, with the preview live.</li>
+            <li>The starter scene uses every name — open it as your base. The full guide: docs/pin-museum-scenes.md.</li>
+          </ul>
+        </div>
+      )}
     </div>
   )
 }
@@ -219,6 +291,9 @@ function SceneEditor({ draft, setDraft, dirty, busy, onSave, onDiscard, onDelete
 
         {/* How it unlocks, and its price */}
         <UnlockEditor scene={draft} locked={isDefault} onChange={(unlock) => set({ unlock })} />
+
+        {/* The look, live in the preview above */}
+        <LookEditor scene={draft} onChange={(look) => set({ look })} />
 
         {/* The scene itself */}
         <div>
@@ -326,9 +401,98 @@ function Option({ on, onToggle, icon, title, hint, children }: { on: boolean; on
   )
 }
 
+// ── The look: sliders over the scene's own, live in the preview ─────────────────────────────────────
+const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`
+function LookEditor({ scene, onChange }: { scene: GalleryScene; onChange: (l: SceneLook | undefined) => void }) {
+  const [open, setOpen] = useState(!!scene.look && Object.keys(scene.look).length > 0)
+  const look = scene.look ?? {}
+  const setKey = <K extends keyof SceneLook>(k: K, v: SceneLook[K] | undefined) => {
+    const next = { ...look, [k]: v }
+    if (v === undefined) delete next[k]
+    onChange(Object.keys(next).length ? next : undefined)
+  }
+  const D = DEFAULT_LOOK
+  const slider = (k: 'exposure' | 'env' | 'vignette' | 'grain' | 'spotPower' | 'key', label: string, min: number, max: number, step: number) => (
+    <LookSlider key={k} label={label} value={look[k]} fallback={D[k]} min={min} max={max} step={step} onChange={(v) => setKey(k, v)} />
+  )
+  const bloom = look.bloom ?? D.bloom
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+        <SlidersHorizontal size={14} />Look {Object.keys(look).length > 0 && <span className="font-normal">· {Object.keys(look).length} set</span>}
+        <ChevronDown size={14} className={cn('transition-transform', open ? '' : '-rotate-90')} />
+      </button>
+      {open && (
+        <div className="mt-3 grid gap-x-6 gap-y-3 rounded-xl border border-slate-800 bg-white/40 p-4 md:grid-cols-2">
+          {slider('exposure', 'Exposure', 0.4, 1.8, 0.02)}
+          {slider('env', 'Reflections', 0, 0.8, 0.01)}
+          {slider('key', 'Key light on the pins', 0, 3.5, 0.05)}
+          {slider('spotPower', 'Spotlight over each pin', 0, 40, 0.5)}
+          <LookSlider label="Glow (bloom)" value={look.bloom?.[0]} fallback={D.bloom[0]} min={0} max={0.8} step={0.01} onChange={(v) => setKey('bloom', v === undefined ? undefined : [v, bloom[1], bloom[2]])} />
+          <LookSlider label="Glow starts at" value={look.bloom?.[2]} fallback={D.bloom[2]} min={0.4} max={1.6} step={0.01} onChange={(v) => setKey('bloom', v === undefined ? undefined : [bloom[0], bloom[1], v])} />
+          {slider('vignette', 'Vignette', 0, 1, 0.01)}
+          {slider('grain', 'Film grain', 0, 0.1, 0.002)}
+          <div className="flex flex-wrap items-center gap-4 md:col-span-2">
+            <ColourPick label="Background" value={look.background} fallback={D.background} onChange={(v) => setKey('background', v)} />
+            <ColourPick label="Spotlight colour" value={look.spotColor} fallback={D.spotColor} onChange={(v) => setKey('spotColor', v)} />
+            <Toggle label="Haze (fog)" value={look.fog} onChange={(v) => setKey('fog', v)} />
+            <Toggle label="Light beams" value={look.beams} onChange={(v) => setKey('beams', v)} />
+            {scene.source.kind === 'glb' && <Toggle label="Marble plinths" value={look.plinths} onChange={(v) => setKey('plinths', v)} />}
+          </div>
+          <div className="flex items-center justify-between md:col-span-2">
+            <span className="text-xs text-slate-500">Dimmed = the scene’s own setting. Glow, colours and sliders change live; haze, beams and plinths rebuild the preview.</span>
+            <button type="button" onClick={() => onChange(undefined)} className="text-xs font-semibold text-slate-500 hover:text-ink">Reset look</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function LookSlider({ label, value, fallback, min, max, step, onChange }: { label: string; value: number | undefined; fallback: number; min: number; max: number; step: number; onChange: (v: number | undefined) => void }) {
+  const v = value ?? fallback
+  return (
+    <label className="block">
+      <span className="flex items-center justify-between text-xs text-slate-500">
+        <span className={cn(value !== undefined && 'font-semibold text-ink')}>{label}</span>
+        <span className="flex items-center gap-2 tabular-nums">{v.toFixed(step < 0.01 ? 3 : 2)}
+          {value !== undefined && <button type="button" onClick={(e) => { e.preventDefault(); onChange(undefined) }} className="text-[0.6875rem] text-slate-500 underline">reset</button>}
+        </span>
+      </span>
+      <input type="range" min={min} max={max} step={step} value={v} onChange={(e) => onChange(Number(e.target.value))}
+        className={cn('mt-1 w-full accent-[#6b4a2a]', value === undefined && 'opacity-50')} />
+    </label>
+  )
+}
+
+function ColourPick({ label, value, fallback, onChange }: { label: string; value: number | undefined; fallback: number; onChange: (v: number | undefined) => void }) {
+  return (
+    <label className="flex items-center gap-2 text-xs text-slate-500">
+      <input type="color" value={hex(value ?? fallback)} onChange={(e) => onChange(parseInt(e.target.value.slice(1), 16))}
+        className={cn('h-7 w-9 cursor-pointer rounded border border-slate-700 bg-white', value === undefined && 'opacity-50')} />
+      <span className={cn(value !== undefined && 'font-semibold text-ink')}>{label}</span>
+      {value !== undefined && <button type="button" onClick={() => onChange(undefined)} className="text-[0.6875rem] underline">reset</button>}
+    </label>
+  )
+}
+
+function Toggle({ label, value, onChange }: { label: string; value: boolean | undefined; onChange: (v: boolean | undefined) => void }) {
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-slate-500">
+      <span className={cn(value !== undefined && 'font-semibold text-ink')}>{label}</span>
+      <span className="flex rounded-lg border border-slate-700 bg-white p-0.5">
+        {([['Scene’s', undefined], ['On', true], ['Off', false]] as const).map(([t, v]) => (
+          <button key={t} type="button" onClick={() => onChange(v)}
+            className={cn('rounded-md px-2 py-0.5', value === v ? 'bg-[#2b2014] text-white' : 'text-slate-500')}>{t}</button>
+        ))}
+      </span>
+    </span>
+  )
+}
+
 // ── The scene file: checked in the browser, then uploaded ───────────────────────────────────────────
 function SceneFile({ scene, onUploaded }: { scene: GalleryScene; onUploaded: (url: string) => void }) {
-  const [state, setState] = useState<{ name: string; mb: number; report?: SceneFileReport; error?: string; uploading?: boolean; data?: ArrayBuffer } | null>(null)
+  const [state, setState] = useState<{ name: string; mb: number; check?: SceneCheck; error?: string; uploading?: boolean; data?: ArrayBuffer } | null>(null)
   const url = scene.source.kind === 'glb' ? scene.source.url : ''
 
   async function pick(file: File | undefined) {
@@ -337,8 +501,8 @@ function SceneFile({ scene, onUploaded }: { scene: GalleryScene; onUploaded: (ur
     setState({ name: file.name, mb })
     try {
       const data = await file.arrayBuffer()
-      const { inspectSceneFile } = await import('@/components/badges/rooms/glb')
-      setState({ name: file.name, mb, report: await inspectSceneFile(data.slice(0)), data })
+      const { checkSceneFile } = await import('@/components/badges/rooms/sceneCheck')
+      setState({ name: file.name, mb, check: await checkSceneFile(data), data })
     } catch (e) {
       setState({ name: file.name, mb, error: `This doesn’t read as a .glb scene: ${(e as Error).message}` })
     }
@@ -356,8 +520,7 @@ function SceneFile({ scene, onUploaded }: { scene: GalleryScene; onUploaded: (ur
     }
   }
 
-  const checks = state?.report ? fileChecks(state.report, state.mb) : []
-  const blocking = checks.some((c) => c.level === 'bad')
+  const c = state?.check
   return (
     <div className="mt-2 space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -370,25 +533,24 @@ function SceneFile({ scene, onUploaded }: { scene: GalleryScene; onUploaded: (ur
         </label>
       </div>
       {state && (
-        <div className="rounded-xl border border-slate-800 bg-white/50 p-3">
+        <div className="rounded-xl border border-slate-800 bg-white/50 p-4">
           <div className="text-sm font-semibold text-ink">{state.name} <span className="font-normal text-slate-500">· {state.mb.toFixed(1)} MB</span></div>
-          {!state.report && !state.error && <div className="mt-2 flex items-center gap-2 text-xs text-slate-500"><Loader2 size={12} className="animate-spin" />Reading the file…</div>}
+          {!c && !state.error && <div className="mt-2 flex items-center gap-2 text-xs text-slate-500"><Loader2 size={12} className="animate-spin" />Checking the scene…</div>}
           {state.error && <p className="mt-2 text-xs text-red-600">{state.error}</p>}
-          {checks.length > 0 && (
-            <ul className="mt-2 space-y-1">
-              {checks.map((c) => (
-                <li key={c.text} className={cn('flex items-start gap-2 text-xs', c.level === 'ok' ? 'text-emerald-700' : c.level === 'warn' ? 'text-amber-700' : 'text-red-600')}>
-                  {c.level === 'ok' ? <CheckCircle2 size={14} className="mt-px shrink-0" /> : <AlertTriangle size={14} className="mt-px shrink-0" />}{c.text}
-                </li>
-              ))}
-            </ul>
+          {c && (
+            <div className="mt-3 grid gap-4 xl:grid-cols-2">
+              <CheckList title="Recognised" items={c.recognised} empty="Nothing named for the museum yet — see the naming guide" />
+              <CheckList title="Needs fixing" items={c.problems} empty="Nothing — the names all line up" />
+              <CheckList title="Speed" items={c.speed} />
+              <SizeBar size={c.size} />
+            </div>
           )}
-          {state.report && (
-            <div className="mt-3 flex items-center gap-3">
-              <button type="button" onClick={upload} disabled={blocking || state.uploading} className="btn-primary">
+          {c && (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <button type="button" onClick={upload} disabled={c.blocking || state.uploading} className="btn-primary disabled:opacity-45 disabled:cursor-not-allowed">
                 {state.uploading ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}Upload and preview
               </button>
-              <span className="text-xs text-slate-500">{blocking ? 'Fix the red items in Blender first.' : 'Then Save to publish it.'}</span>
+              <span className="text-xs text-slate-500">{c.blocking ? 'Fix the red items and export again first.' : 'Then Save to publish it.'}</span>
             </div>
           )}
         </div>
@@ -397,21 +559,45 @@ function SceneFile({ scene, onUploaded }: { scene: GalleryScene; onUploaded: (ur
   )
 }
 
-function fileChecks(r: SceneFileReport, mb: number): Array<{ level: 'ok' | 'warn' | 'bad'; text: string }> {
-  const out: Array<{ level: 'ok' | 'warn' | 'bad'; text: string }> = []
-  const want = [1, 2, 3, 4, 5, 6]
-  const missing = want.filter((n) => !r.pins.includes(n))
-  out.push(missing.length === 0 ? { level: 'ok', text: 'All six pin spots (PIN_1 … PIN_6)' }
-    : missing.length === 6 ? { level: 'bad', text: 'No pin spots — add empties named PIN_1 … PIN_6' }
-      : { level: 'warn', text: `Missing ${missing.map((n) => `PIN_${n}`).join(', ')} — those pins fall back to the gallery's rows` })
-  out.push({ level: r.triangles > BUDGET.triangles * 2 ? 'bad' : r.triangles > BUDGET.triangles ? 'warn' : 'ok', text: `${r.triangles.toLocaleString()} triangles (aim under ${BUDGET.triangles.toLocaleString()})` })
-  out.push({ level: r.biggestTexture > BUDGET.texture * 2 ? 'bad' : r.biggestTexture > BUDGET.texture ? 'warn' : 'ok', text: r.textures ? `${r.textures} textures, the largest ${r.biggestTexture} px (aim ≤ ${BUDGET.texture})` : 'No textures' })
-  out.push({ level: r.lights > BUDGET.lights ? 'warn' : 'ok', text: `${r.lights} lights (aim ≤ ${BUDGET.lights} — bake the rest)` })
-  out.push({ level: 'ok', text: r.animations.length ? `${r.animations.length} animation${r.animations.length === 1 ? '' : 's'} — they loop: ${r.animations.slice(0, 4).join(', ')}${r.animations.length > 4 ? '…' : ''}` : 'No animations (a still scene)' })
-  out.push({ level: mb > BUDGET.mb ? 'bad' : mb > BUDGET.mb / 2 ? 'warn' : 'ok', text: `${mb.toFixed(1)} MB (aim under ${BUDGET.mb / 2} — compress with gltfpack -cc)` })
-  const keys = Object.keys(r.settings).filter((k) => !k.startsWith('_'))
-  out.push({ level: 'ok', text: keys.length ? `Look settings: ${keys.join(', ')}` : 'No look settings — the gallery defaults' })
-  return out
+function CheckList({ title, items, empty }: { title: string; items: CheckItem[]; empty?: string }) {
+  const tone: Record<CheckItem['level'], string> = { ok: 'text-emerald-700', info: 'text-slate-500', warn: 'text-amber-700', bad: 'text-red-600' }
+  return (
+    <div>
+      <div className="text-[0.6875rem] font-bold uppercase tracking-wide text-slate-500">{title}</div>
+      {items.length === 0 && empty && <p className="mt-1.5 text-xs text-slate-500">{empty}</p>}
+      <ul className="mt-1.5 space-y-1.5">
+        {items.map((it, k) => (
+          <li key={k} className={cn('flex items-start gap-2 text-xs', tone[it.level])}>
+            {it.level === 'ok' ? <CheckCircle2 size={14} className="mt-px shrink-0" /> : it.level === 'info' ? <Info size={14} className="mt-px shrink-0" /> : <AlertTriangle size={14} className="mt-px shrink-0" />}
+            <span>{it.text}{it.fix && <span className="block text-slate-500">{it.fix}</span>}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function SizeBar({ size }: { size: SceneCheck['size'] }) {
+  const parts = [
+    { label: 'Textures', bytes: size.textures, cls: 'bg-[#b07a3a]' },
+    { label: 'Geometry', bytes: size.geometry, cls: 'bg-[#4f6f5a]' },
+    { label: 'Animation', bytes: size.animation, cls: 'bg-[#7a5aa0]' },
+    { label: 'Other', bytes: size.other, cls: 'bg-slate-500' },
+  ]
+  const mb = (b: number) => (b / 1024 / 1024).toFixed(1)
+  return (
+    <div>
+      <div className="text-[0.6875rem] font-bold uppercase tracking-wide text-slate-500">Where the {mb(size.total)} MB goes</div>
+      <div className="mt-2 flex h-3 overflow-hidden rounded-full bg-slate-800">
+        {parts.map((p) => p.bytes > 0 && <div key={p.label} className={p.cls} style={{ width: `${(p.bytes / Math.max(1, size.total)) * 100}%` }} />)}
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-500">
+        {parts.map((p) => (
+          <span key={p.label} className="flex items-center gap-1.5"><span className={cn('h-2 w-2 rounded-full', p.cls)} />{p.label} {mb(p.bytes)} MB</span>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 // ── The live preview: the real Pin Museum, with six pins from the badge catalog ─────────────────────
