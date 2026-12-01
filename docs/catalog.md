@@ -682,8 +682,10 @@ bulk endpoint exists), 8-way concurrency, making it the slowest game to refresh 
   and docs/games.md (Magic section) for how to wire the real sync in once the write-quota
   concern is resolved.
 - **Two schedulers, same route** (since 2026-12-01). **Vercel Cron** (`vercel.json`) is the main one:
-  `/api/cron/sync-prices` at 21:15 UTC — after tcgcsv publishes (~20:05 UTC) — and `/api/cron/stats`
-  at 21:45 UTC. On the Hobby plan each Vercel cron runs once a day, somewhere within its hour. Vercel
+  `/api/cron/sync-prices` at 16:00 UTC (8 AM Pacific in winter, 9 AM in summer — Vercel runs in UTC:
+  a sure morning refresh) and 21:15 UTC (just after tcgcsv publishes, ~20:05 UTC: the day's new
+  prices), and `/api/cron/stats` at 21:45 UTC. The `?run=` on each path only tells the two runs apart
+  in Vercel's list; the route ignores it. On the Hobby plan each Vercel cron runs once a day, somewhere within its hour. Vercel
   sends `Authorization: Bearer <CRON_SECRET>`, and `lib/cronAuth.ts` accepts that as well as
   `x-cron-secret`. **`.github/workflows/sync-prices.yml`** stays as the backup (09:00 + 21:00 UTC,
   `x-cron-secret` from the `CRON_SECRET` repository secret, plus a manual "Run workflow" button).
