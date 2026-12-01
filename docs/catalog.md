@@ -681,16 +681,15 @@ bulk endpoint exists), 8-way concurrency, making it the slowest game to refresh 
   inside the same `Promise.allSettled` — see [§11](#magic-the-gathering--data-source-schema-add-a-set-guide)
   and docs/games.md (Magic section) for how to wire the real sync in once the write-quota
   concern is resolved.
-- **Not a Vercel Cron job** — deliberately, so this works on Vercel plans that don't support
-  sub-daily cron schedules. It's triggered by **`.github/workflows/sync-prices.yml`**, a scheduled
-  GitHub Actions workflow checked into this repo (twice a day, `x-cron-secret` header sourced from a
-  `CRON_SECRET` repository secret) — visible/runnable/auditable from the repo's Actions tab,
-  including a manual "Run workflow" button for on-demand triggers. **Needs a one-time setup**
-  before it actually fires: the workflow file has a placeholder Vercel URL that must be edited to
-  your real deployment, and a `CRON_SECRET` GitHub repository secret matching the one in your
-  Vercel project's env vars — see the comment block at the top of that file. (An external
-  scheduler like cron-job.org would work exactly as well if you'd rather not use GitHub Actions —
-  the route itself doesn't care who calls it, only that the secret matches.)
+- **Two schedulers, same route** (since 2026-12-01). **Vercel Cron** (`vercel.json`) is the main one:
+  `/api/cron/sync-prices` at 21:15 UTC — after tcgcsv publishes (~20:05 UTC) — and `/api/cron/stats`
+  at 21:45 UTC. On the Hobby plan each Vercel cron runs once a day, somewhere within its hour. Vercel
+  sends `Authorization: Bearer <CRON_SECRET>`, and `lib/cronAuth.ts` accepts that as well as
+  `x-cron-secret`. **`.github/workflows/sync-prices.yml`** stays as the backup (09:00 + 21:00 UTC,
+  `x-cron-secret` from the `CRON_SECRET` repository secret, plus a manual "Run workflow" button).
+  GitHub's scheduled runs are best effort: in late November 2026 they ran 4–13 hours late and
+  sometimes not at all, which is why Vercel Cron took over. A repeat run is harmless — it rewrites
+  the same prices.
 - **Portfolio's "Refresh Prices" button** (`components/pages/PortfolioPage.tsx`) no longer
   triggers any live external fetch, and the 30-minute auto-refresh-on-page-load is gone entirely
   — refresh only ever happens on an explicit click (or a price-mode toggle, which reuses the same

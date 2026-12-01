@@ -1,6 +1,7 @@
 name: Sync card prices
 
-# Calls the deployed app's /api/cron/sync-prices route twice a day so the shared Firestore catalog
+# BACKUP since 2026-12-01 — Vercel Cron (vercel.json) is the main scheduler; GitHub runs schedules
+# hours late or not at all. Calls the deployed app's /api/cron/sync-prices route twice a day so the shared Firestore catalog
 # (names/images/set data AND prices — see CLAUDE.md "Cron-Driven Price Sync") stays fresh without
 # anyone needing to click Admin Catalog -> "Sync Card Data" by hand. This replaces relying on an
 # external scheduler (cron-job.org, etc.) with a scheduled workflow checked into this repo, so it's
