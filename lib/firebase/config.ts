@@ -1,5 +1,5 @@
 import { initializeApp, getApps } from 'firebase/app'
-import { getAuth, GoogleAuthProvider } from 'firebase/auth'
+import { getAuth, GoogleAuthProvider, OAuthProvider } from 'firebase/auth'
 import { getFirestore } from 'firebase/firestore'
 
 // Google sign-in's helper page on our own address (www.tcghaven.org/__/auth/…, forwarded to Firebase
@@ -25,6 +25,12 @@ const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0
 export const auth = getAuth(app)
 export const db = getFirestore(app)
 export const googleProvider = new GoogleAuthProvider()
+/** Sign in with Apple on the website (Apple's pop-up). The iPhone app uses Apple's own sheet instead
+ *  (lib/nativeApp.ts nativeAppleCredential). Needs Apple switched on in Firebase with a Services ID
+ *  and key — docs/ios-app.md "Sign in with Apple". */
+export const appleProvider = new OAuthProvider('apple.com')
+appleProvider.addScope('email')
+appleProvider.addScope('name')
 
 // Anyone signed in whose uid matches this is treated as the catalog admin (Admin Catalog page,
 // nav link visibility). Real enforcement is Firestore/Storage security rules, not this check —

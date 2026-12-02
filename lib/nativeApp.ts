@@ -81,18 +81,42 @@ export async function nativeGoogleIdToken(): Promise<string | null> {
   }
 }
 
-/** Sign in with Apple in the app (Apple's own sheet): the token and its nonce, for the site to
- *  sign in to Firebase with (OAuthProvider('apple.com').credential({ idToken, rawNonce })). */
-export async function nativeAppleCredential(): Promise<{ idToken: string; rawNonce: string } | null> {
+/** What Apple's sheet hands back: the token and its nonce, for the site to sign in to Firebase with
+ *  (OAuthProvider('apple.com').credential({ idToken, rawNonce })); the person's name — Apple only
+ *  gives it the very first time they use Sign in with Apple here; and the one-time authorization code,
+ *  which is what revokes the sign-in when the account is deleted (nativeRevokeApple). */
+export interface AppleSheetResult { idToken: string; rawNonce: string; displayName: string | null; authorizationCode: string | null }
+
+/** Sign in with Apple in the app (Apple's own sheet). null = the person closed it.
+ *  `forDeleting`: also signs in the plugin's own native Firebase session, which is what Firebase's iOS
+ *  SDK revokes Apple tokens through (Auth.auth().revokeToken) — undone by nativeRevokeApple. Every
+ *  other sign-in skips it (capacitor.config.ts skipNativeAuth): the site's web SDK holds the session. */
+export async function nativeAppleCredential(forDeleting = false): Promise<AppleSheetResult | null> {
   const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication')
   try {
-    const res = await FirebaseAuthentication.signInWithApple()
+    const res = await FirebaseAuthentication.signInWithApple(forDeleting ? { skipNativeAuth: false } : undefined)
     const idToken = res.credential?.idToken, rawNonce = res.credential?.nonce
     if (!idToken || !rawNonce) throw new Error('Apple didn’t return a sign-in token.')
-    return { idToken, rawNonce }
+    return {
+      idToken, rawNonce,
+      displayName: res.user?.displayName?.trim() || null,
+      authorizationCode: res.credential?.authorizationCode ?? null,
+    }
   } catch (e) {
     if (cancelled(e)) return null
     throw e
+  }
+}
+
+/** Account deletion, in the app: tells Apple to forget the sign-in (App Review guideline 5.1.1 —
+ *  "revoke tokens"), then ends the native session nativeAppleCredential(true) started.
+ *  null = no code to revoke with: only ends that session. */
+export async function nativeRevokeApple(authorizationCode: string | null): Promise<void> {
+  const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication')
+  try {
+    if (authorizationCode) await FirebaseAuthentication.revokeAccessToken({ token: authorizationCode })
+  } finally {
+    await FirebaseAuthentication.signOut().catch(() => {})
   }
 }
 

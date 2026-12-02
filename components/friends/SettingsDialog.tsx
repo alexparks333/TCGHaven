@@ -75,7 +75,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
 
   if (!user) return null
   if (deleting) return <RequestDelete onCancel={() => setDeleting(false)} onClose={onClose} />
-  const google = user.providerData.some((p) => p.providerId === 'google.com')
+  // How this account signs in, in words (Apple's "Hide My Email" shows as the relay address it is)
+  const signInWith = user.providerData.some((p) => p.providerId === 'apple.com') ? 'Apple'
+    : user.providerData.some((p) => p.providerId === 'google.com') ? 'Google' : null
 
   async function saveUsername() {
     if (!me || !user) return
@@ -187,7 +189,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <input ref={photoInput} type="file" accept="image/png,image/jpeg,image/webp,image/heic" hidden onChange={(e) => changePhoto(e.target.files?.[0])} />
             <div className="min-w-0 flex-1">
               <div className="text-sm font-bold text-ink truncate">{me?.displayName ?? user.displayName ?? 'Collector'}</div>
-              <div className="text-xs text-slate-500 truncate">{google ? 'Signed in with Google' : 'Signed in with email'}</div>
+              <div className="text-xs text-slate-500 truncate">{signInWith ? `Signed in with ${signInWith}` : 'Signed in with email'}</div>
               {photoBlocked ? (
                 <div className="mt-1 text-[0.6875rem] text-amber-700">Your profile photo was removed by TCG Haven staff, and photos are turned off for your account.</div>
               ) : (
@@ -310,7 +312,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               <div className={row}>
                 <UserRound size={16} className="text-slate-500 shrink-0" />
                 <span className="text-sm text-slate-400 w-20 shrink-0">Sign-in</span>
-                <span className="text-sm font-semibold text-ink truncate">{google ? 'Google' : 'Email and password'}</span>
+                <span className="text-sm font-semibold text-ink truncate">{signInWith ?? 'Email and password'}</span>
               </div>
             </div>
           </section>

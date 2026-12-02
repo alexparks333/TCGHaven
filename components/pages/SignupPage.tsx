@@ -10,9 +10,10 @@ import { useAuth } from '@/components/auth/AuthProvider'
 import { afterSignIn, nextQuery } from '@/lib/authRedirect'
 import { friendlyAuthError } from '@/lib/auth-errors'
 import { LogoFrames } from '@/components/LogoFrames'
+import { AppleButton } from '@/components/auth/AppleButton'
 
 export default function SignupPage() {
-  const { signUp, signInWithGoogle, verifyPasscode } = useAuth()
+  const { signUp, signInWithGoogle, signInWithApple, verifyPasscode } = useAuth()
   const router = useRouter()
   const [passcodeVerified, setPasscodeVerified] = useState(false)
   const [passcode, setPasscode] = useState('')
@@ -31,6 +32,7 @@ export default function SignupPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
+  const [appleLoading, setAppleLoading] = useState(false)
 
   const suggested = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 20)
   const handle = usernameEdited ? username : suggested
@@ -90,6 +92,21 @@ export default function SignupPage() {
     }
   }
 
+  async function handleApple() {
+    setError('')
+    setAppleLoading(true)
+    try {
+      // The username and name typed below are used for a new Apple account too (Apple often shares no name)
+      if (validHandle && free !== false) wantUsername(validHandle)
+      await signInWithApple(name)
+      router.replace(afterSignIn())
+    } catch (err: unknown) {
+      setError(friendlyAuthError(err))
+    } finally {
+      setAppleLoading(false)
+    }
+  }
+
   return (
     <div className="min-h-screen flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
@@ -138,6 +155,8 @@ export default function SignupPage() {
           </form>
         ) : (
           <>
+            <AppleButton onClick={handleApple} loading={appleLoading} disabled={googleLoading} />
+
             {/* Google */}
             <button
               onClick={handleGoogle}

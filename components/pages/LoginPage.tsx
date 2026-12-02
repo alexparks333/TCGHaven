@@ -9,15 +9,17 @@ import { useAuth } from '@/components/auth/AuthProvider'
 import { afterSignIn, nextQuery } from '@/lib/authRedirect'
 import { friendlyAuthError } from '@/lib/auth-errors'
 import { LogoFrames } from '@/components/LogoFrames'
+import { AppleButton } from '@/components/auth/AppleButton'
 
 export default function LoginPage() {
-  const { signIn, signInWithGoogle } = useAuth()
+  const { signIn, signInWithGoogle, signInWithApple } = useAuth()
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
+  const [appleLoading, setAppleLoading] = useState(false)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -46,6 +48,19 @@ export default function LoginPage() {
     }
   }
 
+  async function handleApple() {
+    setError('')
+    setAppleLoading(true)
+    try {
+      await signInWithApple()
+      router.replace(afterSignIn())
+    } catch (err: unknown) {
+      setError(friendlyAuthError(err))
+    } finally {
+      setAppleLoading(false)
+    }
+  }
+
   return (
     <div className="min-h-screen flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
@@ -57,6 +72,8 @@ export default function LoginPage() {
           <h1><img src="/logo-text.webp" alt="TCGHaven" className="w-56 h-auto object-contain" /></h1>
           <p className="text-slate-500 text-sm mt-1">Sign in to your collection</p>
         </div>
+
+        <AppleButton onClick={handleApple} loading={appleLoading} disabled={googleLoading} />
 
         {/* Google */}
         <button

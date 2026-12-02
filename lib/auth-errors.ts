@@ -30,7 +30,9 @@ export function friendlyAuthError(err: unknown): string {
     case 'auth/unauthorized-domain':
       return 'This domain is not authorized. Add localhost to Firebase → Authentication → Settings → Authorized domains.'
     case 'auth/operation-not-allowed':
-      return 'Google sign-in is not enabled. Enable it in Firebase → Authentication → Sign-in method.'
+      return 'This sign-in method isn’t switched on yet. Try another way to sign in.'
+    case 'auth/account-exists-with-different-credential':
+      return 'This email already has a TCGHaven account. Sign in the way you did before (Google or your password).'
     case 'auth/network-request-failed':
       return 'Network error. Check your internet connection.'
     default:

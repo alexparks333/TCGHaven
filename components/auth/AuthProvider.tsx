@@ -9,14 +9,16 @@ import {
   signInWithPopup,
   signInWithCredential,
   GoogleAuthProvider,
+  OAuthProvider,
+  type UserCredential,
   signOut as firebaseSignOut,
   updateProfile,
   deleteUser,
   getAdditionalUserInfo,
 } from 'firebase/auth'
 import { doc, getDoc } from 'firebase/firestore'
-import { auth, db, googleProvider } from '@/lib/firebase/config'
-import { inApp, nativeGoogleIdToken } from '@/lib/nativeApp'
+import { auth, db, googleProvider, appleProvider } from '@/lib/firebase/config'
+import { inApp, nativeGoogleIdToken, nativeAppleCredential } from '@/lib/nativeApp'
 import { loadCards, loadCardChanges } from '@/lib/firebase/db'
 import { readInventoryCache, writeInventoryCache, clearInventoryCache, INVENTORY_FULL_SYNC_EVERY_MS } from '@/lib/inventoryCache'
 import type { Card } from '@/lib/types'
@@ -34,6 +36,8 @@ interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<void>
   signUp: (email: string, password: string, displayName: string) => Promise<void>
   signInWithGoogle: () => Promise<void>
+  /** `name`: the display name typed on the sign-up page, for a new account Apple gives no name for */
+  signInWithApple: (name?: string) => Promise<void>
   signOut: () => Promise<void>
   verifyPasscode: (code: string) => Promise<boolean>
 }
@@ -144,13 +148,38 @@ const signInWithGoogle = async () => {
   } else {
     result = await signInWithPopup(auth, googleProvider)
   }
+  await refuseUninvited(result)
+}
+
+// Google's and Apple's sign-ins create the account before we can step in — a new account made
+// without a valid invite code is undone at once rather than left ungated.
+async function refuseUninvited(result: UserCredential) {
   const isNewUser = getAdditionalUserInfo(result)?.isNewUser ?? false
   if (isNewUser && sessionStorage.getItem(PASSCODE_VERIFIED_KEY) !== '1') {
-    // Google's popup already created the account before we can intervene — since this wasn't
-    // gated by a valid invite code, undo it immediately rather than leaving an ungated account.
     await deleteUser(result.user).catch(() => firebaseSignOut(auth))
     throw new Error('An invite code is required to create a new account — enter it on the signup page first.')
   }
+  return isNewUser
+}
+
+// Sign in with Apple (App Store guideline 4.8: an app offering Google sign-in must offer it too).
+// The app uses Apple's own sheet; the website Apple's pop-up. Someone may choose "Hide My Email" —
+// their address is then a private relay (…@privaterelay.appleid.com) that forwards to them.
+const signInWithApple = async (name?: string) => {
+  let result: UserCredential
+  let appleName: string | null = null
+  if (inApp()) {
+    const apple = await nativeAppleCredential()
+    if (!apple) throw Object.assign(new Error('Apple sign-in was closed.'), { code: 'auth/popup-closed-by-user' })
+    appleName = apple.displayName
+    result = await signInWithCredential(auth, new OAuthProvider('apple.com').credential({ idToken: apple.idToken, rawNonce: apple.rawNonce }))
+  } else {
+    result = await signInWithPopup(auth, appleProvider)
+  }
+  const isNewUser = await refuseUninvited(result)
+  // Apple shares the name only on the first sign-in, and never through Firebase's account — keep it
+  const displayName = (appleName || name || '').trim()
+  if (isNewUser && displayName && !result.user.displayName) await updateProfile(result.user, { displayName }).catch(() => {})
 }
 
 const signOut = async () => {
@@ -241,7 +270,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // One value per change of the four states — the actions are module functions (never change)
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, dataLoading, dataProgress, signIn, signUp, signInWithGoogle, signOut, verifyPasscode }),
+    () => ({ user, loading, dataLoading, dataProgress, signIn, signUp, signInWithGoogle, signInWithApple, signOut, verifyPasscode }),
     [user, loading, dataLoading, dataProgress],
   )
 

@@ -4,9 +4,10 @@ import {
 import {
   type User, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser,
   sendSignInLinkToEmail, isSignInWithEmailLink, checkActionCode, ActionCodeOperation, GoogleAuthProvider,
+  OAuthProvider, revokeAccessToken,
 } from 'firebase/auth'
-import { inApp, nativeGoogleIdToken } from '../nativeApp'
-import { auth, db, googleProvider, ADMIN_UID } from './config'
+import { inApp, nativeGoogleIdToken, nativeAppleCredential, nativeRevokeApple } from '../nativeApp'
+import { auth, db, googleProvider, appleProvider, ADMIN_UID } from './config'
 
 // Delete my account (Settings) — required for the App Store (apps with sign-up must offer it).
 // Runs as the user (this app has no server admin SDK), so firestore.rules must let an owner delete
@@ -19,8 +20,9 @@ import { auth, db, googleProvider, ADMIN_UID } from './config'
 //
 // Two factors before anything is deleted (2026-11-04): Settings only emails a confirmation link
 // (sendDeleteEmail); the link's page (/confirm-delete) checks it was sent to this account's inbox
-// and asked for on this device in the last hour (checkDeleteLink), then needs the password or
-// Google sign-in again (confirmIdentity) right before deleting.
+// and asked for on this device in the last hour (checkDeleteLink), then needs the password, Google
+// or Apple sign-in again (confirmIdentity) right before deleting. An Apple sign-in is also revoked
+// with Apple, as App Review requires (guideline 5.1.1(v)) — the re-sign-in hands over what revokes it.
 // Old invite_codes can't be found by owner (rules forbid listing); they map a code to a uid that
 // no longer exists, which /invite already treats as not found.
 
@@ -65,12 +67,40 @@ export function canDeleteAccount(user: User): string | null {
   return null
 }
 
+/** How this account signs in, for the delete pages' wording and confirmIdentity */
+export function signInKind(user: User): 'password' | 'apple' | 'google' {
+  if (user.providerData.some((p) => p.providerId === 'password')) return 'password'
+  if (user.providerData.some((p) => p.providerId === 'apple.com')) return 'apple'
+  return 'google'
+}
+
+/** Tells Apple to forget this account's Sign in with Apple — run right before the account goes */
+export type RevokeApple = () => Promise<void>
+
 /** Signs the user in again (Firebase only deletes a sign-in made in the last few minutes). Done
- *  first, so a wrong password or a closed popup leaves everything as it was. */
-export async function confirmIdentity(user: User, password?: string): Promise<void> {
-  if (user.providerData.some((p) => p.providerId === 'password')) {
+ *  first, so a wrong password or a closed popup leaves everything as it was. For an Apple account,
+ *  returns what revokes its Apple sign-in (pass it to deleteAccount). */
+export async function confirmIdentity(user: User, password?: string): Promise<RevokeApple | null> {
+  const kind = signInKind(user)
+  if (kind === 'password') {
     if (!password) throw new Error('Enter your password.')
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email ?? '', password))
+  } else if (kind === 'apple') {
+    if (inApp()) {
+      // Apple's sheet, also signing in the native session the revoke goes through (lib/nativeApp.ts)
+      const apple = await nativeAppleCredential(true)
+      if (!apple) throw Object.assign(new Error('Apple sign-in was closed.'), { code: 'auth/popup-closed-by-user' })
+      try {
+        await reauthenticateWithCredential(user, new OAuthProvider('apple.com').credential({ idToken: apple.idToken, rawNonce: apple.rawNonce }))
+      } catch (e) {
+        await nativeRevokeApple(null).catch(() => {}) // only ends the native session
+        throw e
+      }
+      return () => nativeRevokeApple(apple.authorizationCode)
+    }
+    const result = await reauthenticateWithPopup(user, appleProvider)
+    const token = OAuthProvider.credentialFromResult(result)?.accessToken
+    return token ? () => revokeAccessToken(auth, token) : null
   } else if (inApp()) {
     // the iPhone app: Google's native sheet (its web popup is blocked there)
     const idToken = await nativeGoogleIdToken()
@@ -79,9 +109,10 @@ export async function confirmIdentity(user: User, password?: string): Promise<vo
   } else {
     await reauthenticateWithPopup(user, googleProvider)
   }
+  return null
 }
 
-export async function deleteAccount(user: User, onStep: (s: DeleteStep) => void): Promise<void> {
+export async function deleteAccount(user: User, onStep: (s: DeleteStep) => void, revokeApple?: RevokeApple | null): Promise<void> {
   const blocked = canDeleteAccount(user)
   if (blocked) throw new Error(blocked)
   const uid = user.uid
@@ -117,6 +148,9 @@ export async function deleteAccount(user: User, onStep: (s: DeleteStep) => void)
     doc(db, 'shared_cardex', uid), doc(db, 'shared_badges', uid), doc(db, 'user_stats', uid),
     ...days.map((d) => doc(db, 'usage_days', `${d}_${uid}`)),
   ])
+  // Apple forgets the sign-in (while the account still exists — the revoke needs it). Never blocks
+  // the deletion: everything else is already gone, and the person asked for that.
+  if (revokeApple) await revokeApple().catch((e) => console.warn('Revoking the Apple sign-in failed:', e))
   await deleteUser(auth.currentUser ?? user)
   // This device's copies kept per account (badges, prices, seen requests — keys carry the uid).
   // The inventory copy is cleared by AuthProvider when the sign-in ends.

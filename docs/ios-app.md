@@ -180,7 +180,7 @@ _2026-11-08: steps 1–2 done on the new Mac (Xcode 27.2; `xcodebuild -runFirstL
 | # | What | Who | Notes |
 |---|---|---|---|
 | 1 | **Test on the real iPhone** — pin book smoothness, everything in step 6 | Claude, with your phone | Fix whatever shows up |
-| 2 | **Sign in with Apple** (required by Apple rule 4.8 because Google sign-in is offered) | You: Apple Developer portal + Firebase console (Claude walks you through it). Claude: buttons on login/sign-up/Settings, the delete-account re-check | Native app needs only the capability + Apple enabled in Firebase. The **website** also needs a Services ID + key (`.p8` → Firebase console and 1Password, never chat). Apple also requires **revoking the Apple token when an account is deleted** — add to `deleteAccount` |
+| 2 | **Sign in with Apple** (required by Apple rule 4.8 because Google sign-in is offered) | Code done 2026-12-02 (below). You: the Apple portal + Firebase steps in [Sign in with Apple](#sign-in-with-apple) | Then Claude flips `APPLE_SIGN_IN_READY` and tests it |
 | 3 | **Universal links** — tcghaven.org links open the app | Claude; you look up your **Team ID** (developer.apple.com → Membership) | Serve `/.well-known/apple-app-site-association`, add the Associated Domains capability (`applinks:www.tcghaven.org`, `applinks:tcghaven.org`), handle opened links with `@capacitor/app`. **Needed before submission:** the delete-account email link must open in the app, or App Review can't finish deleting an account |
 | 4 | **Push notifications** — built 2026-11-19 for friend requests + accepted (`docs/push-notifications.md`); still to do: the APNs key, `FIREBASE_SERVICE_ACCOUNT`, `npx cap sync ios` + a build. Later maybe: a badge tier unlocked, big price moves | You: APNs key in the Apple portal → Firebase Cloud Messaging. Claude: the rest | Needs a server-side sender (a Vercel route with a Firebase service account — a new secret, set in Vercel, never in chat) and per-device tokens in Firestore (+ rules). Design together first |
 | 5 | **Share sheet buttons** — your profile, Pin Display, friend QR | Claude | `shareLink()` is ready |
@@ -190,6 +190,47 @@ _2026-11-08: steps 1–2 done on the new Mac (Xcode 27.2; `xcodebuild -runFirstL
 | 9 | **App Store Connect listing** | You (Claude drafts the text) | App record (name, bundle ID `com.alexhparks.tcghaven`), description, keywords, category, age rating, privacy answers (email, name, collection data, user ID; no tracking, no ads), support URL, privacy URL `https://www.tcghaven.org/privacy`, screenshots |
 | 10 | **Demo account for App Review** | You | Sign-up is invite-only, so reviewers need a ready-made account (entered in App Store Connect) |
 | 11 | **TestFlight → submit for review** | You (Xcode → Product → Archive → Distribute) | |
+
+### Sign in with Apple
+
+**Built 2026-12-02** (hidden until the setup below is done — `APPLE_SIGN_IN_READY` in
+`components/auth/AppleButton.tsx`):
+- "Continue with Apple" on the login and sign-up pages, above Google (black, Apple's logo — Apple's
+  design rules). The website uses Apple's pop-up; the app uses Apple's own sheet
+  (`nativeAppleCredential`), so **no new app build is needed** — the Sign in with Apple capability
+  is already in the Xcode project.
+- New accounts still need an invite code (`refuseUninvited`, shared with Google). Apple shares a
+  name only the first time, so the sign-up page's typed name is used when Apple gives none, and a
+  "Hide My Email" relay address (`…@privaterelay.appleid.com`) is never turned into a name.
+- Settings shows "Signed in with Apple". Deleting an account signs in with Apple once more, and
+  **revokes the Apple sign-in** before the account goes (App Review 5.1.1(v)): in the app through
+  the plugin's native session (`nativeAppleCredential(true)` → `nativeRevokeApple`), on the website
+  with `revokeAccessToken`. A failed revoke never stops the deletion.
+- An email that already has a Google or password account gets "Sign in the way you did before"
+  (Firebase keeps one account per email).
+
+**The setup (you, about 20 minutes).** Never paste the key into chat — it goes straight into
+Firebase and 1Password.
+1. **developer.apple.com → Certificates, IDs & Profiles → Identifiers:** open the App ID
+   `com.alexhparks.tcghaven` and check **Sign in with Apple** is ticked (Xcode's capability should
+   have done it).
+2. **Identifiers → + → Services IDs:** description "TCGHaven web", identifier
+   `com.alexhparks.tcghaven.web`. Register, open it, tick **Sign in with Apple → Configure**:
+   primary App ID `com.alexhparks.tcghaven`; **Domains** `tcghaven-85a34.firebaseapp.com`,
+   `www.tcghaven.org`; **Return URLs** `https://tcghaven-85a34.firebaseapp.com/__/auth/handler`,
+   `https://www.tcghaven.org/__/auth/handler`. Save.
+3. **Keys → +:** name "TCGHaven Sign in with Apple", tick **Sign in with Apple → Configure** →
+   primary App ID `com.alexhparks.tcghaven`. Register and **download the `.p8` file — Apple lets
+   you download it only once.** Save it in 1Password with its **Key ID**. Your **Team ID** is under
+   Membership.
+4. **Services → Sign in with Apple for Email Communication → Configure:** add the address Firebase
+   sends from, `noreply@tcghaven-85a34.firebaseapp.com` — without it, people who chose "Hide My Email"
+   never get the delete-account email.
+5. **Firebase console → Authentication → Sign-in method → Add new provider → Apple:** Enable;
+   Services ID `com.alexhparks.tcghaven.web`; under "OAuth code flow": Team ID, Key ID and the
+   `.p8` file's contents (paste from 1Password into Firebase). Save.
+6. Tell Claude: it switches the button on, and you try it on the website and in the app (a
+   throwaway Apple ID is best for the delete test).
 
 ### ❓ Decisions to make
 

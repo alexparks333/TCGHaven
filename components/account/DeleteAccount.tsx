@@ -8,7 +8,7 @@ import { useAuth } from '@/components/auth/AuthProvider'
 import { useFriends } from '@/components/friends/FriendsProvider'
 import { useStore } from '@/lib/store'
 import {
-  canDeleteAccount, cancelDeleteRequest, checkDeleteLink, confirmIdentity, deleteAccount, sendDeleteEmail,
+  canDeleteAccount, cancelDeleteRequest, checkDeleteLink, confirmIdentity, deleteAccount, sendDeleteEmail, signInKind,
   type DeleteStep,
 } from '@/lib/firebase/deleteAccount'
 import { useSoldCards } from '@/lib/soldCards'
@@ -16,7 +16,7 @@ import { useSoldCards } from '@/lib/soldCards'
 // Deleting an account takes two factors (lib/firebase/deleteAccount.ts):
 //   RequestDelete (Settings)      — what goes, type your username, and we email a confirmation link
 //   ConfirmDelete (/confirm-delete) — the link checked (your inbox, this device, within the hour),
-//                                     then your password / Google sign-in, then it's deleted
+//                                     then your password / Google / Apple sign-in, then it's deleted
 // Nothing is deleted before the very last button.
 
 const STEP_LABEL: Record<DeleteStep, string> = {
@@ -110,7 +110,7 @@ export function RequestDelete({ onCancel, onClose }: { onCancel: () => void; onC
               <p className="mt-1 text-[0.8125rem]">
                 We sent a confirmation link to <b className="text-ink">{maskEmail(user.email ?? '')}</b>. Open it
                 on <b className="text-ink">this device</b> within an hour — you’ll confirm with your
-                {user.providerData.some((p) => p.providerId === 'password') ? ' password' : ' Google sign-in'} there.
+                {KIND_WORDS[signInKind(user)]} there.
                 Nothing has been deleted.
               </p>
             </div>
@@ -149,7 +149,10 @@ export function RequestDelete({ onCancel, onClose }: { onCancel: () => void; onC
   )
 }
 
-// Step 2, the emailed link's page: the link checked, then the password / Google sign-in, then gone
+// "…you'll confirm with your ___ there"
+const KIND_WORDS = { password: ' password', google: ' Google sign-in', apple: ' Apple sign-in' } as const
+
+// Step 2, the emailed link's page: the link checked, then the password / Google / Apple sign-in, then gone
 export function ConfirmDelete() {
   const { user, loading } = useAuth()
   const router = useRouter()
@@ -168,7 +171,8 @@ export function ConfirmDelete() {
     return () => { cancelled = true }
   }, [user, loading])
 
-  const usesPassword = !!user?.providerData.some((p) => p.providerId === 'password')
+  const kind = user ? signInKind(user) : 'password'
+  const usesPassword = kind === 'password'
 
   async function run() {
     if (!user || step || (usesPassword && !password)) return
@@ -176,15 +180,15 @@ export function ConfirmDelete() {
     setStep('confirming')
     let reached = 'confirming' as DeleteStep
     try {
-      await confirmIdentity(user, usesPassword ? password : undefined)
-      await deleteAccount(user, (s) => { reached = s; setStep(s) })
+      const revokeApple = await confirmIdentity(user, usesPassword ? password : undefined)
+      await deleteAccount(user, (s) => { reached = s; setStep(s) }, revokeApple)
       router.replace('/login')
     } catch (e) {
       setStep(null)
       const code = (e as { code?: string })?.code ?? ''
       setError(
         code === 'auth/wrong-password' || code === 'auth/invalid-credential' ? 'That password isn’t right.'
-        : code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' ? 'Google sign-in was closed — nothing was deleted.'
+        : code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' ? `${kind === 'apple' ? 'Apple' : 'Google'} sign-in was closed — nothing was deleted.`
         : code === 'auth/too-many-requests' ? 'Too many tries — wait a few minutes and try again.'
         // the profile step is all-or-nothing and goes first: a failure there deleted nothing
         : reached === 'profile' ? 'Couldn’t delete your account — nothing was deleted. Try again in a moment.'
@@ -222,7 +226,7 @@ export function ConfirmDelete() {
                 <input type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setError('') }} disabled={busy} className={input} />
               </label>
             ) : (
-              <p className="text-xs text-slate-500">You’ll sign in with Google once more.</p>
+              <p className="text-xs text-slate-500">You’ll sign in with {kind === 'apple' ? 'Apple' : 'Google'} once more.</p>
             )}
             {error && <p className="text-xs text-red-600">{error}</p>}
             <button type="submit" disabled={busy || (usesPassword && !password)} className={dangerButton}>

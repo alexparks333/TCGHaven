@@ -144,6 +144,11 @@ export async function usernameFree(raw: string): Promise<boolean | null> {
   try { return !(await getDoc(doc(db, 'usernames', name))).exists() } catch { return null }
 }
 
+/** The part of an email before the @ — none for Apple's "Hide My Email" relay addresses
+ *  (x7k2q9…@privaterelay.appleid.com), which are random letters, not a name */
+const emailName = (email: string | null | undefined) =>
+  !email || /@privaterelay\.appleid\.com$/i.test(email) ? '' : email.split('@')[0]
+
 /**
  * Makes sure the signed-in user has a profile (creating one with a free username the first
  * time) and keeps its name/photo in step with their account. Returns the profile.
@@ -151,7 +156,7 @@ export async function usernameFree(raw: string): Promise<boolean | null> {
 export async function ensureProfile(user: User): Promise<Profile> {
   const ref = doc(db, 'profiles', user.uid)
   const snap = await getDoc(ref)
-  const displayName = user.displayName || user.email?.split('@')[0] || 'Collector'
+  const displayName = user.displayName || emailName(user.email) || 'Collector'
   const photoURL = user.photoURL ?? ''
   if (snap.exists()) {
     const d = snap.data()
@@ -171,7 +176,7 @@ export async function ensureProfile(user: User): Promise<Profile> {
   // The username they picked on the sign-up page (wantUsername), when it's still free; otherwise
   // one made from their name, with digits added if it's taken (they can change it in Settings)
   const wanted = takeWantedUsername()
-  let base = slugify(user.displayName || '') || slugify(user.email?.split('@')[0] || '') || 'collector'
+  let base = slugify(user.displayName || '') || slugify(emailName(user.email)) || 'collector'
   if (base.length < 3) base = (base + 'collector').slice(0, 15)
   for (let attempt = wanted ? -1 : 0; attempt < 6; attempt++) {
     const username = attempt === -1 ? wanted! : attempt === 0 ? base : `${base}${Math.floor(Math.random() * (attempt < 3 ? 1000 : 100000))}`
