@@ -8,7 +8,7 @@ import Link from 'next/link'
 export const metadata: Metadata = { title: 'Privacy Policy · TCGHaven' }
 
 const CONTACT_EMAIL = 'support@tcghaven.org'
-const UPDATED = 'November 20, 2026'
+const UPDATED = 'December 3, 2026'
 
 export default function Page() {
   return (
@@ -26,12 +26,15 @@ export default function Page() {
 
         <Section title="What we keep">
           <ul className="list-disc pl-5 space-y-1.5">
-            <li><b className="text-ink">Your account:</b> your email address and name, and your profile photo if you sign in with Google or Apple.</li>
+            <li><b className="text-ink">Your account:</b> your email address and name, and your profile photo if you sign in with Google. If you sign in with Apple and choose <i>Hide My Email</i>, we only ever see Apple’s private relay address.</li>
             <li><b className="text-ink">Your collection:</b> the cards you add, with the details you enter (condition, quantity, purchase price and date, grade, groups), cards you’ve sold, and your personal collections.</li>
             <li><b className="text-ink">Your profile:</b> your @username, bio, privacy choices, the badges you’ve earned and your Pin Display.</li>
             <li><b className="text-ink">Your friends:</b> the friend requests you send and receive.</li>
             <li><b className="text-ink">Your settings:</b> such as filters, so they match on every device.</li>
-            <li><b className="text-ink">Support messages:</b> when you send us a report from the Support page — a missing card or a request for help — what you wrote, the email address to reply to, your name, and whether it came from the app or the website. Only TCGHaven staff can read them, to answer you and fix the problem.</li>
+            <li><b className="text-ink">Notifications:</b> if you allow them, a code for each of your phones so we can tell you about friend requests. Signing out removes that phone’s code.</li>
+            <li><b className="text-ink">Haven Premium:</b> if you subscribe, whether your subscription is active, its plan and renewal date. We never see your card or bank details — see “Payments” below.</li>
+            <li><b className="text-ink">Creator content:</b> if you’re a TCGHaven creator, the pictures, books and pins you publish are public, like a website.</li>
+            <li><b className="text-ink">Support messages:</b> when you send us a report from the Support page — a missing card or a request for help — what you wrote, the email address to reply to, your name, whether it came from the app or the website, and any pictures you attach. Only TCGHaven staff can read them, to answer you and fix the problem.</li>
           </ul>
         </Section>
 
@@ -44,10 +47,28 @@ export default function Page() {
         </Section>
 
         <Section title="Who processes it">
-          Your data is stored with Google Firebase (sign-in, database and file storage) and the app is
-          hosted by Vercel. They process it only to run TCGHaven. Card details and prices come from
+          Your data is stored with Google Firebase (sign-in, database, file storage and notifications)
+          and the app is hosted by Vercel. They process it only to run TCGHaven. Payments are handled
+          as described below. Card details and prices come from
           public card databases; those requests are made by our server and carry nothing about you.
           Links to stores such as eBay open their own sites, under their own privacy policies.
+        </Section>
+
+        <Section title="The card scanner">
+          The camera picture never leaves your phone. Your phone reads the card’s text (and a slab’s
+          barcode) and works out a string of numbers describing the picture; only those are sent to our
+          server to look the card up, then thrown away. We count how many scans you do each month
+          (free accounts get a monthly number of scans). Only the cards you choose to add are saved,
+          like adding them by hand.
+        </Section>
+
+        <Section title="Payments">
+          Haven Premium is paid through Apple (in the iPhone app), Google Play (in the Android app) or
+          Stripe (on the website), each under its own privacy policy. RevenueCat keeps track of who
+          has an active subscription across all three, using an anonymous account number — not your
+          name or email. Payment details go straight to Apple, Google or Stripe; TCGHaven never sees
+          or stores them. Manage or cancel your subscription in your Apple or Google account, or on the
+          website under Haven Premium.
         </Section>
 
         <Section title="Usage statistics">
@@ -74,7 +95,10 @@ export default function Page() {
         <Section title="Deleting your account">
           Open your profile, tap the ⚙️ Settings, then <b className="text-ink">Delete account</b>. This
           permanently deletes your collection, sold cards, collections, profile, username, badges,
-          friends, usage statistics and sign-in. It can’t be undone.
+          friends, usage statistics, notification codes and sign-in, and if you signed in with Apple, it
+          also tells Apple to disconnect TCGHaven from your Apple ID. It can’t be undone. A Haven
+          Premium subscription bought through Apple or Google must be cancelled there — deleting your
+          account doesn’t stop the store from renewing it. You can also email us to delete your account.
         </Section>
 
         <Section title="Children">
