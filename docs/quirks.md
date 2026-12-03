@@ -239,9 +239,12 @@ server — the browser never downloads raw history:
   by each sync. Four past days per game instead of 13 months of every owned set (2026-11-01: that
   pattern re-downloaded every set's months every 15 minutes per server instance, growing each
   month — at scale the biggest bill in the app, and a memory crash). Don't move baselines back
-  onto month docs. A day's file is its last sync (~21:00 UTC), so a window takes the close nearest
-  its cutoff — up to 12h after it counts (yesterday's close is "24h ago"; before 2026-11-25 the
-  24h baseline was ~37h old for half of every day). A graded-priced slab's "first" reads only days
+  onto month docs. Windows count **publications**, not clock hours (2026-12-03): tcgcsv publishes once a
+  day (~20:05 UTC) and a day's file is its last sync, so a file saved before 20:00 UTC holds the day
+  before's prices (`dataDayOf`). The 24h baseline is the newest file whose data day is before the
+  data day of the prices shown now. (Before, it was measured from the clock with a 12h allowance:
+  from ~09:00 to ~21:15 UTC every day the "24h" baseline WAS the prices shown — $0.00 on every card.
+  Before 2026-11-25 it was ~37h old for half of every day.) A graded-priced slab's "first" reads only days
   since the graded history began (2026-11-18), the newest 20 logged days. Days with no file are
   remembered apart from the 60 cached files, so they never push a real one out.
   `scripts/backfill-daily-prices.mjs` rebuilds both from the month docs (`--from` required, see above).

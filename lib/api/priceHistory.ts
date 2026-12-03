@@ -268,12 +268,15 @@ const BASELINE_WINDOWS = { d1: 1, d7: 7, d30: 30, d365: 365 } as const
 // or a card unpriced that day) — the "latest price at or before" the month-doc series gives.
 const LOOKBACK_DAYS = 3
 
-// A day's file is that day's LAST sync (~21:00 UTC), so "at or before the cutoff" alone skipped
-// yesterday's close for half of every day: between ~09:00 and ~21:00 UTC the "24h" baseline was the
-// close two days back (~37h+ old). A file up to CLOSE_ALLOWANCE_MS after the cutoff counts — the
-// window uses the close nearest its cutoff (yesterday's close is "24h ago"). Only files dated the
-// cutoff's own day or earlier are read, so today's prices are never a baseline.
-const CLOSE_ALLOWANCE_MS = 12 * 60 * 60 * 1000
+// Windows count PUBLICATIONS, not clock hours (2026-12-03). TCGplayer's prices (tcgcsv) come out
+// once a day at ~20:05 UTC, and a day's file is that day's LAST sync — a file saved before
+// PUBLISH_UTC_HOUR holds the day before's prices (the 16:00 UTC morning run re-saves yesterday's).
+// So each file has a "data day", and the 24h baseline is the newest file whose data day is before
+// the data day of the prices shown now. Measured from the clock (the old CLOSE_ALLOWANCE rule) the
+// 24h baseline was the very prices shown now from ~09:00 to ~21:15 UTC: $0.00 on every card.
+const PUBLISH_UTC_HOUR = 20
+const dataDayOf = (t: number) => new Date(t - PUBLISH_UTC_HOUR * 60 * 60 * 1000).toISOString().slice(0, 10)
+const dayBefore = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) - n * DAY_MS).toISOString().slice(0, 10)
 
 // The graded history (scripts/lib/graded-history.mjs) began on this day: a slab logged earlier has
 // no graded "first", and those days are never read.
@@ -354,13 +357,19 @@ async function baselinesFrom(store: Store, priceOf: PriceOf, items: HistoryItem[
     // Per window: the day files at or before its cutoff, newest first — an earlier day only while some
     // item still has no price (multi-MB files: the earlier days were read even when the first day
     // priced everything, and pushed other people's days out of the cache). Same answer as before.
+    // The data day of the prices shown now: the newest file's (today's, else yesterday's)
+    const today = new Date(now).toISOString().slice(0, 10)
+    const latest = (await loadDay(store, key, today)) ?? (await loadDay(store, key, dayBefore(today, 1)))
+    const shownDay = dataDayOf(latest ? Math.min(latest.t, now) : now)
     const windows = await Promise.all((Object.keys(BASELINE_WINDOWS) as (keyof typeof BASELINE_WINDOWS)[]).map(async (name) => {
-      const cutoff = now - BASELINE_WINDOWS[name] * DAY_MS
+      const target = dayBefore(shownDay, BASELINE_WINDOWS[name])
       const files: DayFile[] = []
       let unpriced = gameItems
-      for (let back = 0; back < LOOKBACK_DAYS && unpriced.length; back++) {
-        const file = await loadDay(store, key, new Date(cutoff - back * DAY_MS).toISOString().slice(0, 10))
-        if (file && file.t <= cutoff + CLOSE_ALLOWANCE_MS) {
+      // A file holding `target`'s prices is dated target (saved after the publish) or target + 1
+      // (saved before it); then back LOOKBACK_DAYS for a card unpriced that day
+      for (let back = -1; back < LOOKBACK_DAYS && unpriced.length; back++) {
+        const file = await loadDay(store, key, dayBefore(target, back))
+        if (file && file.t <= now && dataDayOf(file.t) <= target) {
           files.push(file)
           unpriced = unpriced.filter((it) => priceOf(game, it, file.prices, byId.get(it.apiId)) === null)
         }
