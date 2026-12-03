@@ -193,7 +193,7 @@ _2026-11-08: steps 1–2 done on the new Mac (Xcode 27.2; `xcodebuild -runFirstL
 
 ### Sign in with Apple
 
-**Built 2026-12-02** (hidden until the setup below is done — `APPLE_SIGN_IN_READY` in
+**Built 2026-12-02, switched on the same day** (`APPLE_SIGN_IN_READY` in
 `components/auth/AppleButton.tsx`):
 - "Continue with Apple" on the login and sign-up pages, above Google (black, Apple's logo — Apple's
   design rules). The website uses Apple's pop-up; the app uses Apple's own sheet

@@ -7,7 +7,7 @@ import { Loader2 } from 'lucide-react'
 
 /** Off until Apple is switched on in Firebase (docs/ios-app.md "Sign in with Apple") — till then the
  *  button would only show an error. Accounts already made with Apple can still be deleted. */
-export const APPLE_SIGN_IN_READY = false
+export const APPLE_SIGN_IN_READY = true
 
 export function AppleButton({ onClick, loading, disabled }: { onClick: () => void; loading: boolean; disabled?: boolean }) {
   if (!APPLE_SIGN_IN_READY) return null
