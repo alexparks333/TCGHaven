@@ -52,7 +52,7 @@ const clip = (s: string | undefined, n: number) => (s ?? '').trim().slice(0, n)
 
 /** Send a report (the collector's own account: `req.uid` must be theirs). Fields are trimmed to the
  *  rules' limits; empty optional fields are left out (Firestore rejects undefined). */
-export async function sendSupportRequest(db: Firestore, req: NewSupportRequest): Promise<void> {
+export async function sendSupportRequest(db: Firestore, req: NewSupportRequest): Promise<string> {
   const data: Record<string, unknown> = {
     kind: req.kind,
     status: 'open',
@@ -71,7 +71,13 @@ export async function sendSupportRequest(db: Firestore, req: NewSupportRequest):
   if (req.kind === 'general' && req.topic) data.topic = req.topic
   const photos = (req.photos ?? []).filter((p) => p.startsWith(`support/${req.uid}/`)).slice(0, SUPPORT_LIMITS.photos)
   if (photos.length) data.photos = photos
-  await addDoc(collection(db, 'support_requests'), data)
+  const ref = await addDoc(collection(db, 'support_requests'), data)
+  // …and an email to support@tcghaven.org (app/api/support/notify — best effort: the report is saved
+  // either way, and staff see it in the Support tab)
+  import('./firebase/authFetch').then(({ authFetch }) => authFetch('/api/support/notify', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ref.id }),
+  })).catch(() => {})
+  return ref.id
 }
 
 /** A picture for a report: shrunk to at most 2000px on its long side (a phone photo is often 5–10 MB),

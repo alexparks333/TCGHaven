@@ -21,5 +21,12 @@ Collectors reach us at **support@tcghaven.org** or through the support page.
 - **Staff:** the staff portal's **Support** tab (`/admin/support`, `components/admin/SupportInbox.tsx`)
   — newest first, Open / Done / All, Missing cards / Help; reply by email (the address link), mark
   done. A missing card is added in Admin Catalog as usual.
-- **Not built:** an email to support@tcghaven.org for each new report (needs an email service and a
-  secret) — staff check the Support tab.
+- **Email for each new report (2026-12-03):** after saving, the page calls `POST /api/support/notify
+  { id }` (`app/api/support/notify/route.ts`): the report must be the caller's and < 10 min old; it's
+  sent once (`emailedAt` on the report; a failed send clears it and saves `emailError`). It emails
+  support@tcghaven.org through **Resend** (`lib/supportMail.ts`, the HTTP API, no package) from
+  `noreply@tcghaven.org` (`SUPPORT_MAIL_FROM` to change it) with **Reply-To = the collector's email**,
+  so Reply in Outlook answers them. Pictures aren't attached (they're staff-only): the email links
+  the Support tab. **Switch:** the Vercel env `RESEND_API_KEY` (in 1Password) — without it nothing is
+  sent and reports only show in the Support tab. tcghaven.org must be verified in Resend (its DNS
+  records), or Resend refuses the sender.
