@@ -23,6 +23,7 @@ import { loadCards, loadCardChanges } from '@/lib/firebase/db'
 import { readInventoryCache, writeInventoryCache, clearInventoryCache, INVENTORY_FULL_SYNC_EVERY_MS } from '@/lib/inventoryCache'
 import type { Card } from '@/lib/types'
 import { loadTrackedGames } from '@/lib/firebase/preferences'
+import { wantDisplayName } from '@/lib/firebase/friends'
 import { startPreferencesSync } from '@/lib/preferencesSync'
 import { useStore, DEFAULT_TRACKED_GAMES } from '@/lib/store'
 
@@ -133,7 +134,9 @@ const signUp = async (email: string, password: string, displayName: string) => {
   if (sessionStorage.getItem(PASSCODE_VERIFIED_KEY) !== '1') {
     throw new Error('Enter a valid invite code first.')
   }
-  const cred = await createUserWithEmailAndPassword(auth, email, password)
+  // Remembered first: the profile is made the moment the account exists, before updateProfile() below
+  wantDisplayName(displayName)
+  const cred = await createUserWithEmailAndPassword(auth, email, password).catch((e) => { wantDisplayName(''); throw e })
   await updateProfile(cred.user, { displayName })
 }
 
@@ -172,8 +175,11 @@ const signInWithApple = async (name?: string) => {
     const apple = await nativeAppleCredential()
     if (!apple) throw Object.assign(new Error('Apple sign-in was closed.'), { code: 'auth/popup-closed-by-user' })
     appleName = apple.displayName
+    // A new account's profile is made the moment it signs in, before updateProfile() below — hand it the name
+    if (appleName || name) wantDisplayName(appleName || name || '')
     result = await signInWithCredential(auth, new OAuthProvider('apple.com').credential({ idToken: apple.idToken, rawNonce: apple.rawNonce }))
   } else {
+    if (name) wantDisplayName(name)
     result = await signInWithPopup(auth, appleProvider)
   }
   const isNewUser = await refuseUninvited(result)

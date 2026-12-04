@@ -122,6 +122,22 @@ export function cleanUsername(raw: string): string | null {
   return USERNAME_RE.test(name) ? name : null
 }
 
+// The display name typed on the sign-up page, for the profile about to be made. Needed because the
+// account exists (and its profile is made — FriendsProvider) a moment BEFORE updateProfile() saves the
+// name onto it: the profile used to take the email's name instead (2026-12-04).
+const WANTED_NAME_KEY = 'haven:wantedDisplayName'
+export function wantDisplayName(raw: string): void {
+  const name = raw.trim().slice(0, 60)
+  try { if (name) sessionStorage.setItem(WANTED_NAME_KEY, name); else sessionStorage.removeItem(WANTED_NAME_KEY) } catch { /* private mode */ }
+}
+function takeWantedDisplayName(): string | null {
+  try {
+    const name = sessionStorage.getItem(WANTED_NAME_KEY)
+    sessionStorage.removeItem(WANTED_NAME_KEY)
+    return name?.trim() || null
+  } catch { return null }
+}
+
 /** The sign-up page: remember the username they picked for the profile about to be made */
 export function wantUsername(raw: string): void {
   const name = cleanUsername(raw)
@@ -156,7 +172,8 @@ const emailName = (email: string | null | undefined) =>
 export async function ensureProfile(user: User): Promise<Profile> {
   const ref = doc(db, 'profiles', user.uid)
   const snap = await getDoc(ref)
-  const displayName = user.displayName || emailName(user.email) || 'Collector'
+  const typedName = takeWantedDisplayName()
+  const displayName = user.displayName || typedName || emailName(user.email) || 'Collector'
   const photoURL = user.photoURL ?? ''
   if (snap.exists()) {
     const d = snap.data()
@@ -176,7 +193,7 @@ export async function ensureProfile(user: User): Promise<Profile> {
   // The username they picked on the sign-up page (wantUsername), when it's still free; otherwise
   // one made from their name, with digits added if it's taken (they can change it in Settings)
   const wanted = takeWantedUsername()
-  let base = slugify(user.displayName || '') || slugify(emailName(user.email)) || 'collector'
+  let base = slugify(user.displayName || typedName || '') || slugify(emailName(user.email)) || 'collector'
   if (base.length < 3) base = (base + 'collector').slice(0, 15)
   for (let attempt = wanted ? -1 : 0; attempt < 6; attempt++) {
     const username = attempt === -1 ? wanted! : attempt === 0 ? base : `${base}${Math.floor(Math.random() * (attempt < 3 ? 1000 : 100000))}`
