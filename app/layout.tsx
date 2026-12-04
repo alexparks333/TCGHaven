@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter, Cinzel } from 'next/font/google'
+import localFont from 'next/font/local'
 import dynamic from 'next/dynamic'
 import './globals.css'
 import { SPLASH_VIDEO } from '@/lib/logoFrames'
@@ -12,10 +12,19 @@ const ClientWrapper = dynamic(
   { ssr: false, loading: () => <LogoLoader fullScreen label="Loading…" /> }
 )
 
-const inter = Inter({ subsets: ['latin'] })
+// Inter and Cinzel are kept in the project (app/fonts, latin, from Google Fonts — SIL Open Font License), not
+// next/font/google: that downloads them from Google during every build, and Google now and then answers in a
+// way it can't read ("An error occurred in `next/font`"), failing the deploy check at random (2026-12-04).
+const inter = localFont({ src: './fonts/inter-latin.woff2', weight: '100 900', display: 'swap' })
 // Engraved lettering in the Haven Badges pin books (page titles, nameplates — .pinbook-serif)
 // Not preloaded: only the badge pages use it (it was fetched at high priority on every page)
-const cinzel = Cinzel({ subsets: ['latin'], weight: ['500', '700'], variable: '--font-engraved', display: 'swap', preload: false })
+const cinzel = localFont({
+  src: [
+    { path: './fonts/cinzel-500-latin.woff2', weight: '500', style: 'normal' },
+    { path: './fonts/cinzel-700-latin.woff2', weight: '700', style: 'normal' },
+  ],
+  variable: '--font-engraved', display: 'swap', preload: false,
+})
 // The fonts a creator can pick for community blocks and wall notes (lib/blockStyle.ts BLOCK_FONTS, WallNote) come from
 // Google Fonts as a stylesheet in the page (below; their --font-* names are in globals.css), not next/font: next/font
 // downloads every font while building, and Google sometimes answers with a font file address it can't read

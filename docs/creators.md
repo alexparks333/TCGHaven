@@ -141,8 +141,9 @@ _Started 2026-11-11. Who is a Creator (titles, suspensions, the sidebar tab) is 
   — only what changed; `blockLook()` lays it over the type's default (Badge Achievements → Walnut, the rest
   → Parchment). Blocks read the look through CSS variables (`--b-bg`, `--b-title`, `--b-text`, `--b-accent`,
   `--b-muted`, `--b-line`, `--b-hair`, `--b-tint`, `--b-title-font` …) and `useLook()` — never hard-code
-  colours in a block. The extra fonts are next/font with `preload: false` in `app/layout.tsx` (downloaded
-  only when a page uses one); next/font needs each call's options written out literally (no spreads).
+  colours in a block. The extra fonts are a Google Fonts stylesheet in `app/layout.tsx` (the browser downloads
+  one only when a page uses it). Never next/font/google: it downloads fonts during the build and fails it at
+  random — Inter and Cinzel are files in `app/fonts` (next/font/local) for the same reason.
 - **Computers only** (2026-11-12). The Creator Studio is a web-on-a-computer tool: never in the iPhone or
   Android app — even for creators — and not on a phone or a window under 1024 px (`lib/studioDevice.ts`
   `useStudioDevice()`). There `/creator` shows "The Creator Studio is on computers" with the link to copy;
