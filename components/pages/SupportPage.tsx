@@ -10,6 +10,7 @@ import { useAuth } from '@/components/auth/AuthProvider'
 import { useFriends } from '@/components/friends/FriendsProvider'
 import { inApp } from '@/lib/nativeApp'
 import { GAME_LABELS, type Game } from '@/lib/types'
+import { MyTickets } from '@/components/support/MyTickets'
 import { sendSupportRequest, ticketNumber, uploadSupportPhoto, SUPPORT_EMAIL, SUPPORT_LIMITS, SUPPORT_TOPICS, type SupportKind, type SupportTopic } from '@/lib/support'
 
 // /support — the public help page (the App Store's support URL too). Two kinds of report: a card
@@ -243,6 +244,8 @@ export default function SupportPage() {
           </form>
         )}
       </div>
+
+      {user && <MyTickets uid={user.uid} refresh={ticket} />}
     </div>
   )
 }

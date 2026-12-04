@@ -44,3 +44,7 @@ Collectors reach us at **support@tcghaven.org** or through the support page.
   (`@privaterelay.appleid.com`) only receive mail from senders registered in Apple Developer →
   Certificates, IDs & Profiles → Services → Sign in with Apple for Email Communication — register
   `support@tcghaven.org` and `noreply@tcghaven.org` (or the domain) there.
+- **Your tickets (2026-12-04):** the support page lists the collector's own reports under the form
+  (`components/support/MyTickets.tsx`, `loadMySupportRequests()` — `where uid ==`, sorted in the app,
+  no index): ticket number, topic, date, **Pending** (open) / **Completed** (done in the staff tab),
+  tap to see what they sent. Rules: a report's sender may read it.

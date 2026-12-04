@@ -511,6 +511,8 @@ service cloud.firestore {
       // The bot too: /api/support/notify reads the new report as the server and marks it emailed
       // (staff only refused it, so no report was ever emailed — 2026-12-04)
       allow read, update: if isStaff() || isBot();
+      // The sender sees their own tickets (support page → "Your tickets"; the query filters by uid)
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
       allow delete: if isStaff();
     }
 

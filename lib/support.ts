@@ -1,4 +1,4 @@
-import { addDoc, collection, doc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc, type Firestore, type Timestamp } from 'firebase/firestore'
+import { addDoc, collection, doc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc, where, type Firestore, type Timestamp } from 'firebase/firestore'
 import type { Game } from './types'
 
 // Support: what collectors send from /support (components/pages/SupportPage.tsx) — a card missing
@@ -112,6 +112,14 @@ export async function supportPhotoUrl(path: string): Promise<string> {
 export async function loadSupportRequests(db: Firestore, max = 300): Promise<SupportRequest[]> {
   const snap = await getDocs(query(collection(db, 'support_requests'), orderBy('createdAt', 'desc'), limit(max)))
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportRequest, 'id'>) }))
+}
+
+/** The collector's own reports, newest first (rules: a report's sender may read it). Sorted here, so
+ *  the query needs no composite index. */
+export async function loadMySupportRequests(db: Firestore, uid: string, max = 50): Promise<SupportRequest[]> {
+  const snap = await getDocs(query(collection(db, 'support_requests'), where('uid', '==', uid), limit(max)))
+  const at = (r: SupportRequest) => r.createdAt?.toMillis?.() ?? Date.now()
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportRequest, 'id'>) })).sort((a, b) => at(b) - at(a))
 }
 
 /** Staff: mark a report done (or open again) */
