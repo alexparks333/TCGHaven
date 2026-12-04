@@ -5,7 +5,7 @@ import { Check, Loader2, Mail, RefreshCw, RotateCcw, SearchX, LifeBuoy, Smartpho
 import { cn } from '@/lib/utils'
 import { staffDb } from '@/lib/firebase/staff'
 import { GAME_LABELS } from '@/lib/types'
-import { loadSupportRequests, setSupportStatus, supportPhotoUrl, SUPPORT_TOPICS, type SupportRequest, type SupportStatus } from '@/lib/support'
+import { loadSupportRequests, setSupportStatus, supportPhotoUrl, ticketNumber, SUPPORT_TOPICS, type SupportRequest, type SupportStatus } from '@/lib/support'
 
 // The staff portal's Support tab: what collectors sent from /support (lib/support.ts) — missing
 // cards to add to the catalog, and help / bug reports to answer (by email: the reply link). Newest
@@ -77,7 +77,7 @@ export function SupportInbox() {
         <div className="space-y-3">
           {shown.map((r) => {
             const missing = r.kind === 'missing-card'
-            const subject = encodeURIComponent(missing ? `Your missing card report: ${r.cardName ?? ''}` : `Re: ${topicLabel(r.topic)} — TCGHaven support`)
+            const subject = encodeURIComponent(missing ? `Your missing card report ${ticketNumber(r.id)}: ${r.cardName ?? ''}` : `Re: ${topicLabel(r.topic)} ${ticketNumber(r.id)} — TCGHaven support`)
             return (
               <div key={r.id} className={cn('card-glass p-4', r.status === 'done' && 'opacity-60')}>
                 <div className="flex items-start justify-between gap-3">
@@ -87,6 +87,7 @@ export function SupportInbox() {
                         {missing ? <SearchX size={11} /> : <LifeBuoy size={11} />}{missing ? 'Missing card' : topicLabel(r.topic)}
                       </span>
                       {r.status === 'done' && <span className="text-[0.6875rem] font-bold uppercase tracking-wide text-emerald-700">Done</span>}
+                      <span className="text-xs font-mono font-semibold text-slate-600 select-all">{ticketNumber(r.id)}</span>
                       <span className="text-xs text-slate-500">{when(r)}</span>
                       <span className="text-slate-600" title={r.platform === 'app' ? 'From the app' : 'From the website'}>{r.platform === 'app' ? <Smartphone size={12} /> : <Monitor size={12} />}</span>
                     </div>

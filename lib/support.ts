@@ -9,6 +9,10 @@ import type { Game } from './types'
 
 export const SUPPORT_EMAIL = 'support@tcghaven.org'
 
+// A report's ticket number: the first 6 characters of its id, upper-cased (#K7Q2XA). Shown on the
+// thank-you screen, in both emails and in the staff Support tab; never changes, nothing to store.
+export const ticketNumber = (id: string) => `#${id.slice(0, 6).toUpperCase()}`
+
 export type SupportKind = 'missing-card' | 'general'
 export type SupportTopic = 'account' | 'bug' | 'billing' | 'other'
 export type SupportStatus = 'open' | 'done'

@@ -10,7 +10,7 @@ import { useAuth } from '@/components/auth/AuthProvider'
 import { useFriends } from '@/components/friends/FriendsProvider'
 import { inApp } from '@/lib/nativeApp'
 import { GAME_LABELS, type Game } from '@/lib/types'
-import { sendSupportRequest, uploadSupportPhoto, SUPPORT_EMAIL, SUPPORT_LIMITS, SUPPORT_TOPICS, type SupportKind, type SupportTopic } from '@/lib/support'
+import { sendSupportRequest, ticketNumber, uploadSupportPhoto, SUPPORT_EMAIL, SUPPORT_LIMITS, SUPPORT_TOPICS, type SupportKind, type SupportTopic } from '@/lib/support'
 
 // /support — the public help page (the App Store's support URL too). Two kinds of report: a card
 // missing from the catalog, or help (account, a bug, billing, anything else). Saved for staff
@@ -55,6 +55,7 @@ export default function SupportPage() {
 
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
+  const [ticket, setTicket] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   const ready = useMemo(() => {
@@ -73,13 +74,14 @@ export default function SupportPage() {
         paths.push(await uploadSupportPhoto(user.uid, p.file))
         setUploaded(paths.length)
       }
-      await sendSupportRequest(db, {
+      const id = await sendSupportRequest(db, {
         photos: paths,
         kind, uid: user.uid, email, name: me?.displayName ?? user.displayName ?? '',
         message, platform: inApp() ? 'app' : 'web',
         ...(kind === 'missing-card' ? { game, setName, cardName, number } : { topic }),
         ...(params.get('from') ? { page: params.get('from')! } : {}),
       })
+      setTicket(ticketNumber(id))
       setSent(true)
     } catch (e) {
       console.error(e)
@@ -141,6 +143,7 @@ export default function SupportPage() {
           <div className="text-center py-6">
             <div className="mx-auto w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center"><Check size={22} strokeWidth={3} /></div>
             <p className="text-sm text-ink font-semibold mt-3">Thanks — we’ve got it</p>
+            {ticket && <p className="text-xs text-slate-500 mt-1">Ticket <span className="font-mono font-semibold text-ink">{ticket}</span></p>}
             <p className="text-xs text-slate-500 mt-1">{kind === 'missing-card' ? 'We’ll add the card to the catalog as soon as we can.' : <>We’ll reply to <span className="text-ink">{email}</span>.</>}</p>
             <button onClick={another} className="btn-secondary mt-4">Send another</button>
           </div>

@@ -30,3 +30,17 @@ Collectors reach us at **support@tcghaven.org** or through the support page.
   the Support tab. **Switch:** the Vercel env `RESEND_API_KEY` (in 1Password) — without it nothing is
   sent and reports only show in the Support tab. tcghaven.org must be verified in Resend (its DNS
   records), or Resend refuses the sender.
+  The server reads the report as the bot, so `support_requests` rules allow `isBot()` read/update
+  (staff-only refused it and nothing was emailed until 2026-12-04).
+- **Ticket numbers (2026-12-04):** `ticketNumber(id)` in `lib/support.ts` — `#` + the first 6
+  characters of the report's id, upper-cased. Nothing stored; shown on the thank-you screen, in the
+  staff Support tab (selectable, and in the Reply subject) and in both emails' subjects.
+- **The collector's receipt (2026-12-04):** after the team's email, `sendSupportReceipt()` emails
+  the collector "Thank you for your ticket… Best, The TCG Haven Team" with the ticket number and
+  their message, from `support@tcghaven.org` (`SUPPORT_RECEIPT_FROM`), Reply-To support@. It goes to
+  the **sign-in email in their verified ID token**, never the editable address on the report (that
+  would let the form email strangers); if they typed another address it says "We'll reply to …".
+  Best effort: a failure saves `receiptError` on the report. Apple "Hide My Email" addresses
+  (`@privaterelay.appleid.com`) only receive mail from senders registered in Apple Developer →
+  Certificates, IDs & Profiles → Services → Sign in with Apple for Email Communication — register
+  `support@tcghaven.org` and `noreply@tcghaven.org` (or the domain) there.
