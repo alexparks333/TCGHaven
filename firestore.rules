@@ -514,6 +514,14 @@ service cloud.firestore {
       // The sender sees their own tickets (support page → "Your tickets"; the query filters by uid)
       allow read: if signedIn() && resource.data.uid == request.auth.uid;
       allow delete: if isStaff();
+
+      // Replies on a ticket (2026-12-04): written only by the server (app/api/support/reply, as the bot —
+      // it checks who's replying and emails the other side); read by staff and by the ticket's sender
+      match /messages/{mid} {
+        allow read: if isStaff() || isBot() ||
+          (signedIn() && get(/databases/$(database)/documents/support_requests/$(id)).data.uid == request.auth.uid);
+        allow create: if isBot();
+      }
     }
 
     match /push_devices/{uid} {

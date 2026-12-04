@@ -90,7 +90,7 @@ export async function sendSupportEmail(r: SupportRequest): Promise<{ ok: boolean
   const inbox = `${SITE}/admin/support`
 
   const text = [`${topic} — ${ticket}`, `From: ${name} <${r.email}>`, `Sent: ${when}`, '', 'Message:', message, '',
-    ...details.map(([k, v]) => `${k}: ${v}`), '', 'Reply to this email to answer them.', `Staff portal: ${inbox}`].join('\n')
+    ...details.map(([k, v]) => `${k}: ${v}`), '', 'Answer in the staff Support tab so it shows on their ticket:', inbox].join('\n')
 
   const html = shell(`
 <tr><td style="padding:22px 24px 0">${pill(topic)} <span style="font:600 13px ${FONT};color:${C.muted};margin-left:6px">${esc(ticket)}</span></td></tr>
@@ -105,7 +105,7 @@ export async function sendSupportEmail(r: SupportRequest): Promise<{ ok: boolean
 <tr><td style="padding:18px 24px 0"><div style="border-top:1px solid ${C.line};padding-top:14px">${detailRows(details)}</div></td></tr>
 <tr><td style="padding:18px 24px 22px">
   <a href="${inbox}" style="display:inline-block;background:${C.accent};color:#fff;text-decoration:none;font:600 14px ${FONT};padding:9px 16px;border-radius:8px">Open the Support tab</a>
-  <span style="font:13px ${FONT};color:${C.muted};margin-left:10px">or reply to this email to answer ${esc(name.split(' ')[0])}.</span>
+  <div style="font:13px ${FONT};color:${C.muted};margin-top:10px">Answer there so the reply shows on their ticket (an Outlook reply only reaches their inbox).</div>
 </td></tr>`, `${name}: ${oneLine(message).slice(0, 120)}`)
 
   return send({ from: FROM, to: [SUPPORT_EMAIL], reply_to: r.email || undefined, subject, text, html })
@@ -153,4 +153,58 @@ ${message ? `<tr><td style="padding:16px 24px 0">
 </td></tr>`, `${lead} Ticket ${ticket}.`)
 
   return send({ from: RECEIPT_FROM, to: [to], reply_to: SUPPORT_EMAIL, subject, text, html })
+}
+
+// ── Replies on a ticket (app/api/support/reply) ────────────────────────────────────────────────────────
+const ticketLink = (id: string) => `${SITE}/support?ticket=${encodeURIComponent(id)}`
+
+/** The team answered: to the collector (the address they asked us to reply to), with a link to the ticket */
+export async function sendTeamReplyEmail(r: SupportRequest, body: string, closed: boolean): Promise<{ ok: boolean; error?: string }> {
+  if (!r.email) return { ok: false, error: 'no address' }
+  const ticket = ticketNumber(r.id)
+  const first = (r.name || '').trim().split(/\s+/)[0]
+  const hi = first ? `Hi ${first},` : 'Hi there,'
+  const link = ticketLink(r.id)
+  const status = closed ? 'We’ve marked this ticket completed. If you still need help, reply and it opens again.' : ''
+  const subject = `Re: Ticket ${ticket} — ${topicOf(r)}`
+  const text = [hi, '', body, '', ...(status ? [status, ''] : []), `See the whole conversation: ${link}`, '',
+    'Best,', 'The TCG Haven Team'].join('\n')
+  const html = shell(`
+<tr><td style="padding:22px 24px 0">${pill(topicOf(r))} <span style="font:600 13px ${FONT};color:${C.muted};margin-left:6px">Ticket ${esc(ticket)}</span>
+  ${closed ? `<span style="display:inline-block;margin-left:6px;padding:3px 10px;border-radius:999px;background:#dcfce7;color:#15803d;font:700 11px ${FONT};letter-spacing:.06em;text-transform:uppercase">Completed</span>` : ''}</td></tr>
+<tr><td style="padding:16px 24px 0;font:15px/1.6 ${FONT};color:${C.ink}"><p style="margin:0">${esc(hi)}</p></td></tr>
+<tr><td style="padding:12px 24px 0">
+  <div style="font:700 11px ${FONT};letter-spacing:.06em;text-transform:uppercase;color:${C.muted};margin-bottom:6px">Reply from the TCG Haven Team</div>
+  ${quote(body)}
+</td></tr>
+${status ? `<tr><td style="padding:12px 24px 0;font:14px ${FONT};color:${C.muted}">${esc(status)}</td></tr>` : ''}
+<tr><td style="padding:18px 24px 0">
+  <a href="${link}" style="display:inline-block;background:${C.accent};color:#fff;text-decoration:none;font:600 14px ${FONT};padding:9px 16px;border-radius:8px">View your ticket</a>
+  <span style="font:13px ${FONT};color:${C.muted};margin-left:10px">or just reply to this email.</span>
+</td></tr>
+<tr><td style="padding:18px 24px 24px;font:15px/1.6 ${FONT};color:${C.ink}"><p style="margin:0">Best,<br><strong>The TCG Haven Team</strong></p></td></tr>`,
+  `${oneLine(body).slice(0, 120)}`)
+  return send({ from: RECEIPT_FROM, to: [r.email], reply_to: SUPPORT_EMAIL, subject, text, html })
+}
+
+/** The collector answered on their ticket (from /support): to support@, Reply-To them */
+export async function sendCollectorReplyEmail(r: SupportRequest, body: string): Promise<{ ok: boolean; error?: string }> {
+  const ticket = ticketNumber(r.id)
+  const name = r.name || '(no name)'
+  const inbox = `${SITE}/admin/support`
+  const subject = `[Reply] ${ticket} · ${name} — ${oneLine(body).slice(0, 70)}`
+  const text = [`${name} replied on ticket ${ticket} (${topicOf(r)})`, `Email: ${r.email}`, '', body, '',
+    'Answer in the staff Support tab so it shows on their ticket:', inbox].join('\n')
+  const html = shell(`
+<tr><td style="padding:22px 24px 0">${pill('Reply')} <span style="font:600 13px ${FONT};color:${C.muted};margin-left:6px">${esc(ticket)} · ${esc(topicOf(r))}</span></td></tr>
+<tr><td style="padding:10px 24px 0">
+  <div style="font:700 20px ${FONT};color:${C.ink}">${esc(name)}</div>
+  <div style="font:14px ${FONT};color:${C.muted};margin-top:2px">${esc(r.email)} · ${esc(sentAt({ ...r, createdAt: undefined }))}</div>
+</td></tr>
+<tr><td style="padding:16px 24px 0">${quote(body)}</td></tr>
+<tr><td style="padding:18px 24px 22px">
+  <a href="${inbox}" style="display:inline-block;background:${C.accent};color:#fff;text-decoration:none;font:600 14px ${FONT};padding:9px 16px;border-radius:8px">Answer in the Support tab</a>
+  <div style="font:13px ${FONT};color:${C.muted};margin-top:10px">Answers sent from the Support tab show on their ticket; an Outlook reply only reaches their inbox.</div>
+</td></tr>`, `${name}: ${oneLine(body).slice(0, 120)}`)
+  return send({ from: FROM, to: [SUPPORT_EMAIL], reply_to: r.email || undefined, subject, text, html })
 }

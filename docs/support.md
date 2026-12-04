@@ -44,7 +44,21 @@ Collectors reach us at **support@tcghaven.org** or through the support page.
   (`@privaterelay.appleid.com`) only receive mail from senders registered in Apple Developer →
   Certificates, IDs & Profiles → Services → Sign in with Apple for Email Communication — register
   `support@tcghaven.org` and `noreply@tcghaven.org` (or the domain) there.
-- **Your tickets (2026-12-04):** the support page lists the collector's own reports under the form
-  (`components/support/MyTickets.tsx`, `loadMySupportRequests()` — `where uid ==`, sorted in the app,
-  no index): ticket number, topic, date, **Pending** (open) / **Completed** (done in the staff tab),
-  tap to see what they sent. Rules: a report's sender may read it.
+- **Your tickets and replies (2026-12-04):** under the form on /support
+  (`components/support/MyTickets.tsx`, `loadMySupportRequests()` — `where uid ==`, sorted in the app, no
+  index). A **Pending / Completed** toggle (counts; a dot when a team reply is unread); each ticket opens
+  to the whole conversation — their report, then every reply — and a reply box. Status pill: Pending,
+  Replied (the team answered last), Completed. "New reply" until opened (localStorage
+  `tcghaven.support.seen`, per device). `?ticket=<id>` (the reply email's button) opens that ticket.
+- **Replies** live in `support_requests/{id}/messages/{mid}` `{ from: 'team'|'collector', name, body,
+  createdAt }`, written **only by the server**: `POST /api/support/reply { id, body, as, close? }`
+  (`replyToTicket()` in lib/support.ts) saves it as the bot and updates the ticket's `lastFrom`,
+  `lastAt`, `replyCount` and `status`, then emails the other side (best effort):
+  - `as: 'team'` — staff only (`adminFetch`, `verifyAdminRequest`), from the staff Support tab's
+    conversation box ("Send reply" / "Send & complete", which marks it done). Emails the collector at the
+    report's reply address (`sendTeamReplyEmail`, a "View your ticket" button).
+  - `as: 'collector'` — the ticket's sender only. Reopens a completed ticket; emails support@
+    (`sendCollectorReplyEmail`). The staff tab flags it "They replied".
+  Rules: messages are read by staff, the bot and the ticket's sender; created by the bot only. At most
+  60 replies a ticket (`SUPPORT_MAX_REPLIES`). **Answer from the Support tab, not Outlook** — an Outlook
+  reply reaches their inbox but isn't on their ticket (the emails to support@ say so).

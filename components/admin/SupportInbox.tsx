@@ -1,15 +1,16 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, Loader2, Mail, RefreshCw, RotateCcw, SearchX, LifeBuoy, Smartphone, Monitor } from 'lucide-react'
+import { Check, Loader2, Mail, MessageSquare, RefreshCw, RotateCcw, SearchX, LifeBuoy, Send, Smartphone, Monitor } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { staffDb } from '@/lib/firebase/staff'
 import { GAME_LABELS } from '@/lib/types'
-import { loadSupportRequests, setSupportStatus, supportPhotoUrl, ticketNumber, SUPPORT_TOPICS, type SupportRequest, type SupportStatus } from '@/lib/support'
+import { loadSupportMessages, loadSupportRequests, replyToTicket, setSupportStatus, supportPhotoUrl, ticketNumber, SUPPORT_LIMITS, SUPPORT_TOPICS, type SupportMessage, type SupportRequest, type SupportStatus } from '@/lib/support'
 
 // The staff portal's Support tab: what collectors sent from /support (lib/support.ts) — missing
-// cards to add to the catalog, and help / bug reports to answer (by email: the reply link). Newest
-// first; mark each done when it's dealt with.
+// cards to add to the catalog, and help / bug reports to answer. Answer in the conversation under each
+// one (app/api/support/reply — saved on the ticket, shown on the collector's /support, emailed to them);
+// "Send & complete" closes it in the same step. Newest activity first. docs/support.md
 
 type Show = 'open' | 'done' | 'all'
 type Kind = 'all' | 'missing-card' | 'general'
@@ -44,7 +45,8 @@ export function SupportInbox() {
   }
 
   const shown = useMemo(() => (rows ?? []).filter((r) =>
-    (show === 'all' || r.status === show) && (kind === 'all' || r.kind === kind)), [rows, show, kind])
+    (show === 'all' || r.status === show) && (kind === 'all' || r.kind === kind))
+    .sort((a, b) => Math.max(b.lastAt ?? 0, b.createdAt?.toMillis?.() ?? 0) - Math.max(a.lastAt ?? 0, a.createdAt?.toMillis?.() ?? 0)), [rows, show, kind])
   const openCount = (rows ?? []).filter((r) => r.status === 'open').length
 
   const pill = (on: boolean) => cn('text-xs font-medium px-3 py-1 rounded-full transition-colors', on ? 'bg-slate-800 text-ink' : 'text-slate-500 hover:text-ink')
@@ -87,6 +89,8 @@ export function SupportInbox() {
                         {missing ? <SearchX size={11} /> : <LifeBuoy size={11} />}{missing ? 'Missing card' : topicLabel(r.topic)}
                       </span>
                       {r.status === 'done' && <span className="text-[0.6875rem] font-bold uppercase tracking-wide text-emerald-700">Done</span>}
+                      {r.status !== 'done' && r.lastFrom === 'collector' && <span className="text-[0.6875rem] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-red-500/15 text-red-700">They replied</span>}
+                      {r.status !== 'done' && r.lastFrom === 'team' && <span className="text-[0.6875rem] font-bold uppercase tracking-wide text-slate-500">Answered</span>}
                       <span className="text-xs font-mono font-semibold text-slate-600 select-all">{ticketNumber(r.id)}</span>
                       <span className="text-xs text-slate-500">{when(r)}</span>
                       <span className="text-slate-600" title={r.platform === 'app' ? 'From the app' : 'From the website'}>{r.platform === 'app' ? <Smartphone size={12} /> : <Monitor size={12} />}</span>
@@ -105,6 +109,7 @@ export function SupportInbox() {
                       {' · '}<a href={`mailto:${r.email}?subject=${subject}`} className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-ink"><Mail size={11} />{r.email}</a>
                       {r.page && <> · from {r.page}</>}
                     </div>
+                    <StaffThread r={r} onChanged={load} />
                   </div>
                   <button
                     onClick={() => mark(r, r.status === 'done' ? 'open' : 'done')}
@@ -144,6 +149,79 @@ function ReportPhotos({ paths }: { paths: string[] }) {
           {urls.length ? <span className="text-[0.625rem]">missing</span> : <Loader2 size={14} className="animate-spin" />}
         </div>
       ))}
+    </div>
+  )
+}
+
+/** The conversation under a report, and the team's reply box. Replies are saved on the ticket (the
+ *  collector sees them on /support) and emailed to them. */
+function StaffThread({ r, onChanged }: { r: SupportRequest; onChanged: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [msgs, setMsgs] = useState<SupportMessage[] | null>(null)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState<'' | 'send' | 'close'>('')
+  const [error, setError] = useState('')
+  const count = r.replyCount ?? 0
+
+  const load = useCallback(() => {
+    loadSupportMessages(staffDb, r.id).then(setMsgs).catch((e) => { console.error(e); setError('Couldn’t load the conversation.'); setMsgs([]) })
+  }, [r.id])
+  useEffect(() => { if (open) load() }, [open, load, r.replyCount])
+
+  async function send(close: boolean) {
+    if (!text.trim()) return
+    setBusy(close ? 'close' : 'send'); setError('')
+    try {
+      await replyToTicket(r.id, text, 'team', close)
+      setText('')
+      load()
+      onChanged()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-violet-700 hover:text-violet-600">
+        <MessageSquare size={13} />{count ? `Conversation (${count})` : 'Reply'}
+      </button>
+    )
+  }
+  return (
+    <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40">
+      <div className="p-3 space-y-2.5 max-h-96 overflow-y-auto">
+        {msgs === null ? (
+          <div className="flex justify-center py-2"><Loader2 size={14} className="animate-spin text-slate-500" /></div>
+        ) : msgs.length === 0 ? (
+          <p className="text-xs text-slate-500">No replies yet.</p>
+        ) : msgs.map((m) => (
+          <div key={m.id} className={cn('rounded-lg px-3 py-2 text-sm', m.from === 'team' ? 'bg-violet-600/10 border border-violet-600/20' : 'bg-slate-800')}>
+            <div className="text-[0.6875rem] text-slate-500 mb-0.5">
+              <span className="font-semibold text-slate-400">{m.from === 'team' ? 'TCG Haven Team' : m.name}</span>
+              {m.createdAt ? ` · ${m.createdAt.toDate().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : ''}
+            </div>
+            <div className="text-ink whitespace-pre-wrap break-words">{m.body}</div>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-slate-800 p-3">
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={SUPPORT_LIMITS.message}
+          placeholder={`Reply to ${r.name || 'them'} — shown on their ticket and emailed to ${r.email}`}
+          className="w-full resize-y bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-ink placeholder-slate-500 focus:outline-none focus:border-violet-600" />
+        {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
+        <div className="mt-2 flex items-center justify-end gap-2 flex-wrap">
+          <button onClick={() => setOpen(false)} className="text-xs text-slate-500 hover:text-ink mr-auto">Hide</button>
+          <button onClick={() => send(true)} disabled={!text.trim() || !!busy} className="btn-secondary disabled:opacity-50">
+            {busy === 'close' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}Send &amp; complete
+          </button>
+          <button onClick={() => send(false)} disabled={!text.trim() || !!busy} className="btn-primary disabled:opacity-50">
+            {busy === 'send' ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}Send reply
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

@@ -48,9 +48,26 @@ export interface SupportRequest {
   // (storage.rules); uploadSupportPhoto() before sending, supportPhotoUrl() in the staff inbox
   photos?: string[]
   createdAt?: Timestamp
+  // The conversation (2026-12-04): replies live in support_requests/{id}/messages, written only by the
+  // server (app/api/support/reply). These summarise the latest one, for the lists' "New reply" badges.
+  lastFrom?: 'team' | 'collector'
+  lastAt?: number        // ms
+  replyCount?: number
 }
 
-export type NewSupportRequest = Omit<SupportRequest, 'id' | 'status' | 'createdAt'>
+/** One reply on a ticket — support_requests/{id}/messages/{mid} (the original report is the ticket itself) */
+export interface SupportMessage {
+  id: string
+  from: 'team' | 'collector'
+  name: string           // "TCG Haven Team" or the collector's name
+  body: string
+  createdAt?: Timestamp
+}
+
+export const SUPPORT_TEAM_NAME = 'TCG Haven Team'
+export const SUPPORT_MAX_REPLIES = 60
+
+export type NewSupportRequest = Omit<SupportRequest, 'id' | 'status' | 'createdAt' | 'lastFrom' | 'lastAt' | 'replyCount'>
 
 const clip = (s: string | undefined, n: number) => (s ?? '').trim().slice(0, n)
 
@@ -120,6 +137,25 @@ export async function loadMySupportRequests(db: Firestore, uid: string, max = 50
   const snap = await getDocs(query(collection(db, 'support_requests'), where('uid', '==', uid), limit(max)))
   const at = (r: SupportRequest) => r.createdAt?.toMillis?.() ?? Date.now()
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportRequest, 'id'>) })).sort((a, b) => at(b) - at(a))
+}
+
+/** A ticket's replies, oldest first. Readable by staff and by the ticket's sender (firestore.rules). */
+export async function loadSupportMessages(db: Firestore, id: string): Promise<SupportMessage[]> {
+  const snap = await getDocs(query(collection(db, 'support_requests', id, 'messages'), orderBy('createdAt', 'asc'), limit(SUPPORT_MAX_REPLIES + 5)))
+  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SupportMessage, 'id'>) }))
+}
+
+/** Reply on a ticket through the server (it saves the reply and emails the other side).
+ *  as 'collector' — the sender, from /support (their own session). as 'team' — staff, from the staff
+ *  portal's Support tab (its session); `close` marks the ticket Completed in the same step. */
+export async function replyToTicket(id: string, body: string, as: 'team' | 'collector', close = false): Promise<void> {
+  const { authFetch, adminFetch } = await import('./firebase/authFetch')
+  const send = as === 'team' ? adminFetch : authFetch
+  const res = await send('/api/support/reply', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, body: body.trim().slice(0, SUPPORT_LIMITS.message), as, close }),
+  })
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'That didn’t send — try again.')
 }
 
 /** Staff: mark a report done (or open again) */
