@@ -24,6 +24,27 @@ const nativeKey = () =>
 /** Can this device buy Premium right now? (The app needs its store key; the website always can.) */
 export const canBuyHere = () => !inApp() || !!nativeKey()
 
+/** App Store rule (3.1.1 / 3.1.3, checked 2026-12-03): inside the app, Premium is sold ONLY through
+ *  the store — no Stripe checkout or billing portal, no link or pointer to the website's prices, and
+ *  the prices shown are the store's own (local currency). An app with no store key shows no offer at
+ *  all: no prices, no "Buy Premium" link, no disabled button. */
+export const noSaleInApp = () => inApp() && !nativeKey()
+
+export interface StorePrices { monthly: string | null; yearly: string | null; yearlyPerMonth: string | null }
+/** The store's own prices for the plans (the app only — the website shows the Premium config's) */
+export async function storePrices(uid: string): Promise<StorePrices | null> {
+  if (!inApp() || !nativeKey()) return null
+  try {
+    const { Purchases } = await purchases(uid)
+    const { current } = await Purchases.getOfferings()
+    return {
+      monthly: current?.monthly?.product.priceString ?? null,
+      yearly: current?.annual?.product.priceString ?? null,
+      yearlyPerMonth: current?.annual?.product.pricePerMonthString ?? null,
+    }
+  } catch { return null }
+}
+
 let configuredFor: string | null = null
 // Resolves to { Purchases }, never the plugin itself: an async function returning a Capacitor
 // plugin makes JS ask it for .then(), which iOS rejects ("Purchases.then() is not implemented")
@@ -80,6 +101,8 @@ export async function restorePremium(uid: string): Promise<PurchaseResult> {
 
 /** Where to cancel or change: the store it was bought in. */
 export async function manageSubscription(source: string | null): Promise<PurchaseResult> {
+  // Never Stripe's billing portal inside the app (it can change plans — a purchase outside the store)
+  if (inApp() && source !== 'apple' && source !== 'google') return { ok: false, error: 'This subscription was set up on the TCGHaven website — manage it there.' }
   if (source === 'apple') { window.open('https://apps.apple.com/account/subscriptions', '_blank'); return { ok: true } }
   if (source === 'google') { window.open('https://play.google.com/store/account/subscriptions', '_blank'); return { ok: true } }
   const res = await authFetch('/api/premium/portal', { method: 'POST' })

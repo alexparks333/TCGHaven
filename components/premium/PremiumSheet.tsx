@@ -7,7 +7,7 @@ import { useAuth } from '@/components/auth/AuthProvider'
 import { db } from '@/lib/firebase/config'
 import { loadPremiumConfig, yearlySaving, DEFAULT_PREMIUM, type PremiumConfig } from '@/lib/premium'
 import { FREE_SCANS_PER_MONTH } from '@/lib/premiumRules'
-import { buyPremium, canBuyHere, manageSubscription, restorePremium, type Plan } from '@/lib/premiumPurchase'
+import { buyPremium, canBuyHere, manageSubscription, noSaleInApp, restorePremium, storePrices, type Plan, type StorePrices } from '@/lib/premiumPurchase'
 import { inApp } from '@/lib/nativeApp'
 import { authFetch } from '@/lib/firebase/authFetch'
 import { usePremiumAccess, type PremiumReason } from './PremiumProvider'
@@ -96,15 +96,12 @@ export function PremiumSheet({ reason, onClose }: { reason: PremiumReason; onClo
 export function PremiumOffer({ onBought, plan: chosen }: { onBought?: () => void; plan?: Plan }) {
   const { user } = useAuth()
   const { member, entitlement } = usePremiumAccess()
-  const [config, setConfig] = useState<PremiumConfig>(DEFAULT_PREMIUM)
+  const prices = usePlanPrices()
   const [ownPlan, setPlan] = useState<Plan>('yearly')
-  const plan = chosen ?? ownPlan
+  const plan = chosen ?? (prices.yearlyOn ? ownPlan : 'monthly')
   const [busy, setBusy] = useState<'buy' | 'restore' | 'manage' | null>(null)
   const [error, setError] = useState('')
   const app = inApp()
-
-  useEffect(() => { loadPremiumConfig(db).then((c) => { setConfig(c); if (!c.yearlyOn) setPlan('monthly') }) }, [])
-  const saving = yearlySaving(config)
 
   async function run(kind: 'buy' | 'restore' | 'manage') {
     if (!user) return
@@ -130,15 +127,12 @@ export function PremiumOffer({ onBought, plan: chosen }: { onBought?: () => void
                 </button>
               )}
             </div>
+          ) : noSaleInApp() ? (
+            // No store set up in this app version: no offer at all (Apple 3.1.1 — never the website's)
+            <p className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 text-center text-sm text-slate-400">Haven Premium isn’t available in the app yet.</p>
           ) : (
             <>
-              {!chosen && <div className={`grid gap-2.5 ${config.yearlyOn ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                {config.yearlyOn && (
-                  <PlanCard selected={plan === 'yearly'} onClick={() => setPlan('yearly')} label="Yearly" price={`${money(config.yearly)}/yr`}
-                    note={`${money(config.yearly / 12)} a month`} badge={saving >= 0.05 ? `Save ${Math.round(saving * 100)}%` : undefined} />
-                )}
-                <PlanCard selected={plan === 'monthly'} onClick={() => setPlan('monthly')} label="Monthly" price={`${money(config.monthly)}/mo`} note="Cancel anytime" />
-              </div>}
+              {!chosen && <PlanCards prices={prices} plan={plan} onPlan={setPlan} />}
               <button
                 onClick={() => run('buy')}
                 disabled={!!busy || !canBuyHere()}
@@ -148,7 +142,6 @@ export function PremiumOffer({ onBought, plan: chosen }: { onBought?: () => void
                 {busy === 'buy' ? <Loader2 size={17} className="animate-spin" /> : <Check size={17} />}
                 Get Haven Premium
               </button>
-              {!canBuyHere() && <p className="mt-2 text-center text-xs text-slate-500">Premium can’t be bought in this version of the app yet.</p>}
               {app && (
                 <button onClick={() => run('restore')} disabled={!!busy} className="mt-2 w-full py-2 text-xs font-medium text-slate-500 hover:text-ink">
                   {busy === 'restore' ? 'Restoring…' : 'Restore purchases'}
@@ -162,7 +155,7 @@ export function PremiumOffer({ onBought, plan: chosen }: { onBought?: () => void
           {/* Promo codes: website only — Apple doesn't allow unlocking features with our own codes in the app (3.1.1) */}
           {!member && !app && <PromoBox />}
 
-          {!member && (
+          {!member && !noSaleInApp() && (
             <p className="mt-4 text-center text-[0.6875rem] leading-relaxed text-slate-500">
               Renews automatically until you cancel{app ? ' in your store account settings' : ''}. Cancel anytime and keep Premium to the end of the period you paid for.{' '}
               <a href="/privacy" className="underline">Privacy</a>
@@ -171,6 +164,45 @@ export function PremiumOffer({ onBought, plan: chosen }: { onBought?: () => void
             </p>
           )}
     </>
+  )
+}
+
+/** The plans' prices: on the website the Premium config's (USD); in the app the store's own, in the
+ *  collector's currency (Apple requires the App Store price) — "…" until the store answers. */
+export interface PlanPrices { yearlyOn: boolean; monthly: string; yearly: string; yearlyNote: string; badge?: string }
+export function usePlanPrices(): PlanPrices {
+  const { user } = useAuth()
+  const [config, setConfig] = useState<PremiumConfig>(DEFAULT_PREMIUM)
+  const [store, setStore] = useState<StorePrices | null>(null)
+  const app = inApp()
+  useEffect(() => { loadPremiumConfig(db).then(setConfig).catch(() => {}) }, [])
+  useEffect(() => { if (app && user && canBuyHere()) storePrices(user.uid).then(setStore) }, [app, user])
+  if (app) {
+    return {
+      yearlyOn: config.yearlyOn && store?.yearly !== null,
+      monthly: `${store?.monthly ?? '…'}/mo`,
+      yearly: `${store?.yearly ?? '…'}/yr`,
+      yearlyNote: store?.yearlyPerMonth ? `${store.yearlyPerMonth} a month` : 'Billed once a year',
+    }
+  }
+  const saving = yearlySaving(config)
+  return {
+    yearlyOn: config.yearlyOn,
+    monthly: `${money(config.monthly)}/mo`,
+    yearly: `${money(config.yearly)}/yr`,
+    yearlyNote: `${money(config.yearly / 12)} a month`,
+    badge: saving >= 0.05 ? `Save ${Math.round(saving * 100)}%` : undefined,
+  }
+}
+
+export function PlanCards({ prices, plan, onPlan }: { prices: PlanPrices; plan: Plan; onPlan: (p: Plan) => void }) {
+  return (
+    <div className={`grid gap-2.5 ${prices.yearlyOn ? 'grid-cols-2' : 'grid-cols-1'}`}>
+      {prices.yearlyOn && (
+        <PlanCard selected={plan === 'yearly'} onClick={() => onPlan('yearly')} label="Yearly" price={prices.yearly} note={prices.yearlyNote} badge={prices.badge} />
+      )}
+      <PlanCard selected={plan === 'monthly'} onClick={() => onPlan('monthly')} label="Monthly" price={prices.monthly} note="Cancel anytime" />
+    </div>
   )
 }
 

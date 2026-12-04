@@ -140,6 +140,18 @@ from estimates to actual numbers:
 7. Deploy `firestore.rules`.
 8. Test every path with sandbox purchases, then turn the launch switch on.
 
+### In the app: the store only (2026-12-03, App Store rules 3.1.1 / 3.1.3)
+
+- Inside the iPhone / Android app Premium is sold **only** through the store (RevenueCat). Never
+  Stripe checkout, never Stripe's billing portal (`manageSubscription()` refuses it in the app — "set up
+  on the TCGHaven website, manage it there", no link), never a link or pointer to the website's prices.
+- The app shows the **store's own prices** (`storePrices()` → `usePlanPrices()` in `PremiumSheet.tsx`,
+  local currency, "…" until the store answers); the website shows the Premium config's USD prices.
+- An app with no store key (`noSaleInApp()`) shows **no offer at all**: no "Buy Premium" link in the
+  sidebar (staff still see it), no prices, no disabled button — the sheet and `/premium` say "Haven
+  Premium isn't available in the app yet." Before turning the launch switch on, the app must have its
+  RevenueCat key and products, or locked features would point at an offer that can't be bought.
+
 ## Where the money goes — who takes a cut
 
 | Bought… | Who takes a cut | You keep from $3.99 / mo | from $34.99 / yr |

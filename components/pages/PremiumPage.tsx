@@ -5,13 +5,10 @@ import { Check, Loader2, Minus, Crown } from 'lucide-react'
 import { authFetch } from '@/lib/firebase/authFetch'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
-import { PremiumOffer, PlanCard } from '@/components/premium/PremiumSheet'
+import { PremiumOffer, PlanCards, usePlanPrices } from '@/components/premium/PremiumSheet'
 import { FREE_SCANS_PER_MONTH } from '@/lib/premiumRules'
 import { useAccountRole, titleLabel } from '@/lib/accountRoles'
-import { db } from '@/lib/firebase/config'
-import { loadPremiumConfig, yearlySaving, DEFAULT_PREMIUM, type PremiumConfig } from '@/lib/premium'
-import type { Plan } from '@/lib/premiumPurchase'
-import { formatUSD } from '@/lib/utils'
+import { noSaleInApp, type Plan } from '@/lib/premiumPurchase'
 
 // /premium — Haven Premium's page (2026-11-27): your current tier, then the two plans side by side —
 // Free on the left, Premium on the right — each with its price and button, then its checklist (Free's
@@ -20,7 +17,6 @@ import { formatUSD } from '@/lib/utils'
 // (/premium?checkout={session id}): the purchase is confirmed with the server (POST /api/premium/refresh).
 
 const GOLD = '#b8862b'
-const money = formatUSD // with thousands separators ($1,234.56)
 
 /** Keep in step with docs/premium-business.md and the locks themselves */
 const FREE_LIST: Array<{ label: string; on: boolean }> = [
@@ -64,11 +60,9 @@ export default function PremiumPage() {
   const [state, setState] = useState<'idle' | 'confirming' | 'done' | 'failed'>('idle')
   // Yearly / Monthly — the two plan boxes in the Premium card (always shown, even with Premium); the buy
   // button buys the chosen one
-  const [config, setConfig] = useState<PremiumConfig>(DEFAULT_PREMIUM)
+  const prices = usePlanPrices()
   const [plan, setPlan] = useState<Plan>('yearly')
-  useEffect(() => { loadPremiumConfig(db).then((c) => { setConfig(c); if (!c.yearlyOn) setPlan('monthly') }).catch(() => {}) }, [])
-  const saving = yearlySaving(config)
-  const yearly = plan === 'yearly' && config.yearlyOn
+  const yearly = plan === 'yearly' && prices.yearlyOn
 
   // Back from Stripe Checkout: confirm the purchase
   useEffect(() => {
@@ -142,13 +136,8 @@ export default function PremiumPage() {
           <h2 className="text-3xl font-bold text-ink pinbook-serif flex items-center gap-2"><Crown size={24} style={{ color: GOLD }} />Premium</h2>
           <p className="mt-1 text-slate-400">For collectors going further</p>
           {/* the two plans side by side — shown whether or not you have Premium */}
-          <div className={`mt-5 grid gap-2.5 ${config.yearlyOn ? 'grid-cols-2' : 'grid-cols-1'}`}>
-            {config.yearlyOn && (
-              <PlanCard selected={yearly} onClick={() => setPlan('yearly')} label="Yearly" price={`${money(config.yearly)}/yr`}
-                note={`${money(config.yearly / 12)} a month`} badge={saving >= 0.05 ? `Save ${Math.round(saving * 100)}%` : undefined} />
-            )}
-            <PlanCard selected={!yearly} onClick={() => setPlan('monthly')} label="Monthly" price={`${money(config.monthly)}/mo`} note="Cancel anytime" />
-          </div>
+          {/* in an app with no store set up: no prices at all (PremiumOffer says it isn't available yet) */}
+          {!noSaleInApp() && <div className="mt-5"><PlanCards prices={prices} plan={yearly ? 'yearly' : 'monthly'} onPlan={setPlan} /></div>}
           {/* the buy / manage buttons — the same as the Premium sheet's, on the chosen plan */}
           <div className="mt-4">
             {user ? <PremiumOffer plan={yearly ? 'yearly' : 'monthly'} /> : <a href="/login?next=/premium" className="btn-primary w-full justify-center">Sign in to get Premium</a>}

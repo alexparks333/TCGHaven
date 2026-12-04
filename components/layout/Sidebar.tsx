@@ -10,6 +10,7 @@ import { useAuth } from '@/components/auth/AuthProvider'
 import { FriendsSidebarSection } from '@/components/friends/FriendsSidebar'
 import { TitleTag } from '@/components/premium/TitleTag'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
+import { noSaleInApp } from '@/lib/premiumPurchase'
 import { useFriends } from '@/components/friends/FriendsProvider'
 import { Avatar } from '@/components/friends/Avatar'
 import { useAccountRole, canUseCreatorStudio } from '@/lib/accountRoles'
@@ -168,7 +169,8 @@ export function Sidebar() {
                   <span className="rail-hide">Support</span>
                 </Link>
                 {/* staff (the Owner included) always see it, to check the Premium sheet; everyone else until they have Premium */}
-                {premium.loaded && (!premium.member || myRole.role === 'staff') && (
+                {/* not in an app version that can't sell it (Apple: no offer pointing outside the store) */}
+                {premium.loaded && ((!premium.member && !noSaleInApp()) || myRole.role === 'staff') && (
                   <Link
                     href="/premium"
                     title="Haven Premium"
