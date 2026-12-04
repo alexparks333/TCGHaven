@@ -508,7 +508,10 @@ service cloud.firestore {
         && shortStr(request.resource.data, 'number') && shortStr(request.resource.data, 'page')
         && shortStr(request.resource.data, 'game')
         && (!('topic' in request.resource.data) || request.resource.data.topic in ['account', 'bug', 'billing', 'other']);
-      allow read, update, delete: if isStaff();
+      // The bot too: /api/support/notify reads the new report as the server and marks it emailed
+      // (staff only refused it, so no report was ever emailed — 2026-12-04)
+      allow read, update: if isStaff() || isBot();
+      allow delete: if isStaff();
     }
 
     match /push_devices/{uid} {
