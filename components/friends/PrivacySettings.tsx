@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { isComingSoon } from '@/lib/comingSoon'
 import { BookOpen, Award, TrendingUp, Globe, Users, Lock, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { updateProfileDetails, type Profile, type ProfilePrivacy } from '@/lib/firebase/friends'
@@ -28,7 +29,7 @@ export function PrivacySettings({ profile, onSaved, row }: { profile: Profile; o
     { key: 'cardex', icon: BookOpen, label: 'Cardex' },
     { key: 'badges', icon: Award, label: 'Badges' },
     { key: 'friends', icon: Users, label: 'Friends list' },
-  ]
+  ].filter((r) => r.key !== 'badges' || !isComingSoon('badges')) as { key: keyof ProfilePrivacy; icon: typeof Award; label: string }[]
   const seg = 'w-[9.5rem] shrink-0'
 
   return (

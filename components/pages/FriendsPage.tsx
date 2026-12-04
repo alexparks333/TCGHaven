@@ -18,6 +18,8 @@ import {
   searchProfiles, profilePath, sendFriendRequest, acceptFriendRequest, removeFriendship, changeUsername,
   type Profile,
 } from '@/lib/firebase/friends'
+import { isComingSoon } from '@/lib/comingSoon'
+import { ComingSoon, SoonTag } from '@/components/ComingSoon'
 import { searchCommunities, joinCommunity, communityPath, useMyCommunities, type CommunityEntry } from '@/lib/communities'
 import { PushPrompt } from '@/components/push/PushPrompt'
 
@@ -62,7 +64,7 @@ function FriendsModule() {
         <div className="flex flex-col gap-6 min-w-0">
           <RequestsSection sectionRef={requestsRef} />
           <FriendsSection focus={focus} />
-          <CommunitiesSection />
+          {!isComingSoon('communities') && <CommunitiesSection />}
           <SentSection />
         </div>
         <aside className="flex flex-col gap-6 lg:sticky lg:top-0">
@@ -558,11 +560,13 @@ function FindPeople({ inputRef }: { inputRef: React.RefObject<HTMLInputElement> 
             <button key={id} type="button" onClick={() => setMode(id)}
               className={cn('flex-1 flex items-center justify-center gap-1.5 rounded-md py-1.5 text-sm font-semibold transition-colors', mode === id ? 'bg-violet-600 text-white shadow' : 'text-slate-400 hover:text-ink')}>
               <Icon size={14} />{label}
+              {id === 'communities' && isComingSoon('communities') && <SoonTag className={mode === id ? '!bg-white/20 !text-white' : undefined} />}
             </button>
           ))}
         </div>
       </div>
-      {mode === 'people' ? <PeopleSearch inputRef={inputRef} /> : <CommunitySearch />}
+      {mode === 'people' ? <PeopleSearch inputRef={inputRef} />
+        : isComingSoon('communities') ? <ComingSoon feature="communities" variant="inline" /> : <CommunitySearch />}
     </section>
   )
 }

@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { isComingSoon, type DevFeature } from '@/lib/comingSoon'
+import { SoonTag } from '@/components/ComingSoon'
 import Link from 'next/link'
 import { Award, Check, Download, LineChart, Loader2, ScanLine, Sparkles, Tag, X } from 'lucide-react'
 import { useAuth } from '@/components/auth/AuthProvider'
@@ -28,10 +30,10 @@ const HEADLINES: Record<PremiumReason, { title: string; sub: string }> = {
   export: { title: 'Take your collection anywhere', sub: 'Export your whole collection as a spreadsheet.' },
 }
 
-const FEATURES: Array<{ icon: typeof ScanLine; label: string; reason: PremiumReason }> = [
+const FEATURES: Array<{ icon: typeof ScanLine; label: string; reason: PremiumReason; soon?: DevFeature }> = [
   { icon: ScanLine, label: 'Unlimited card scans', reason: 'scan-limit' },
   { icon: Award, label: 'Price history for every card', reason: 'graded' },
-  { icon: Sparkles, label: 'Your own 3D Pin Museum, and up to 3 banner pins (1 free)', reason: 'pin-display' },
+  { icon: Sparkles, label: 'Your own 3D Pin Museum, and up to 3 banner pins (1 free)', reason: 'pin-display', soon: 'badges' },
   { icon: LineChart, label: 'Portfolio over time, profit & analytics', reason: 'portfolio-time' },
   { icon: Download, label: 'Export your collection', reason: 'export' },
   { icon: Tag, label: 'The gold Premium tag next to your name', reason: 'general' },
@@ -62,12 +64,12 @@ export function PremiumSheet({ reason, onClose }: { reason: PremiumReason; onClo
 
         <div className="px-6 pb-6">
           <ul className="flex flex-col gap-2.5 mb-5">
-            {FEATURES.map(({ icon: Icon, label, reason: r }) => (
+            {FEATURES.map(({ icon: Icon, label, reason: r, soon }) => (
               <li key={label} className="flex items-center gap-3 text-sm text-ink">
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" style={{ background: r === reason && !member ? GOLD : 'rgba(184,134,43,0.14)', color: r === reason && !member ? '#fff' : GOLD }}>
                   <Icon size={15} />
                 </span>
-                <span className={r === reason && !member ? 'font-semibold' : ''}>{label}</span>
+                <span className={r === reason && !member ? 'font-semibold' : ''}>{label}{soon && isComingSoon(soon) && <SoonTag className="ml-1.5 align-middle" />}</span>
               </li>
             ))}
           </ul>

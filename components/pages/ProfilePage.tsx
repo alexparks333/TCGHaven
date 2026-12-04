@@ -30,6 +30,8 @@ import { BadgeShowcase } from '@/components/badges/BadgeShowcase'
 import { BannerPins } from '@/components/badges/BannerPins'
 import { loadBadges, type SharedBadges } from '@/lib/firebase/badges'
 import { ExtraBooksProvider } from '@/lib/badgeCatalog'
+import { isComingSoon } from '@/lib/comingSoon'
+import { ComingSoon, SoonTag } from '@/components/ComingSoon'
 import { useJoinedCreatorBooks } from '@/lib/creatorShelf'
 import { GAME_COLORS, GAME_LABELS, type Card, type Game } from '@/lib/types'
 import { conditionFactor } from '@/lib/pricing'
@@ -319,7 +321,7 @@ function ProfileHeader({ profile, isMe, onSaved, friendship }: {
         {/* the fine gilt rules either side of a small diamond, near its foot */}
         <span aria-hidden className="haven-banner-flourish absolute inset-0 pointer-events-none" />
         <BannerArt />
-        {bannerPin > 0 && (
+        {bannerPin > 0 && !isComingSoon('badges') && (
           // The whole banner's height, over the gilt rule like pins on a strap (they used to stop above
           // it with a margin either side, and came out small next to the pin book's — 2026-11-20)
           <div className="absolute top-0 bottom-0 flex items-center" style={{ right: 12 }}>
@@ -397,14 +399,15 @@ function ProfileHeader({ profile, isMe, onSaved, friendship }: {
               who can see your Cardex / Badges moved to Settings → Profile Settings */}
           <div className="md:hidden flex flex-col gap-2 w-[10.5rem]">
             {([['friends', friendCount, friendCount === 1 ? 'Friend' : 'Friends'],
-               ['communities', communities.length, communities.length === 1 ? 'Community' : 'Communities']] as const).map(([kind, n, label]) => (
+               ['communities', communities.length, communities.length === 1 ? 'Community' : 'Communities']] as const)
+              .filter(([kind]) => kind !== 'communities' || !isComingSoon('communities')).map(([kind, n, label]) => (
               <button key={kind} type="button" onClick={() => setListOpen(kind)}
                 className="flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-800 bg-slate-950/70 px-3.5 py-1.5 text-sm font-semibold text-slate-400 transition-colors hover:border-[#7a5230] hover:text-ink active:bg-slate-900 text-left">
                 <span className="flex-1 min-w-0 truncate"><span className="text-ink font-bold">{n ?? '–'}</span> {label}</span>
                 <ChevronRight size={13} className="-mr-1 shrink-0 text-slate-500" />
               </button>
             ))}
-            {owned && <CommunityButton uid={profile.uid} label={isMe ? 'Your community' : `${first}’s community`} name={owned.name || 'Community'} />}
+            {owned && !isComingSoon('communities') && <CommunityButton uid={profile.uid} label={isMe ? 'Your community' : `${first}’s community`} name={owned.name || 'Community'} />}
           </div>
           {/* No fixed px width here: the tiles are in rem, and rem grows on wide screens
               (globals.css html font-size), so a px column let them spill over the privacy box */}
@@ -413,10 +416,10 @@ function ProfileHeader({ profile, isMe, onSaved, friendship }: {
               {/* Friend count, in the Friends page's stat-tile style (someone else's: the number their app keeps) */}
               <StatTile onClick={() => setListOpen('friends')} n={friendCount} label={friendCount === 1 ? 'Friend' : 'Friends'} />
               {/* Communities they're in (lib/communities.ts) — yours open the Friends page's "Your communities" */}
-              <StatTile onClick={() => setListOpen('communities')} n={communities.length} label={communities.length === 1 ? 'Community' : 'Communities'} />
+              {!isComingSoon('communities') && <StatTile onClick={() => setListOpen('communities')} n={communities.length} label={communities.length === 1 ? 'Community' : 'Communities'} />}
             </div>
             {/* The community they run — straight to its page (where a visitor can join it) */}
-            {owned && <CommunityButton uid={profile.uid} label={isMe ? 'Your community' : `${first}’s community`} name={owned.name || 'Community'} />}
+            {owned && !isComingSoon('communities') && <CommunityButton uid={profile.uid} label={isMe ? 'Your community' : `${first}’s community`} name={owned.name || 'Community'} />}
           </div>
         </div>
 
@@ -524,6 +527,7 @@ function Showcase({ profile, isMe, isFriend, onSaved }: { profile: Profile; isMe
                 )}
               >
                 <Icon size={15} />{label}
+                {id === 'badges' && isComingSoon('badges') && <SoonTag className={tab === id ? '!bg-white/20 !text-white' : undefined} />}
               </button>
             ))}
           </div>
@@ -538,12 +542,13 @@ function Showcase({ profile, isMe, isFriend, onSaved }: { profile: Profile; isMe
           {tab === 'cardex' && cardexVisible && (
             <ViewSwitch value={view} onChange={setView} options={[['top', 'Top cards', Sparkles], ['full', 'Full Cardex', LayoutGrid]]} />
           )}
-          {tab === 'badges' && badgesVisible && (ownerPremium || isMe) && (
+          {tab === 'badges' && badgesVisible && (ownerPremium || isMe) && !isComingSoon('badges') && (
             <ViewSwitch value={shownBadgesView} onChange={setBadgesView} options={[['display', 'Pin Museum', ownerPremium ? Sparkles : Crown], ['full', 'Full Badges', BookOpen]]} />
           )}
         </div>
         {tab === 'cardex'
           ? <CardexTab profile={profile} isMe={isMe} isFriend={isFriend} view={view} onCount={setCardCount} />
+          : isComingSoon('badges') ? <ComingSoon feature="badges" variant="inline" />
           : <BadgesTab profile={profile} isMe={isMe} isFriend={isFriend} view={shownBadgesView} ownerPremium={ownerPremium} onSaved={onSaved} />}
       </div>
     </section>

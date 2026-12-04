@@ -16,6 +16,8 @@ import { Avatar } from '@/components/friends/Avatar'
 import { useAccountRole, canUseCreatorStudio } from '@/lib/accountRoles'
 import { useStudioLinks } from '@/lib/studioDevice'
 import { useCommunity } from '@/lib/creatorBooks'
+import { isComingSoon } from '@/lib/comingSoon'
+import { SoonTag } from '@/components/ComingSoon'
 
 const BASE_NAV = [
   { href: '/', label: 'Portfolio', icon: TrendingUp },
@@ -59,7 +61,9 @@ export function Sidebar() {
   const myRole = useAccountRole(user?.uid).record
   const creator = canUseCreatorStudio(myRole)
   const studioLinks = useStudioLinks() // the Creator Studio is computers-only — no link in the app
-  const owned = useCommunity(user?.uid).community // the community you run, if any
+  // the community you run, if any (none while Communities are coming soon — lib/comingSoon.ts)
+  const ownedLive = useCommunity(user?.uid).community
+  const owned = isComingSoon('communities') ? null : ownedLive
   // Haven Premium: "Buy Premium" under your profile until you have it (opens the Premium sheet —
   // its purchase goes through the App Store / Stripe as everywhere else, docs/premium-business.md)
   const premium = usePremiumAccess()
@@ -105,6 +109,7 @@ export function Sidebar() {
             >
               <Icon size={16} />
               <span className="rail-hide">{label}</span>
+              {href === '/badges' && isComingSoon('badges') && <SoonTag className="rail-hide ml-auto" />}
             </Link>
           ))}
         </nav>
@@ -213,7 +218,11 @@ export function Sidebar() {
                   active ? 'bg-slate-700 text-ink' : 'text-slate-300',
                 )}
               >
-                <Icon size={22} strokeWidth={active ? 2.4 : 2} />
+                <span className="relative">
+                  <Icon size={22} strokeWidth={active ? 2.4 : 2} />
+                  {/* still in development (lib/comingSoon.ts): a small amber dot */}
+                  {href === '/badges' && isComingSoon('badges') && <span aria-label="Coming soon" className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-amber-500" />}
+                </span>
                 <span className={cn('text-[0.6875rem] leading-none', active ? 'font-bold' : 'font-semibold')}>{label}</span>
               </span>
             </Link>
