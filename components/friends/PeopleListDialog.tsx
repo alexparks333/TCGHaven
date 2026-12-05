@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
-import { X, Search, Loader2, UserPlus, Check, Clock, Lock, Users, ChevronRight } from 'lucide-react'
+import { X, Search, Loader2, UserPlus, Clock, Lock, Users, ChevronRight } from 'lucide-react'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { useFriends } from './FriendsProvider'
+import { VisitHavenButton } from './VisitHavenButton'
 import { Avatar } from './Avatar'
 import { useScrollLock } from '@/lib/useScrollLock'
 import { loadFriendList, profilePath, sendFriendRequest, type FriendListEntry, type Profile } from '@/lib/firebase/friends'
@@ -61,10 +62,11 @@ export function PeopleListDialog({ kind, profile, isMe, communities, onClose }: 
   }
 
   /** What sits at the end of someone's row: you, already friends, a request either way, or Add friend */
-  function action(uid: string) {
+  function action(uid: string, username?: string) {
     if (uid === me) return <span className="text-xs font-semibold text-slate-500">You</span>
     const f = byUid.get(uid)
-    if (f?.status === 'accepted') return <span className="flex items-center gap-1 text-xs font-semibold text-emerald-700"><Check size={13} />Friends</span>
+    // already friends: straight to their Haven, as in the Friends popup
+    if (f?.status === 'accepted') return <VisitHavenButton href={profilePath(uid, username)} onClick={onClose} className="mr-1.5" />
     if (f?.status === 'pending') {
       return <span className="flex items-center gap-1 text-xs font-semibold text-slate-500"><Clock size={13} />{f.requester === me ? 'Requested' : 'Wants to add you'}</span>
     }
@@ -112,7 +114,7 @@ export function PeopleListDialog({ kind, profile, isMe, communities, onClose }: 
             <span className="block text-xs text-slate-500 truncate">@{p.username}</span>
           </span>
         </Link>
-        <span className="shrink-0">{action(p.uid)}</span>
+        <span className="shrink-0">{action(p.uid, p.username)}</span>
       </div>
     ))
   }
