@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
-  X, Search, UserPlus, Check, Copy, Share2, Link2, Pencil, Loader2, Clock, UserMinus, Users, Inbox, Sparkles, Maximize2, MoreHorizontal, Home, QrCode,
+  X, Search, UserPlus, Check, Copy, Share2, Link2, Pencil, Loader2, Clock, UserMinus, Users, Inbox, Sparkles, Maximize2, MoreHorizontal, QrCode,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { useFriends, type FriendsTab, type FriendEntry } from './FriendsProvider'
 import { Avatar } from './Avatar'
+import { VisitHavenButton } from './VisitHavenButton'
 import dynamic from 'next/dynamic'
 // The QR code maker and camera scanner only load when they're shown (they're ~45KB gzipped and this
 // dialog is mounted on every page)
@@ -311,13 +312,7 @@ function FriendBadge({ entry: e, highlighted, run, busy }: {
         <div className="text-sm font-bold text-ink truncate">{e.profile?.displayName ?? <span className="inline-block w-24 h-3 rounded bg-slate-800 animate-pulse" />}</div>
         {e.profile?.username && <div className="text-xs text-slate-500 truncate">@{e.profile.username}</div>}
       </div>
-      <Link
-        href={profilePath(e.uid, e.profile?.username)}
-        onClick={closeFriends}
-        className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold transition-colors"
-      >
-        <Home size={13} />Visit Haven
-      </Link>
+      <VisitHavenButton href={profilePath(e.uid, e.profile?.username)} onClick={closeFriends} className="mr-1" />
       <button
         onClick={() => { setMenu(!menu); setConfirming(false) }}
         aria-label={`More options for ${e.profile?.displayName ?? 'friend'}`}
