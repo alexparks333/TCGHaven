@@ -13,6 +13,7 @@ import {
 } from '@/lib/firebase/deleteAccount'
 import { useSoldCards } from '@/lib/soldCards'
 import { inApp } from '@/lib/nativeApp'
+import { cn } from '@/lib/utils'
 
 // Deleting an account (lib/firebase/deleteAccount.ts):
 //   On the website, two factors:
@@ -221,10 +222,15 @@ export function ConfirmDelete() {
 }
 
 // The last step, on the link's page (website) or straight from Settings (app): the password /
-// Google / Apple sign-in once more, then everything is deleted. `locked` = not yet allowed (the app's
-// username box isn't filled in).
-function DeleteNow({ locked = false, onBusy, onDeleted }: { locked?: boolean; onBusy?: (busy: boolean) => void; onDeleted: () => void }) {
+// Google / Apple sign-in once more, then everything is deleted. First a random 6-character code to
+// type back (the owner's ask, 2026-12-05). `locked` = not yet allowed (the app's username box isn't
+// filled in).
+function DeleteNow({ locked: lockedAbove = false, onBusy, onDeleted }: { locked?: boolean; onBusy?: (busy: boolean) => void; onDeleted: () => void }) {
   const { user } = useAuth()
+  // A last "yes, really": a fresh 6-character code to type back (no 0/O or 1/I/L to mix up)
+  const [code] = useState(() => Array.from({ length: 6 }, () => '23456789ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random() * 31)]).join(''))
+  const [typedCode, setTypedCode] = useState('')
+  const locked = lockedAbove || typedCode.trim().toUpperCase() !== code
   const [password, setPassword] = useState('')
   const [step, setStep] = useState<DeleteStep | null>(null)
   const [error, setError] = useState('')
@@ -259,6 +265,25 @@ function DeleteNow({ locked = false, onBusy, onDeleted }: { locked?: boolean; on
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); run() }} className="flex flex-col gap-3">
+      <div className="text-xs text-slate-400">
+        To make sure, type this code:
+        <div className="mt-1.5 flex items-center gap-3">
+          <span aria-label={`Code ${code.split('').join(' ')}`} className="select-none font-mono text-lg font-bold tracking-[0.3em] text-red-600 rounded-xl border border-red-600/30 bg-red-100/10 px-3 py-1.5">{code}</span>
+          <input
+            value={typedCode}
+            onChange={(e) => { setTypedCode(e.target.value.slice(0, 6)); setError('') }}
+            aria-label="Type the code"
+            placeholder="Code"
+            maxLength={6}
+            autoCapitalize="characters"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy}
+            className={cn(input, 'mt-0 flex-1 font-mono uppercase tracking-[0.3em]')}
+          />
+        </div>
+      </div>
       {usesPassword ? (
         <label className="text-xs text-slate-400">
           Your password

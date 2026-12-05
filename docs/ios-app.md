@@ -238,7 +238,7 @@ Firebase and 1Password.
   and review on an iPad. iPhone-only for v1 is simpler (Xcode → General → Supported Destinations).
 - **Push notifications:** which events notify, and can people turn each one off?
 - ~~Store category~~ **Decided 2026-12-05: Reference.**
-- **Deleting an account in the app (2026-12-05):** type your username, sign in once more, deleted — no email (the emailed link opens in Safari, which can't see the app's request, and App Review can't open a demo inbox). The website keeps the email + sign-in (`components/account/DeleteAccount.tsx`).
+- **Deleting an account in the app (2026-12-05):** type your username, type back a random 6-character code, sign in once more, deleted — no email (the emailed link opens in Safari, which can't see the app's request, and App Review can't open a demo inbox). The website keeps the email + sign-in (`components/account/DeleteAccount.tsx`).
 
 ### ⚠️ Risks to know about
 
