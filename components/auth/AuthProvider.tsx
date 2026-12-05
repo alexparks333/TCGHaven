@@ -13,7 +13,6 @@ import {
   type UserCredential,
   signOut as firebaseSignOut,
   updateProfile,
-  deleteUser,
   getAdditionalUserInfo,
 } from 'firebase/auth'
 import { doc, getDoc } from 'firebase/firestore'
@@ -40,7 +39,6 @@ interface AuthContextValue {
   /** `name`: the display name typed on the sign-up page, for a new account Apple gives no name for */
   signInWithApple: (name?: string) => Promise<void>
   signOut: () => Promise<void>
-  verifyPasscode: (code: string) => Promise<boolean>
 }
 
 export interface DataLoadProgress {
@@ -96,11 +94,6 @@ function startInventoryCacheSync(uid: string, cursor: number, fullSyncAt: number
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
-// Set only after a successful /api/auth/verify-passcode call, for the lifetime of this browser
-// tab — gates both the email/password signup form and the Google popup's new-account path
-// (see signInWithGoogle below, which rolls back a freshly-created account if this isn't set).
-const PASSCODE_VERIFIED_KEY = 'tcghaven_passcode_verified'
-
 // The sign-in actions use nothing from the provider's state, so they live out here and never change
 const signIn = async (email: string, password: string) => {
   const { user: signedIn } = await signInWithEmailAndPassword(auth, email, password)
@@ -115,25 +108,7 @@ const signIn = async (email: string, password: string) => {
   }
 }
 
-const verifyPasscode = async (code: string): Promise<boolean> => {
-  try {
-    const res = await fetch('/api/auth/verify-passcode', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
-    })
-    const data = await res.json().catch(() => ({}))
-    if (data.ok) sessionStorage.setItem(PASSCODE_VERIFIED_KEY, '1')
-    return !!data.ok
-  } catch {
-    return false
-  }
-}
-
 const signUp = async (email: string, password: string, displayName: string) => {
-  if (sessionStorage.getItem(PASSCODE_VERIFIED_KEY) !== '1') {
-    throw new Error('Enter a valid invite code first.')
-  }
   // Remembered first: the profile is made the moment the account exists, before updateProfile() below
   wantDisplayName(displayName)
   const cred = await createUserWithEmailAndPassword(auth, email, password).catch((e) => { wantDisplayName(''); throw e })
@@ -142,28 +117,17 @@ const signUp = async (email: string, password: string, displayName: string) => {
 
 const signInWithGoogle = async () => {
   // In the iPhone app Google's web popup is blocked — its native sheet gives the token instead
-  let result
   if (inApp()) {
     const idToken = await nativeGoogleIdToken()
     // closed the sheet: the same error as closing Google's web popup, which the pages already handle
     if (!idToken) throw Object.assign(new Error('Google sign-in was closed.'), { code: 'auth/popup-closed-by-user' })
-    result = await signInWithCredential(auth, GoogleAuthProvider.credential(idToken))
+    await signInWithCredential(auth, GoogleAuthProvider.credential(idToken))
   } else {
-    result = await signInWithPopup(auth, googleProvider)
+    await signInWithPopup(auth, googleProvider)
   }
-  await refuseUninvited(result)
 }
 
-// Google's and Apple's sign-ins create the account before we can step in — a new account made
-// without a valid invite code is undone at once rather than left ungated.
-async function refuseUninvited(result: UserCredential) {
-  const isNewUser = getAdditionalUserInfo(result)?.isNewUser ?? false
-  if (isNewUser && sessionStorage.getItem(PASSCODE_VERIFIED_KEY) !== '1') {
-    await deleteUser(result.user).catch(() => firebaseSignOut(auth))
-    throw new Error('An invite code is required to create a new account — enter it on the signup page first.')
-  }
-  return isNewUser
-}
+// Sign-up is open to everyone (2026-12-04 — the invite code is gone)
 
 // Sign in with Apple (App Store guideline 4.8: an app offering Google sign-in must offer it too).
 // The app uses Apple's own sheet; the website Apple's pop-up. Someone may choose "Hide My Email" —
@@ -182,7 +146,7 @@ const signInWithApple = async (name?: string) => {
     if (name) wantDisplayName(name)
     result = await signInWithPopup(auth, appleProvider)
   }
-  const isNewUser = await refuseUninvited(result)
+  const isNewUser = getAdditionalUserInfo(result)?.isNewUser ?? false
   // Apple shares the name only on the first sign-in, and never through Firebase's account — keep it
   const displayName = (appleName || name || '').trim()
   if (isNewUser && displayName && !result.user.displayName) await updateProfile(result.user, { displayName }).catch(() => {})
@@ -276,7 +240,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // One value per change of the four states — the actions are module functions (never change)
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, dataLoading, dataProgress, signIn, signUp, signInWithGoogle, signInWithApple, signOut, verifyPasscode }),
+    () => ({ user, loading, dataLoading, dataProgress, signIn, signUp, signInWithGoogle, signInWithApple, signOut }),
     [user, loading, dataLoading, dataProgress],
   )
 

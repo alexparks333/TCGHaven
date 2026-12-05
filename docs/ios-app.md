@@ -199,7 +199,7 @@ _2026-11-08: steps 1–2 done on the new Mac (Xcode 27.2; `xcodebuild -runFirstL
   design rules). The website uses Apple's pop-up; the app uses Apple's own sheet
   (`nativeAppleCredential`), so **no new app build is needed** — the Sign in with Apple capability
   is already in the Xcode project.
-- New accounts still need an invite code (`refuseUninvited`, shared with Google). Apple shares a
+- Sign-up is open to everyone (the invite code was removed 2026-12-04). Apple shares a
   name only the first time, so the sign-up page's typed name is used when Apple gives none, and a
   "Hide My Email" relay address (`…@privaterelay.appleid.com`) is never turned into a name.
 - Settings shows "Signed in with Apple". Deleting an account signs in with Apple once more, and

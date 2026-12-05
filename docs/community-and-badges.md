@@ -25,7 +25,7 @@ The first community feature (Creators/Communities come next). `lib/firebase/frie
   only allow creating a friendship as `pending` (2026-10-27; invite links used to create it
   already accepted). Old `/invite/{code}` links (`InvitePage.tsx`) now just redirect to that
   person's Haven. Signed-out visitors go through `/login?next=…` and come back
-  (`AuthGuard` + `lib/authRedirect.ts`); new accounts still need the signup passcode.
+  (`AuthGuard` + `lib/authRedirect.ts`); sign-up is open (the invite code was removed 2026-12-04).
 - **UI:** the Friends page `/friends` (`components/pages/FriendsPage.tsx` — profile header with
   editable @username and counts, requests waiting on you, friend cards, sent requests, and the
   invite link + "Find people" search (name or @username, prefix match) on the right). Deep links:

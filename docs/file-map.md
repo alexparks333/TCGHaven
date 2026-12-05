@@ -170,7 +170,7 @@ TCGHaven/
 │   │                                 from every Portfolio stat tile, undocumented elsewhere
 │   ├── sold/page.tsx              ← Sold cards tracker → components/pages/SoldPage.tsx (§19)
 │   ├── login/page.tsx
-│   ├── signup/page.tsx            ← Invite-passcode-gated signup (§19)
+│   ├── signup/page.tsx            ← Sign-up (open to everyone since 2026-12-04)
 │   └── api/
 │       ├── cards/search/route.ts  ← Unified search proxy (avoids browser CORS), capped at 40
 │       │                             results (§12)

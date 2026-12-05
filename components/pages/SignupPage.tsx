@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Mail, User, KeyRound, AlertCircle, Loader2, AtSign, Check } from 'lucide-react'
+import { Mail, User, AlertCircle, Loader2, AtSign, Check } from 'lucide-react'
 import { PasswordInput } from '@/components/auth/PasswordInput'
 import { cleanUsername, usernameFree, wantUsername } from '@/lib/firebase/friends'
 import { useAuth } from '@/components/auth/AuthProvider'
@@ -13,12 +13,8 @@ import { LogoFrames } from '@/components/LogoFrames'
 import { AppleButton } from '@/components/auth/AppleButton'
 
 export default function SignupPage() {
-  const { signUp, signInWithGoogle, signInWithApple, verifyPasscode } = useAuth()
+  const { signUp, signInWithGoogle, signInWithApple } = useAuth()
   const router = useRouter()
-  const [passcodeVerified, setPasscodeVerified] = useState(false)
-  const [passcode, setPasscode] = useState('')
-  const [passcodeError, setPasscodeError] = useState('')
-  const [passcodeChecking, setPasscodeChecking] = useState(false)
   const [name, setName] = useState('')
   // The @username: follows the display name ("Alex Parks" → alexparks) until they type their own
   const [username, setUsername] = useState('')
@@ -44,19 +40,6 @@ export default function SignupPage() {
     const t = setTimeout(() => { usernameFree(validHandle).then((f) => { if (live) setFree(f) }) }, 350)
     return () => { live = false; clearTimeout(t) }
   }, [validHandle])
-
-  async function handlePasscodeSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    setPasscodeError('')
-    setPasscodeChecking(true)
-    try {
-      const ok = await verifyPasscode(passcode)
-      if (ok) setPasscodeVerified(true)
-      else setPasscodeError('That invite code is not valid.')
-    } finally {
-      setPasscodeChecking(false)
-    }
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -119,42 +102,6 @@ export default function SignupPage() {
           <p className="text-slate-500 text-sm mt-1">Create your collection account</p>
         </div>
 
-        {!passcodeVerified ? (
-          <form onSubmit={handlePasscodeSubmit} className="flex flex-col gap-3">
-            <p className="text-slate-400 text-sm text-center -mt-2 mb-1">
-              You need an invite code to create an account.
-            </p>
-            <div className="relative">
-              <KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-              <input
-                type="text"
-                required
-                autoFocus
-                value={passcode}
-                onChange={(e) => setPasscode(e.target.value)}
-                placeholder="Invite code"
-                className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-9 pr-4 py-2.5 text-sm text-ink placeholder-slate-500 focus:outline-none focus:border-violet-600 transition-colors"
-              />
-            </div>
-
-            {passcodeError && (
-              <div className="flex items-center gap-2 text-red-600 bg-red-100/40 border border-red-200 rounded-xl px-3 py-2 text-xs">
-                <AlertCircle size={14} className="shrink-0" />
-                {passcodeError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={passcodeChecking}
-              className="w-full bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white font-medium py-2.5 px-4 rounded-xl transition-colors text-sm flex items-center justify-center gap-2"
-            >
-              {passcodeChecking ? <Loader2 size={16} className="animate-spin" /> : null}
-              Continue
-            </button>
-          </form>
-        ) : (
-          <>
             <AppleButton onClick={handleApple} loading={appleLoading} disabled={googleLoading} />
 
             {/* Google */}
@@ -253,8 +200,6 @@ export default function SignupPage() {
             Create Account
           </button>
             </form>
-          </>
-        )}
 
         <p className="text-center text-slate-500 text-xs mt-6">
           Already have an account?{' '}

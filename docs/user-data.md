@@ -109,16 +109,11 @@ as a "new card unlock" — see the CardUnlockToast note under [§20](#zustand-st
 summary; the store's `soldLoaded` says whether they're in. A card sold before they've loaded is kept when
 the list arrives. The usage summary only counts them (`countSoldCards`, one aggregate read).
 
-### Invite-Gated Signup
+### Sign-up is open (2026-12-04)
 
-New account creation is gated by a single shared passcode, not open signup — `app/signup/
-page.tsx` calls `verifyPasscode()` (`AuthProvider.tsx`), which posts to `POST /api/auth/
-verify-passcode`. That route compares the submitted code against `SIGNUP_PASSCODE` (a
-server-only env var, never `NEXT_PUBLIC_`) and returns only `{ ok: boolean }` — the real code
-never reaches the client. `signInWithGoogle()`'s Google-OAuth signup path enforces the same gate
-by deleting the freshly-created Firebase Auth account if the passcode step failed (falling back
-to a plain sign-out if the delete itself throws for a reason other than requiring a recent
-login).
+Anyone can create an account (email and password, Google or Apple). Until 2026-12-04 a shared invite
+code gated it (`/api/auth/verify-passcode` against the `SIGNUP_PASSCODE` env var, and Google / Apple
+accounts made without it were deleted again); that's all removed. `SIGNUP_PASSCODE` is unused.
 
 ### Deleting an account (2026-11-04)
 
