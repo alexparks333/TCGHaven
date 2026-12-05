@@ -1,12 +1,12 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CheckCircle2, ChevronDown, Clock, ImageIcon, Loader2, LifeBuoy, SearchX, Send } from 'lucide-react'
+import { CheckCircle2, ChevronDown, Clock, Flag, ImageIcon, Loader2, LifeBuoy, SearchX, Send } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { db } from '@/lib/firebase/config'
 import {
   loadMySupportRequests, loadSupportMessages, replyToTicket, ticketNumber,
-  SUPPORT_LIMITS, SUPPORT_TOPICS, type SupportMessage, type SupportRequest,
+  SUPPORT_LIMITS, ticketLabel, reportReasonLabel, type SupportMessage, type SupportRequest,
 } from '@/lib/support'
 
 // The support page's "Your tickets" (2026-12-04): the collector's own reports, split Pending / Completed
@@ -17,13 +17,13 @@ import {
 
 type Tab = 'pending' | 'completed'
 
-const topicLabel = (r: SupportRequest) =>
-  r.kind === 'missing-card' ? 'Missing card' : SUPPORT_TOPICS.find((t) => t.id === r.topic)?.label ?? 'Help'
+const topicLabel = (r: SupportRequest) => ticketLabel(r)
 const ms = (r: SupportRequest) => r.createdAt?.toMillis?.() ?? Date.now()
 const dateOf = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 const stamp = (t: number) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 const gist = (r: SupportRequest) =>
-  r.kind === 'missing-card' ? [r.cardName, r.number, r.setName].filter(Boolean).join(' · ') || r.message : r.message
+  r.kind === 'missing-card' ? [r.cardName, r.number, r.setName].filter(Boolean).join(' · ') || r.message
+  : r.kind === 'report' ? `${reportReasonLabel(r.reason)}${r.message ? ` — ${r.message}` : ''}` : r.message
 const activity = (r: SupportRequest) => Math.max(ms(r), r.lastAt ?? 0)
 
 // Which team replies this device has seen: { ticketId: lastAt }
@@ -140,7 +140,7 @@ function StatusPill({ r }: { r: SupportRequest }) {
 function TicketCard({ r, expanded, isNew, onToggle, onReplied }: {
   r: SupportRequest; expanded: boolean; isNew: boolean; onToggle: () => void; onReplied: (reopened: boolean) => Promise<void>
 }) {
-  const Icon = r.kind === 'missing-card' ? SearchX : LifeBuoy
+  const Icon = r.kind === 'missing-card' ? SearchX : r.kind === 'report' ? Flag : LifeBuoy
   const replies = r.replyCount ?? 0
   return (
     <div id={`ticket-${r.id}`} className={cn('card-glass overflow-hidden scroll-mt-20 transition-shadow', expanded && 'ring-1 ring-slate-600')}>

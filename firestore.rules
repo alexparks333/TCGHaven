@@ -469,6 +469,9 @@ service cloud.firestore {
       allow create: if signedIn() && notBanned()
         && request.resource.data.requester == request.auth.uid
         && request.resource.data.addressee is string
+        // Not while either has blocked the other (lib/firebase/blocks.ts — App Store 1.2)
+        && !exists(/databases/$(database)/documents/users/$(request.resource.data.addressee)/blocked/$(request.auth.uid))
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/blocked/$(request.resource.data.addressee))
         && request.resource.data.addressee != request.auth.uid
         && (id == request.auth.uid + '_' + request.resource.data.addressee
             || id == request.resource.data.addressee + '_' + request.auth.uid)
@@ -496,10 +499,16 @@ service cloud.firestore {
       allow create: if signedIn() && notBanned()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.status == 'open'
-        && request.resource.data.kind in ['missing-card', 'general']
+        && request.resource.data.kind in ['missing-card', 'general', 'report']
         && request.resource.data.platform in ['app', 'web']
         && request.resource.data.createdAt == request.time
-        && request.resource.data.keys().hasOnly(['kind', 'status', 'uid', 'email', 'name', 'message', 'platform', 'createdAt', 'setName', 'cardName', 'number', 'page', 'game', 'topic', 'photos'])
+        && request.resource.data.keys().hasOnly(['kind', 'status', 'uid', 'email', 'name', 'message', 'platform', 'createdAt', 'setName', 'cardName', 'number', 'page', 'game', 'topic', 'photos', 'reportedUid', 'reportedUsername', 'reason'])
+        // Reporting another collector (App Store 1.2): who and why
+        && (request.resource.data.kind != 'report' || (
+          request.resource.data.reportedUid is string && request.resource.data.reportedUid != request.auth.uid
+          && request.resource.data.reportedUid.size() <= 128
+          && request.resource.data.reason in ['photo', 'name', 'harassment', 'spam', 'other']))
+        && shortStr(request.resource.data, 'reportedUsername')
         // up to 10 pictures, each in the sender's own support/{uid}/ folder in Storage (storage.rules)
         && (!('photos' in request.resource.data) || (request.resource.data.photos is list && request.resource.data.photos.size() <= 10))
         && request.resource.data.message is string && request.resource.data.message.size() <= 4000

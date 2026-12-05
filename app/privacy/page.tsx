@@ -8,7 +8,7 @@ import Link from 'next/link'
 export const metadata: Metadata = { title: 'Privacy Policy · TCGHaven' }
 
 const CONTACT_EMAIL = 'support@tcghaven.org'
-const UPDATED = 'December 3, 2026'
+const UPDATED = 'December 5, 2026'
 
 export default function Page() {
   return (
@@ -35,6 +35,7 @@ export default function Page() {
             <li><b className="text-ink">Haven Premium:</b> if you subscribe, whether your subscription is active, its plan and renewal date. We never see your card or bank details — see “Payments” below.</li>
             <li><b className="text-ink">Creator content:</b> if you’re a TCGHaven creator, the pictures, books and pins you publish are public, like a website.</li>
             <li><b className="text-ink">Support messages:</b> when you send us a report from the Support page — a missing card or a request for help — what you wrote, the email address to reply to, your name, whether it came from the app or the website, and any pictures you attach. Only TCGHaven staff can read them, to answer you and fix the problem.</li>
+            <li><b className="text-ink">Reports and blocks:</b> if you report a collector, the reason, any details you add and who it’s about, read only by TCGHaven staff — the person isn’t told who reported them. If you block someone, who you’ve blocked, visible only to you.</li>
           </ul>
         </Section>
 

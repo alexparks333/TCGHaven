@@ -97,8 +97,8 @@ export default function ClientWrapper({ children }: { children: React.ReactNode 
     }
   }, [pathname])
   if (pathname?.startsWith('/admin')) return <>{children}</>
-  // The privacy policy is public and stands alone (linked from the App Store listing)
-  if (pathname === '/privacy') return <>{children}</>
+  // The privacy policy and terms are public and stand alone (linked from the App Store listing)
+  if (pathname === '/privacy' || pathname === '/terms') return <>{children}</>
   // The Badges pin book fills the whole window, so that page drops the usual content-width cap.
   const fullWidth = pathname === '/badges'
   // The Creator Studio takes the whole screen — no sidebar or phone nav; it has its own top bar

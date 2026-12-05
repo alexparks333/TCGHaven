@@ -634,7 +634,7 @@ function CommunitySearch() {
 
 function PeopleSearch({ inputRef }: { inputRef: React.RefObject<HTMLInputElement> }) {
   const { user } = useAuth()
-  const { byUid, cacheProfile } = useFriends()
+  const { byUid, cacheProfile, blocked } = useFriends()
   const [term, setTerm] = useState('')
   const [results, setResults] = useState<Profile[] | null>(null)
   const [searching, setSearching] = useState(false)
@@ -648,12 +648,12 @@ function PeopleSearch({ inputRef }: { inputRef: React.RefObject<HTMLInputElement
     const mine = ++seq.current
     const t = setTimeout(() => {
       searchProfiles(q, user.uid)
-        .then((r) => { if (mine === seq.current) { setResults(r); r.forEach(cacheProfile) } })
+        .then((r) => { if (mine === seq.current) { const shown = r.filter((x) => !blocked.has(x.uid)); setResults(shown); shown.forEach(cacheProfile) } })
         .catch((e) => { console.error(e); if (mine === seq.current) setResults([]) })
         .finally(() => { if (mine === seq.current) setSearching(false) })
     }, 250)
     return () => clearTimeout(t)
-  }, [term, user, cacheProfile])
+  }, [term, user, cacheProfile, blocked])
 
   const me = user?.uid ?? ''
 

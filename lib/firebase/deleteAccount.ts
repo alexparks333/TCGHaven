@@ -12,7 +12,7 @@ import { auth, db, googleProvider, appleProvider, ADMIN_UID } from './config'
 // Delete my account (Settings) — required for the App Store (apps with sign-up must offer it).
 // Runs as the user (this app has no server admin SDK), so firestore.rules must let an owner delete
 // each of these. Everything a collector has, and nothing anyone else has:
-//   users/{uid}/…            every folder below (cards, sold, deleted, collections, settings,
+//   users/{uid}/…            every folder below (cards, sold, deleted, collections, settings, blocked,
 //                            and the unread legacy priceHistory / purchases)
 //   friendships              every pair they're in, sent or received
 //   shared_cardex/{uid}, shared_badges/{uid}, usernames they hold, profiles/{uid}
@@ -26,7 +26,7 @@ import { auth, db, googleProvider, appleProvider, ADMIN_UID } from './config'
 // Old invite_codes can't be found by owner (rules forbid listing); they map a code to a uid that
 // no longer exists, which /invite already treats as not found.
 
-const USER_FOLDERS = ['cards', 'soldCards', 'deletedCards', 'collections', 'settings', 'priceHistory', 'purchases']
+const USER_FOLDERS = ['cards', 'soldCards', 'deletedCards', 'collections', 'settings', 'priceHistory', 'purchases', 'blocked']
 
 // The request, kept on the device that asked: the link only works there, within the hour
 const REQUEST_KEY = 'tcghaven-delete-request'

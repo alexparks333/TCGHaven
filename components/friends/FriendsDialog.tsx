@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
-  X, Search, UserPlus, Check, Copy, Share2, Link2, Pencil, Loader2, Clock, UserMinus, Users, Inbox, Sparkles, Maximize2, MoreHorizontal, QrCode,
+  X, Search, UserPlus, Check, Copy, Share2, Link2, Pencil, Loader2, Clock, UserMinus, Users, Inbox, Sparkles, Maximize2, MoreHorizontal, QrCode, Flag,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { useFriends, type FriendsTab, type FriendEntry } from './FriendsProvider'
 import { Avatar } from './Avatar'
 import { VisitHavenButton } from './VisitHavenButton'
+import { ReportDialog } from './ReportBlock'
 import dynamic from 'next/dynamic'
 // The QR code maker and camera scanner only load when they're shown (they're ~45KB gzipped and this
 // dialog is mounted on every page)
@@ -283,6 +284,7 @@ function FriendBadge({ entry: e, highlighted, run, busy }: {
   const { closeFriends } = useFriends()
   const [menu, setMenu] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [reporting, setReporting] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const first = e.profile?.displayName.split(' ')[0] ?? 'friend'
 
@@ -337,12 +339,21 @@ function FriendBadge({ entry: e, highlighted, run, busy }: {
               </div>
             </div>
           ) : (
-            <button onClick={() => setConfirming(true)} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-slate-300 hover:text-red-600 hover:bg-red-100/20">
-              <UserMinus size={14} />Remove Friend
-            </button>
+            <>
+              <button onClick={() => setConfirming(true)} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-slate-300 hover:text-red-600 hover:bg-red-100/20">
+                <UserMinus size={14} />Remove Friend
+              </button>
+              {/* Report / Block (App Store 1.2) — blocking is on their profile's ⋯, with its own confirm */}
+              {e.profile && (
+                <button onClick={() => { setMenu(false); setReporting(true) }} className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-slate-300 hover:text-ink hover:bg-slate-800">
+                  <Flag size={14} />Report or block
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
+      {reporting && e.profile && <ReportDialog target={{ uid: e.uid, username: e.profile.username, displayName: e.profile.displayName }} onClose={() => setReporting(false)} />}
     </div>
   )
 }
@@ -439,7 +450,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 
 function AddTabView() {
   const { user } = useAuth()
-  const { byUid, cacheProfile, closeFriends } = useFriends()
+  const { byUid, cacheProfile, blocked, closeFriends } = useFriends()
   const [term, setTerm] = useState('')
   const [results, setResults] = useState<Profile[] | null>(null)
   const [searching, setSearching] = useState(false)
@@ -453,12 +464,12 @@ function AddTabView() {
     const mine = ++seq.current
     const t = setTimeout(() => {
       searchProfiles(q, user.uid)
-        .then((r) => { if (mine === seq.current) { setResults(r); r.forEach(cacheProfile) } })
+        .then((r) => { if (mine === seq.current) { const shown = r.filter((x) => !blocked.has(x.uid)); setResults(shown); shown.forEach(cacheProfile) } })
         .catch((e) => { console.error(e); if (mine === seq.current) setResults([]) })
         .finally(() => { if (mine === seq.current) setSearching(false) })
     }, 250)
     return () => clearTimeout(t)
-  }, [term, user, cacheProfile])
+  }, [term, user, cacheProfile, blocked])
 
   const me = user?.uid ?? ''
 

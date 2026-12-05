@@ -1,4 +1,4 @@
-import { SUPPORT_EMAIL, SUPPORT_TOPICS, ticketNumber, type SupportRequest } from '@/lib/support'
+import { SUPPORT_EMAIL, ticketLabel, reportReasonLabel, ticketNumber, type SupportRequest } from '@/lib/support'
 
 // Two emails for each new support report (2026-12-03, redesigned 2026-12-04), sent through Resend's HTTP
 // API (no package). Switched on by the server's RESEND_API_KEY (Vercel env — never in the code or chat;
@@ -17,8 +17,7 @@ export const supportMailConfigured = () => !!process.env.RESEND_API_KEY
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
 
-const topicOf = (r: SupportRequest) =>
-  r.kind === 'missing-card' ? 'Missing card' : SUPPORT_TOPICS.find((t) => t.id === r.topic)?.label ?? 'Help'
+const topicOf = (r: SupportRequest) => ticketLabel(r)
 
 function sentAt(r: SupportRequest): string {
   const t = (r.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? Date.now()
@@ -76,13 +75,17 @@ export async function sendSupportEmail(r: SupportRequest): Promise<{ ok: boolean
   const name = r.name || '(no name)'
   const when = sentAt(r)
   const message = r.message || '(no message)'
-  const gist = r.kind === 'missing-card' ? [r.cardName, r.number, r.setName].filter(Boolean).join(' · ') : r.message
+  const gist = r.kind === 'missing-card' ? [r.cardName, r.number, r.setName].filter(Boolean).join(' · ')
+    : r.kind === 'report' ? `${reportReasonLabel(r.reason)}${r.message ? ` — ${r.message}` : ''}` : r.message
   const subject = `[${topic}] ${ticket} · ${name} — ${oneLine(gist || '(no details)').slice(0, 70)}`
   const details = ([
     ['Ticket', ticket],
     ['Email', r.email],
     ['Sent', when],
     ['Sent from', r.platform === 'app' ? 'the app' : 'the website'],
+    ['Reported', r.kind === 'report' ? `@${r.reportedUsername ?? '?'} — ${SITE}/u/${r.reportedUsername ?? ''} (account id ${r.reportedUid})` : undefined],
+    ['Reason', r.kind === 'report' ? reportReasonLabel(r.reason) : undefined],
+    ['Act on it', r.kind === 'report' ? `${SITE}/admin/accounts?find=${encodeURIComponent(r.reportedUsername ?? '')} — within 24 hours` : undefined],
     ['Game', r.game], ['Set', r.setName], ['Card', r.cardName], ['Number', r.number], ['Page', r.page],
     ['Pictures', r.photos?.length ? `${r.photos.length} — open the report in the staff portal to see them` : undefined],
     ['Account id', r.uid],
@@ -123,6 +126,8 @@ export async function sendSupportReceipt(r: SupportRequest, to: string): Promise
   const missing = r.kind === 'missing-card'
   const lead = missing
     ? 'Thank you for telling us about a missing card. We’re looking into it and will add it to the catalog as soon as possible.'
+    : r.kind === 'report'
+    ? `Thank you for your report${r.reportedUsername ? ` about @${r.reportedUsername}` : ''}. Our team reviews every report within 24 hours and will take action if it breaks our Terms of Use. You can also block them from their profile.`
     : 'Thank you for your ticket. We’re reviewing it and will get back to you as soon as possible.'
   const replyNote = r.email && r.email.toLowerCase() !== to.toLowerCase() ? ` We’ll reply to ${r.email}.` : ''
   const card = missing ? [r.cardName, r.number, r.setName].filter(Boolean).join(' · ') : ''

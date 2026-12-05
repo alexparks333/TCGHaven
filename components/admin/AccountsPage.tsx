@@ -43,7 +43,8 @@ export function AccountsPage() {
   const [regular, setRegular] = useState<{ rows: AccountRow[]; next: QueryDocumentSnapshot | null; loading: boolean } | null>(null)
   const [total, setTotal] = useState<number | null>(null)
   const [error, setError] = useState('')
-  const [search, setSearch] = useState('')
+  // ?find=username (the Support tab's "Act in Accounts" on a reported collector) starts the search there
+  const [search, setSearch] = useState(() => (typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('find') ?? ''))
   const [results, setResults] = useState<AccountRow[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [filter, setFilter] = useState('')

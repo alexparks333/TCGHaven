@@ -489,6 +489,27 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
 - **Pin art** (`components/badges/BadgePin.tsx`): temporary SVG enamel pins (gold hexagon rim,
   enamel, emblem, ribbon) keyed by `art`; `PIN_SILHOUETTE` is the hole's shape.
 
+### Report & block (2026-12-05 — App Store guideline 1.2)
+
+Apple requires apps where people make profiles to let you **report** and **block** other users, to have
+**terms** ruling out abuse (`/terms`, linked from sign-up, Settings and Premium), and staff who act on
+reports within 24 hours.
+
+- **Where:** the **⋯** next to the friend button on someone's profile (`ProfileMoreMenu` in
+  `components/friends/ReportBlock.tsx`) — Report / Block / Unblock; and the ⋯ on a friend in the Friends
+  popup → "Report or block".
+- **A report is a support ticket** of kind `'report'` (`lib/support.ts`: `reportedUid`, `reportedUsername`,
+  `reason` — photo / name / harassment / spam / other; any details in `message`). So staff are emailed at
+  once (with "Act in Accounts" and the profile link), the reporter gets the "thank you" receipt with a
+  ticket number and sees it under "Your tickets". The report dialog ticks "Also block" by default.
+- **Staff:** Support tab → **Reports** filter (red pill). "View their profile" and "Act in Accounts"
+  (`/admin/accounts?find=username` starts the search) → Ban / Remove photo & block. Mark done.
+- **Blocking** (`lib/firebase/blocks.ts`): `users/{me}/blocked/{them}` `{ username, at }`, only the blocker
+  can read it. Blocking deletes any friendship or request between the two; `firestore.rules` refuses a
+  new friend request while either has blocked the other. The blocked person drops out of the blocker's
+  lists and people search, and their profile shows "You blocked @…" (Unblock / Report) instead of their
+  Haven. They aren't told. Deleting an account deletes its `blocked` folder.
+
 ### Accounts: titles, Creators, suspensions & bans (2026-11-09)
 
 Every collector account is **Regular**, **Premium**, **Creator** or **Staff** (`lib/accountRoles.ts`),

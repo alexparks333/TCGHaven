@@ -11,6 +11,7 @@ import {
   ensureProfile, getProfile, watchFriendships, otherUid, updateFriendCount, DEFAULT_PRIVACY, toPinDisplay, readSharedCardexRaw, writeSharedCardex, toSharedCards,
   type Friendship, type Profile,
 } from '@/lib/firebase/friends'
+import { watchBlocked, blockUser, unblockUser } from '@/lib/firebase/blocks'
 
 export type FriendsTab = 'friends' | 'requests' | 'add'
 
@@ -38,6 +39,10 @@ interface FriendsContextValue {
   closeFriends: () => void
   setTab: (t: FriendsTab) => void
   cacheProfile: (p: Profile) => void
+  // People I've blocked (lib/firebase/blocks.ts) — they're left out of every list here
+  blocked: Set<string>
+  block: (uid: string, username: string) => Promise<void>
+  unblock: (uid: string) => Promise<void>
 }
 
 const FriendsContext = createContext<FriendsContextValue | null>(null)
@@ -52,6 +57,12 @@ export function FriendsProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<FriendsTab>('friends')
   const [focusUid, setFocusUid] = useState<string | null>(null)
+  const [blocked, setBlocked] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    setBlocked(new Set())
+    if (!user) return
+    return watchBlocked(user.uid, (l) => setBlocked(new Set(l.map((b) => b.uid))))
+  }, [user])
 
   useEffect(() => {
     setMe(null); setList([]); setReady(false); setProfiles(new Map()); requested.current = new Set()
@@ -191,11 +202,13 @@ export function FriendsProvider({ children }: { children: React.ReactNode }) {
     return () => { cancelled = true; clearTimeout(t) }
   }, [user, cards, dataLoading, badgeCatalog, badgeCatalogLoaded, joinedReady, joinedBooks, setMyBadges, badgesKey])
 
+  const all = list
   const value = useMemo<FriendsContextValue>(() => {
     const uid = user?.uid ?? ''
     const entry = (f: Friendship): FriendEntry => ({ uid: otherUid(f, uid), profile: profiles.get(otherUid(f, uid)) ?? null, friendship: f })
     const newest = (a: FriendEntry, b: FriendEntry) => b.friendship.createdAt - a.friendship.createdAt
     const name = (e: FriendEntry) => (e.profile?.displayName ?? '').toLowerCase()
+    const list = all.filter((f) => !blocked.has(otherUid(f, uid)))
     return {
       me, setMe,
       friends: list.filter((f) => f.status === 'accepted').map(entry).sort((a, b) => name(a).localeCompare(name(b))),
@@ -210,8 +223,11 @@ export function FriendsProvider({ children }: { children: React.ReactNode }) {
       closeFriends: () => setOpen(false),
       setTab,
       cacheProfile,
+      blocked,
+      block: async (them, username) => { if (uid) await blockUser(uid, them, username) },
+      unblock: async (them) => { if (uid) await unblockUser(uid, them) },
     }
-  }, [user, me, list, profiles, ready, myBadges, open, tab, focusUid, cacheProfile])
+  }, [user, me, all, blocked, profiles, ready, myBadges, open, tab, focusUid, cacheProfile])
 
   return <FriendsContext.Provider value={value}>{children}</FriendsContext.Provider>
 }

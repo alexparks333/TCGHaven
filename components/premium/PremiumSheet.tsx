@@ -162,7 +162,7 @@ export function PremiumOffer({ onBought, plan: chosen }: { onBought?: () => void
               Renews automatically until you cancel{app ? ' in your store account settings' : ''}. Cancel anytime and keep Premium to the end of the period you paid for.{' '}
               <a href="/privacy" className="underline">Privacy</a>
               {' · '}
-              <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noreferrer" className="underline">Terms of Use</a>
+              <a href="/terms" className="underline">Terms of Use</a>
             </p>
           )}
     </>

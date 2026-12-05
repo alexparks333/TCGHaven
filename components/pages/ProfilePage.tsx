@@ -21,6 +21,7 @@ import { getCommunity, useMyCommunities } from '@/lib/communities'
 import { useCommunity, type Community } from '@/lib/creatorBooks'
 import { Avatar } from '@/components/friends/Avatar'
 import { SettingsDialog } from '@/components/friends/SettingsDialog'
+import { ProfileMoreMenu, BlockedNotice } from '@/components/friends/ReportBlock'
 import { PeopleListDialog } from '@/components/friends/PeopleListDialog'
 import { useAccountRole, getAccountRole, REGULAR, titleColor, titleLabel, hasPremium, type AccountRoleRecord } from '@/lib/accountRoles'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
@@ -80,7 +81,7 @@ function NotFound() {
 
 function ProfileBody({ uid, viaUsername }: { uid?: string; viaUsername?: string }) {
   const { user } = useAuth()
-  const { me, setMe, byUid } = useFriends()
+  const { me, setMe, byUid, blocked } = useFriends()
   const isMe = !uid || uid === user?.uid
   const [other, setOther] = useState<Profile | null | undefined>(undefined)
 
@@ -110,6 +111,10 @@ function ProfileBody({ uid, viaUsername }: { uid?: string; viaUsername?: string 
 
   const friendship = isMe ? undefined : byUid.get(profile.uid)
   const isFriend = friendship?.status === 'accepted'
+  // Someone you've blocked: a notice (unblock / report) instead of their Haven
+  if (!isMe && blocked.has(profile.uid)) {
+    return <BlockedNotice target={{ uid: profile.uid, username: profile.username, displayName: profile.displayName }} />
+  }
 
   return (
     <ProfileBooks uid={profile.uid}>
@@ -394,7 +399,12 @@ function ProfileHeader({ profile, isMe, onSaved, friendship }: {
         <div className="flex gap-3 items-start md:row-span-2 pl-3 md:pl-5 pt-3 md:pt-4">
           {/* someone else's profile: Add / Requested / Remove friend first, to the left of their counts
               (on a phone it sits beside their photo instead) */}
-          {!isMe && action && <div className="shrink-0 hidden md:block">{action}</div>}
+          {!isMe && action && (
+            <div className="shrink-0 hidden md:flex items-center gap-2">
+              {action}
+              <ProfileMoreMenu target={{ uid: profile.uid, username: profile.username, displayName: profile.displayName }} />
+            </div>
+          )}
           {/* Phone (2026-11-24): the counts as rounded buttons and the community they run, top right —
               who can see your Cardex / Badges moved to Settings → Profile Settings */}
           <div className="md:hidden flex flex-col gap-2 w-[10.5rem]">
@@ -466,7 +476,11 @@ function ProfileHeader({ profile, isMe, onSaved, friendship }: {
                   <Users size={13} className="shrink-0" />Friends since {since}
                 </div>
               )}
-              {action && <div className="md:hidden ml-auto shrink-0 [&_button]:whitespace-nowrap [&_button]:!py-1.5 [&_button]:!px-3 [&_button]:!text-xs">{action}</div>}
+              {action && <div className="md:hidden ml-auto shrink-0 [&>div>button]:whitespace-nowrap [&>div>button]:!py-1.5 [&>div>button]:!px-3 [&>div>button]:!text-xs [&>button]:whitespace-nowrap [&>button]:!py-1.5 [&>button]:!px-3 [&>button]:!text-xs flex items-center gap-1.5">
+                {action}
+                {/* Report / Block (App Store 1.2) */}
+                <ProfileMoreMenu target={{ uid: profile.uid, username: profile.username, displayName: profile.displayName }} />
+              </div>}
             </div>
           )}
           {error && <div className="text-xs text-red-600 mt-2">{error}</div>}

@@ -62,3 +62,10 @@ Collectors reach us at **support@tcghaven.org** or through the support page.
   Rules: messages are read by staff, the bot and the ticket's sender; created by the bot only. At most
   60 replies a ticket (`SUPPORT_MAX_REPLIES`). **Answer from the Support tab, not Outlook** — an Outlook
   reply reaches their inbox but isn't on their ticket (the emails to support@ say so).
+
+## Reports about other collectors (2026-12-05)
+
+A third kind, `'report'`, comes from the Report dialog on a profile (not the Support page) — see
+`docs/community-and-badges.md` "Report & block". Same emails, ticket numbers and conversation; the Support
+tab's **Reports** filter lists them with links to the profile and to Accounts. Apple expects action within
+24 hours.

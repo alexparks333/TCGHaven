@@ -370,7 +370,11 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           >
             <Trash2 size={12} />Delete account
           </button>
-          <a href="/privacy" target="_blank" rel="noopener" className="mx-auto -mt-3 text-[0.6875rem] text-slate-500 hover:text-ink">Privacy Policy</a>
+          <div className="mx-auto -mt-3 text-[0.6875rem] text-slate-500">
+            <a href="/privacy" target="_blank" rel="noopener" className="hover:text-ink">Privacy Policy</a>
+            {' · '}
+            <a href="/terms" target="_blank" rel="noopener" className="hover:text-ink">Terms of Use</a>
+          </div>
           </>}
         </div>
       </div>

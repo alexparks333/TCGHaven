@@ -6,7 +6,7 @@
 // Left in Safari on purpose: the API, the staff portal, Firebase's sign-in handler (/__/auth),
 // the website's delete-account link (its request lives in Safari's storage), sign-in / sign-up,
 // Premium (Stripe checkout returns there — the app sells only through the App Store), the Creator
-// Studio and the privacy policy.
+// Studio, the privacy policy and the terms.
 
 const APP_ID = 'HCW6466X45.com.alexhparks.tcghaven' // Team ID . bundle ID
 
@@ -15,7 +15,7 @@ const AASA = {
     details: [{
       appIDs: [APP_ID],
       components: [
-        ...['/api/*', '/admin*', '/__/*', '/confirm-delete*', '/login*', '/signup*', '/premium*', '/creator*', '/privacy*']
+        ...['/api/*', '/admin*', '/__/*', '/confirm-delete*', '/login*', '/signup*', '/premium*', '/creator*', '/privacy*', '/terms*']
           .map((path) => ({ '/': path, exclude: true })),
         { '/': '/*' },
       ],

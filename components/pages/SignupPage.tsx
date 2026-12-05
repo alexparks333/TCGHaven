@@ -199,6 +199,12 @@ export default function SignupPage() {
             {loading ? <Loader2 size={16} className="animate-spin" /> : null}
             Create Account
           </button>
+          <p className="text-center text-[0.6875rem] leading-relaxed text-slate-500">
+            By creating an account you agree to our{' '}
+            <a href="/terms" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-ink">Terms of Use</a>
+            {' '}and{' '}
+            <a href="/privacy" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-ink">Privacy Policy</a>.
+          </p>
             </form>
 
         <p className="text-center text-slate-500 text-xs mt-6">

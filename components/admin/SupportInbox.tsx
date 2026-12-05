@@ -1,11 +1,12 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, Loader2, Mail, MessageSquare, RefreshCw, RotateCcw, SearchX, LifeBuoy, Send, Smartphone, Monitor } from 'lucide-react'
+import { Check, ExternalLink, Flag, Loader2, Mail, MessageSquare, RefreshCw, RotateCcw, SearchX, LifeBuoy, Send, Smartphone, Monitor, UserCog } from 'lucide-react'
+import Link from 'next/link'
 import { cn } from '@/lib/utils'
 import { staffDb } from '@/lib/firebase/staff'
 import { GAME_LABELS } from '@/lib/types'
-import { loadSupportMessages, loadSupportRequests, replyToTicket, setSupportStatus, supportPhotoUrl, ticketNumber, SUPPORT_LIMITS, SUPPORT_TOPICS, type SupportMessage, type SupportRequest, type SupportStatus } from '@/lib/support'
+import { loadSupportMessages, loadSupportRequests, replyToTicket, setSupportStatus, supportPhotoUrl, ticketNumber, ticketLabel, reportReasonLabel, SUPPORT_LIMITS, type SupportMessage, type SupportRequest, type SupportStatus } from '@/lib/support'
 
 // The staff portal's Support tab: what collectors sent from /support (lib/support.ts) — missing
 // cards to add to the catalog, and help / bug reports to answer. Answer in the conversation under each
@@ -13,9 +14,8 @@ import { loadSupportMessages, loadSupportRequests, replyToTicket, setSupportStat
 // "Send & complete" closes it in the same step. Newest activity first. docs/support.md
 
 type Show = 'open' | 'done' | 'all'
-type Kind = 'all' | 'missing-card' | 'general'
+type Kind = 'all' | 'missing-card' | 'general' | 'report'
 
-const topicLabel = (id?: string) => SUPPORT_TOPICS.find((t) => t.id === id)?.label ?? 'Help'
 const when = (r: SupportRequest) => r.createdAt?.toDate?.().toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) ?? 'just now'
 
 export function SupportInbox() {
@@ -66,7 +66,7 @@ export function SupportInbox() {
           {([['open', 'Open'], ['done', 'Done'], ['all', 'All']] as const).map(([v, l]) => <button key={v} onClick={() => setShow(v)} className={pill(show === v)}>{l}</button>)}
         </div>
         <div className="flex items-center rounded-full border border-slate-700 p-0.5">
-          {([['all', 'Everything'], ['missing-card', 'Missing cards'], ['general', 'Help']] as const).map(([v, l]) => <button key={v} onClick={() => setKind(v)} className={pill(kind === v)}>{l}</button>)}
+          {([['all', 'Everything'], ['missing-card', 'Missing cards'], ['general', 'Help'], ['report', 'Reports']] as const).map(([v, l]) => <button key={v} onClick={() => setKind(v)} className={pill(kind === v)}>{l}</button>)}
         </div>
       </div>
 
@@ -79,14 +79,15 @@ export function SupportInbox() {
         <div className="space-y-3">
           {shown.map((r) => {
             const missing = r.kind === 'missing-card'
-            const subject = encodeURIComponent(missing ? `Your missing card report ${ticketNumber(r.id)}: ${r.cardName ?? ''}` : `Re: ${topicLabel(r.topic)} ${ticketNumber(r.id)} — TCGHaven support`)
+            const report = r.kind === 'report'
+            const subject = encodeURIComponent(missing ? `Your missing card report ${ticketNumber(r.id)}: ${r.cardName ?? ''}` : `Re: ${ticketLabel(r)} ${ticketNumber(r.id)} — TCGHaven support`)
             return (
               <div key={r.id} className={cn('card-glass p-4', r.status === 'done' && 'opacity-60')}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className={cn('inline-flex items-center gap-1 text-[0.6875rem] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full', missing ? 'bg-amber-500/15 text-amber-700' : 'bg-violet-600/15 text-violet-700')}>
-                        {missing ? <SearchX size={11} /> : <LifeBuoy size={11} />}{missing ? 'Missing card' : topicLabel(r.topic)}
+                      <span className={cn('inline-flex items-center gap-1 text-[0.6875rem] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full', missing ? 'bg-amber-500/15 text-amber-700' : report ? 'bg-red-600/15 text-red-700' : 'bg-violet-600/15 text-violet-700')}>
+                        {missing ? <SearchX size={11} /> : report ? <Flag size={11} /> : <LifeBuoy size={11} />}{ticketLabel(r)}
                       </span>
                       {r.status === 'done' && <span className="text-[0.6875rem] font-bold uppercase tracking-wide text-emerald-700">Done</span>}
                       {r.status !== 'done' && r.lastFrom === 'collector' && <span className="text-[0.6875rem] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-red-500/15 text-red-700">They replied</span>}
@@ -100,6 +101,18 @@ export function SupportInbox() {
                         <span className="font-semibold">{r.cardName}</span>
                         {r.number && <span className="text-slate-500"> · #{r.number}</span>}
                         <span className="text-slate-500"> · {r.game ? GAME_LABELS[r.game] ?? r.game : 'game not given'}{r.setName ? ` · ${r.setName}` : ''}</span>
+                      </div>
+                    ) : report ? (
+                      // A reported collector: look at them, then act in Accounts (ban, remove photo) — within 24 hours
+                      <div className="mt-2 text-sm text-ink">
+                        <span className="font-semibold">{reportReasonLabel(r.reason)}</span>
+                        <span className="text-slate-500"> · @{r.reportedUsername ?? '?'}</span>
+                        <div className="mt-1.5 flex flex-wrap gap-2">
+                          {r.reportedUsername && (
+                            <a href={`/u/${r.reportedUsername}`} target="_blank" rel="noreferrer" className="btn-secondary !py-1 !text-xs"><ExternalLink size={12} />View their profile</a>
+                          )}
+                          <Link href={`/admin/accounts?find=${encodeURIComponent(r.reportedUsername ?? '')}`} className="btn-secondary !py-1 !text-xs"><UserCog size={12} />Act in Accounts</Link>
+                        </div>
                       </div>
                     ) : null}
                     {r.message && <p className="mt-2 text-sm text-slate-300 whitespace-pre-wrap break-words">{r.message}</p>}

@@ -13,7 +13,7 @@ export const SUPPORT_EMAIL = 'support@tcghaven.org'
 // thank-you screen, in both emails and in the staff Support tab; never changes, nothing to store.
 export const ticketNumber = (id: string) => `#${id.slice(0, 6).toUpperCase()}`
 
-export type SupportKind = 'missing-card' | 'general'
+export type SupportKind = 'missing-card' | 'general' | 'report'
 export type SupportTopic = 'account' | 'bug' | 'billing' | 'other'
 export type SupportStatus = 'open' | 'done'
 
@@ -23,6 +23,26 @@ export const SUPPORT_TOPICS: { id: SupportTopic; label: string; hint: string }[]
   { id: 'billing', label: 'Billing & Premium', hint: 'Haven Premium, payments, a promo code' },
   { id: 'other', label: 'Something else', hint: 'Anything that isn’t above' },
 ]
+
+// Reporting a collector (App Store guideline 1.2, 2026-12-05): a ticket of kind 'report' about
+// another account's profile — the ⋯ menu on a profile or a friend (ReportDialog). Staff see it in the
+// Support tab with links to the profile and to Accounts (ban, remove photo) and act within 24 hours.
+export type ReportReason = 'photo' | 'name' | 'harassment' | 'spam' | 'other'
+export const REPORT_REASONS: { id: ReportReason; label: string }[] = [
+  { id: 'photo', label: 'Inappropriate profile photo' },
+  { id: 'name', label: 'Offensive name, username or bio' },
+  { id: 'harassment', label: 'Harassment or bullying' },
+  { id: 'spam', label: 'Spam, scams or fake account' },
+  { id: 'other', label: 'Something else' },
+]
+export const reportReasonLabel = (id?: string) => REPORT_REASONS.find((r) => r.id === id)?.label ?? 'Report'
+
+/** What a ticket is about, in a few words — the pill in the lists and the emails */
+export function ticketLabel(r: Pick<SupportRequest, 'kind' | 'topic' | 'reportedUsername'>): string {
+  if (r.kind === 'missing-card') return 'Missing card'
+  if (r.kind === 'report') return r.reportedUsername ? `Report · @${r.reportedUsername}` : 'Report'
+  return SUPPORT_TOPICS.find((t) => t.id === r.topic)?.label ?? 'Help'
+}
 
 // Lengths the rules enforce too (firestore.rules support_requests) — keep the two in step
 export const SUPPORT_LIMITS = { short: 120, message: 4000, photos: 10 } as const
@@ -41,6 +61,10 @@ export interface SupportRequest {
   number?: string
   // general
   topic?: SupportTopic
+  // report: who, and why (the message holds any details)
+  reportedUid?: string
+  reportedUsername?: string
+  reason?: ReportReason
   message: string        // the details (a missing card's note may be empty)
   platform: 'app' | 'web'
   page?: string          // where it was sent from (a Cardex/Add Card search link), for context
@@ -90,6 +114,11 @@ export async function sendSupportRequest(db: Firestore, req: NewSupportRequest):
   }
   if (req.kind === 'missing-card' && req.game) data.game = req.game
   if (req.kind === 'general' && req.topic) data.topic = req.topic
+  if (req.kind === 'report') {
+    data.reportedUid = req.reportedUid
+    data.reportedUsername = clip(req.reportedUsername, SUPPORT_LIMITS.short)
+    data.reason = req.reason ?? 'other'
+  }
   const photos = (req.photos ?? []).filter((p) => p.startsWith(`support/${req.uid}/`)).slice(0, SUPPORT_LIMITS.photos)
   if (photos.length) data.photos = photos
   const ref = await addDoc(collection(db, 'support_requests'), data)
