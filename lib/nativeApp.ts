@@ -143,3 +143,35 @@ export function onScanLink(onScan: () => void): () => void {
   }).catch(() => { /* older app build */ })
   return () => { gone = true; remove?.() }
 }
+
+/** Universal links: a www.tcghaven.org link tapped elsewhere (Messages, Mail, Notes…) opens the app
+ *  (app/.well-known/apple-app-site-association) — `go` gets its path + query + hash to show, both
+ *  when the app was launched by the link (once per launch) and when it was already open. App only;
+ *  returns the unsubscribe. */
+export function onSiteLink(go: (path: string) => void): () => void {
+  if (!inApp()) return () => {}
+  const pathOf = (u?: string | null): string | null => {
+    if (!u) return null
+    try {
+      const url = new URL(u)
+      if (url.protocol !== 'https:' || !/^(www\.)?tcghaven\.org$/i.test(url.hostname)) return null
+      return url.pathname + url.search + url.hash
+    } catch { return null }
+  }
+  let gone = false
+  let remove: (() => void) | null = null
+  import('@capacitor/app').then(async ({ App }) => {
+    const launch = await App.getLaunchUrl().catch(() => undefined)
+    const path = pathOf(launch?.url)
+    let seen = false
+    try { seen = sessionStorage.getItem('tcg-link-launch') === launch?.url } catch { /* no storage */ }
+    if (!gone && path && !seen) {
+      try { sessionStorage.setItem('tcg-link-launch', launch!.url) } catch { /* no storage */ }
+      go(path)
+    }
+    const handle = await App.addListener('appUrlOpen', ({ url }) => { const p = pathOf(url); if (p) go(p) })
+    if (gone) handle.remove()
+    else remove = () => { handle.remove() }
+  }).catch(() => { /* older app build */ })
+  return () => { gone = true; remove?.() }
+}

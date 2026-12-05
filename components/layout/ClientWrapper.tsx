@@ -19,7 +19,7 @@ import { FriendRequestToast } from '@/components/friends/FriendRequestToast'
 import { PremiumProvider } from '@/components/premium/PremiumProvider'
 import { SplashIntro } from './SplashIntro'
 import { PushSetup } from '@/components/push/PushSetup'
-import { hideLaunchScreen, inApp, onScanLink } from '@/lib/nativeApp'
+import { hideLaunchScreen, inApp, onScanLink, onSiteLink } from '@/lib/nativeApp'
 import dynamic from 'next/dynamic'
 
 // The Dev panel (dev server only) loads on its own, so none of its code ships with every page
@@ -69,6 +69,9 @@ export default function ClientWrapper({ children }: { children: React.ReactNode 
   // The app opened from the website's "Scan with your phone" QR code: straight to the scanner
   const router = useRouter()
   useEffect(() => onScanLink(() => router.push('/inventory?scan=1')), [router])
+  // A www.tcghaven.org link tapped outside the app (universal links): show that page in the app —
+  // the website's scan link goes straight to the scanner, as above
+  useEffect(() => onSiteLink((path) => router.push(/^\/scan\b/.test(path) ? '/inventory?scan=1' : path)), [router])
   // A resized card image from the image proxy (lib/cardImage.ts) that fails to load falls back to
   // the original, and a card image that can't load at all shows "No Image" instead of a broken
   // icon — one listener for every <img> in the app (error events don't bubble; capture does)

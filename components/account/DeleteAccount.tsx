@@ -12,11 +12,16 @@ import {
   type DeleteStep,
 } from '@/lib/firebase/deleteAccount'
 import { useSoldCards } from '@/lib/soldCards'
+import { inApp } from '@/lib/nativeApp'
 
-// Deleting an account takes two factors (lib/firebase/deleteAccount.ts):
-//   RequestDelete (Settings)      — what goes, type your username, and we email a confirmation link
-//   ConfirmDelete (/confirm-delete) — the link checked (your inbox, this device, within the hour),
-//                                     then your password / Google / Apple sign-in, then it's deleted
+// Deleting an account (lib/firebase/deleteAccount.ts):
+//   On the website, two factors:
+//     RequestDelete (Settings)        — what goes, type your username, and we email a confirmation link
+//     ConfirmDelete (/confirm-delete) — the link checked (your inbox, this device, within the hour),
+//                                       then your password / Google / Apple sign-in, then it's deleted
+//   In the iPhone / Android app (2026-12-05): type your username, sign in once more, deleted — no
+//   email. An emailed link opens in Safari, which can't see the app's sign-in or its request, so
+//   the email step could never finish there, and App Review can't open a demo account's inbox.
 // Nothing is deleted before the very last button.
 
 const STEP_LABEL: Record<DeleteStep, string> = {
@@ -71,8 +76,11 @@ export function RequestDelete({ onCancel, onClose }: { onCancel: () => void; onC
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
   }, [sentAt])
+  const router = useRouter()
+  const app = inApp()
   if (!user) return null
   const word = me?.username ?? 'delete'
+  const typedOk = typed.trim().toLowerCase() === word.toLowerCase()
   const blocked = canDeleteAccount(user)
   const wait = sentAt ? Math.max(0, 60 - Math.floor((now - sentAt) / 1000)) : 0 // before sending again
 
@@ -101,6 +109,21 @@ export function RequestDelete({ onCancel, onClose }: { onCancel: () => void; onC
       <WhatGoes />
       {blocked ? (
         <p className="text-sm text-slate-400">{blocked}</p>
+      ) : app ? (
+        <div className="flex flex-col gap-3">
+          <label className="text-xs text-slate-400">
+            Type <span className="font-bold text-ink">{word}</span> to continue
+            <input
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              className={input}
+            />
+          </label>
+          <DeleteNow locked={!typedOk} onDeleted={() => { onClose(); router.replace('/login') }} />
+        </div>
       ) : sentAt ? (
         <div className="flex flex-col gap-3">
           <div className="flex gap-3 rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
@@ -138,7 +161,7 @@ export function RequestDelete({ onCancel, onClose }: { onCancel: () => void; onC
             To keep your account safe, we’ll email you a link to confirm — then you’ll sign in once more.
           </p>
           {error && <p className="text-xs text-red-600">{error}</p>}
-          <button type="submit" disabled={typed.trim().toLowerCase() !== word.toLowerCase() || sending} className={dangerButton}>
+          <button type="submit" disabled={!typedOk || sending} className={dangerButton}>
             {sending ? <Loader2 size={16} className="animate-spin" /> : <Mail size={16} />}
             Email me a confirmation link
           </button>
@@ -157,9 +180,7 @@ export function ConfirmDelete() {
   const { user, loading } = useAuth()
   const router = useRouter()
   const [problem, setProblem] = useState<string | null | undefined>(undefined) // undefined = checking
-  const [password, setPassword] = useState('')
-  const [step, setStep] = useState<DeleteStep | null>(null)
-  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     if (loading) return
@@ -171,39 +192,11 @@ export function ConfirmDelete() {
     return () => { cancelled = true }
   }, [user, loading])
 
-  const kind = user ? signInKind(user) : 'password'
-  const usesPassword = kind === 'password'
-
-  async function run() {
-    if (!user || step || (usesPassword && !password)) return
-    setError('')
-    setStep('confirming')
-    let reached = 'confirming' as DeleteStep
-    try {
-      const revokeApple = await confirmIdentity(user, usesPassword ? password : undefined)
-      await deleteAccount(user, (s) => { reached = s; setStep(s) }, revokeApple)
-      router.replace('/login')
-    } catch (e) {
-      setStep(null)
-      const code = (e as { code?: string })?.code ?? ''
-      setError(
-        code === 'auth/wrong-password' || code === 'auth/invalid-credential' ? 'That password isn’t right.'
-        : code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' ? `${kind === 'apple' ? 'Apple' : 'Google'} sign-in was closed — nothing was deleted.`
-        : code === 'auth/too-many-requests' ? 'Too many tries — wait a few minutes and try again.'
-        // the profile step is all-or-nothing and goes first: a failure there deleted nothing
-        : reached === 'profile' ? 'Couldn’t delete your account — nothing was deleted. Try again in a moment.'
-        : reached !== 'confirming' ? 'Something went wrong part way. Some of your data is already gone — try again to finish deleting.'
-        : e instanceof Error ? e.message : 'Couldn’t delete your account.',
-      )
-    }
-  }
-
   function keep() {
     cancelDeleteRequest()
     router.replace('/profile')
   }
 
-  const busy = !!step
   return (
     <div className="mx-auto w-full max-w-[27.5rem] pt-4 md:pt-10 flex flex-col gap-4">
       <h1 className="text-xl font-bold text-ink">Delete your account</h1>
@@ -219,24 +212,66 @@ export function ConfirmDelete() {
         <>
           <p className="flex gap-2 text-sm text-slate-300"><ShieldCheck size={16} className="shrink-0 text-emerald-600 mt-0.5" />Email confirmed. One last check that it’s you.</p>
           <WhatGoes />
-          <form onSubmit={(e) => { e.preventDefault(); run() }} className="flex flex-col gap-3">
-            {usesPassword ? (
-              <label className="text-xs text-slate-400">
-                Your password
-                <input type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setError('') }} disabled={busy} className={input} />
-              </label>
-            ) : (
-              <p className="text-xs text-slate-500">You’ll sign in with {kind === 'apple' ? 'Apple' : 'Google'} once more.</p>
-            )}
-            {error && <p className="text-xs text-red-600">{error}</p>}
-            <button type="submit" disabled={busy || (usesPassword && !password)} className={dangerButton}>
-              {busy ? <><Loader2 size={16} className="animate-spin" />{STEP_LABEL[step!]}</> : <><Trash2 size={16} />Delete my account forever</>}
-            </button>
-          </form>
+          <DeleteNow onBusy={setBusy} onDeleted={() => router.replace('/login')} />
           <button onClick={keep} disabled={busy} className={keepButton}>Keep my account</button>
         </>
       )}
     </div>
+  )
+}
+
+// The last step, on the link's page (website) or straight from Settings (app): the password /
+// Google / Apple sign-in once more, then everything is deleted. `locked` = not yet allowed (the app's
+// username box isn't filled in).
+function DeleteNow({ locked = false, onBusy, onDeleted }: { locked?: boolean; onBusy?: (busy: boolean) => void; onDeleted: () => void }) {
+  const { user } = useAuth()
+  const [password, setPassword] = useState('')
+  const [step, setStep] = useState<DeleteStep | null>(null)
+  const [error, setError] = useState('')
+  if (!user) return null
+  const kind = signInKind(user)
+  const usesPassword = kind === 'password'
+  const busy = !!step
+
+  async function run() {
+    if (!user || step || locked || (usesPassword && !password)) return
+    setError('')
+    setStep('confirming'); onBusy?.(true)
+    let reached = 'confirming' as DeleteStep
+    try {
+      const revokeApple = await confirmIdentity(user, usesPassword ? password : undefined)
+      await deleteAccount(user, (s) => { reached = s; setStep(s) }, revokeApple)
+      onDeleted()
+    } catch (e) {
+      setStep(null); onBusy?.(false)
+      const code = (e as { code?: string })?.code ?? ''
+      setError(
+        code === 'auth/wrong-password' || code === 'auth/invalid-credential' ? 'That password isn’t right.'
+        : code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' ? `${kind === 'apple' ? 'Apple' : 'Google'} sign-in was closed — nothing was deleted.`
+        : code === 'auth/too-many-requests' ? 'Too many tries — wait a few minutes and try again.'
+        // the profile step is all-or-nothing and goes first: a failure there deleted nothing
+        : reached === 'profile' ? 'Couldn’t delete your account — nothing was deleted. Try again in a moment.'
+        : reached !== 'confirming' ? 'Something went wrong part way. Some of your data is already gone — try again to finish deleting.'
+        : e instanceof Error ? e.message : 'Couldn’t delete your account.',
+      )
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); run() }} className="flex flex-col gap-3">
+      {usesPassword ? (
+        <label className="text-xs text-slate-400">
+          Your password
+          <input type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setError('') }} disabled={busy} className={input} />
+        </label>
+      ) : (
+        <p className="flex gap-2 text-xs text-slate-500"><ShieldCheck size={14} className="shrink-0" />You’ll sign in with {kind === 'apple' ? 'Apple' : 'Google'} once more to confirm it’s you.</p>
+      )}
+      {error && <p className="text-xs text-red-600">{error}</p>}
+      <button type="submit" disabled={busy || locked || (usesPassword && !password)} className={dangerButton}>
+        {busy ? <><Loader2 size={16} className="animate-spin" />{STEP_LABEL[step!]}</> : <><Trash2 size={16} />Delete my account forever</>}
+      </button>
+    </form>
   )
 }
 

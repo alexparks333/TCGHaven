@@ -181,14 +181,14 @@ _2026-11-08: steps 1–2 done on the new Mac (Xcode 27.2; `xcodebuild -runFirstL
 |---|---|---|---|
 | 1 | **Test on the real iPhone** — pin book smoothness, everything in step 6 | Claude, with your phone | Fix whatever shows up |
 | 2 | **Sign in with Apple** (required by Apple rule 4.8 because Google sign-in is offered) | Code done 2026-12-02 (below). You: the Apple portal + Firebase steps in [Sign in with Apple](#sign-in-with-apple) | Then Claude flips `APPLE_SIGN_IN_READY` and tests it |
-| 3 | **Universal links** — tcghaven.org links open the app | Claude; you look up your **Team ID** (developer.apple.com → Membership) | Serve `/.well-known/apple-app-site-association`, add the Associated Domains capability (`applinks:www.tcghaven.org`, `applinks:tcghaven.org`), handle opened links with `@capacitor/app`. **Needed before submission:** the delete-account email link must open in the app, or App Review can't finish deleting an account |
+| 3 | **Universal links** — www.tcghaven.org links open the app | ✅ Code done 2026-12-05; works after the next app build | `app/.well-known/apple-app-site-association/route.ts` (Team ID `HCW6466X45`; API, staff portal, `/__/auth`, `/confirm-delete`, login/sign-up, Premium, Creator Studio and privacy stay in Safari), Associated Domains in `App.entitlements` (`applinks:` + `webcredentials:www.tcghaven.org` — the bare domain 308-redirects to www, which Apple won't follow, so it's left out), `onSiteLink()` in `lib/nativeApp.ts` (ClientWrapper; `/scan` → the scanner). Xcode's automatic signing adds the capability to the App ID on the next build |
 | 4 | **Push notifications** — built 2026-11-19 for friend requests + accepted (`docs/push-notifications.md`); still to do: the APNs key, `FIREBASE_SERVICE_ACCOUNT`, `npx cap sync ios` + a build. Later maybe: a badge tier unlocked, big price moves | You: APNs key in the Apple portal → Firebase Cloud Messaging. Claude: the rest | Needs a server-side sender (a Vercel route with a Firebase service account — a new secret, set in Vercel, never in chat) and per-device tokens in Firestore (+ rules). Design together first |
 | 5 | **Share sheet buttons** — your profile, Pin Display, friend QR | Claude | `shareLink()` is ready |
 | 6 | **More haptics** — badge unlocks, tier changes, toasts | Claude | `haptic()` is ready |
 | 7 | **Test account deletion end-to-end** | You + Claude | With a **new throwaway account** (e.g. `alexhparks+tcgtest@gmail.com`) — **never your real account** |
 | 8 | **Full-size app icon** | You | The door artwork at **1024 × 1024 or bigger** — the current icon is the 512 px one scaled up and looks slightly soft |
 | 9 | **App Store Connect listing** | You (Claude drafts the text) | App record (name, bundle ID `com.alexhparks.tcghaven`), description, keywords, category, age rating, privacy answers (email, name, collection data, user ID; no tracking, no ads), support URL, privacy URL `https://www.tcghaven.org/privacy`, screenshots |
-| 10 | **Demo account for App Review** | You | Sign-up is invite-only, so reviewers need a ready-made account (entered in App Store Connect) |
+| 10 | **Demo account for App Review** | You | Sign-up is open, but give reviewers a ready-made **email + password** account with some cards in it (entered in App Store Connect → App Review Information). In the app, Delete account needs only the password again (no email), so the reviewer can test it — make a fresh demo account if they delete it |
 | 11 | **TestFlight → submit for review** | You (Xcode → Product → Archive → Distribute) | |
 
 ### Sign in with Apple
@@ -234,10 +234,11 @@ Firebase and 1Password.
 
 ### ❓ Decisions to make
 
-- **iPad?** The project currently allows iPad too. Keeping it means iPad screenshots for the listing
+- ~~iPad?~~ **Decided 2026-12-05: iPhone only for v1** (`TARGETED_DEVICE_FAMILY = 1`). iPads can still run the iPhone version. Was: the project allowed iPad too. Keeping it means iPad screenshots for the listing
   and review on an iPad. iPhone-only for v1 is simpler (Xcode → General → Supported Destinations).
 - **Push notifications:** which events notify, and can people turn each one off?
-- **Store category:** Entertainment, Lifestyle or Reference?
+- ~~Store category~~ **Decided 2026-12-05: Reference.**
+- **Deleting an account in the app (2026-12-05):** type your username, sign in once more, deleted — no email (the emailed link opens in Safari, which can't see the app's request, and App Review can't open a demo inbox). The website keeps the email + sign-in (`components/account/DeleteAccount.tsx`).
 
 ### ⚠️ Risks to know about
 
@@ -245,7 +246,7 @@ Firebase and 1Password.
   sign-in, haptics, share and push are our answer — keep the native features real.
 - Capacitor's docs call loading a live URL (`server.url`) "not intended for production". Plenty of
   store apps ship this way; the practical risk is the same rule-4.2 point above.
-- **Invite-only sign-up** is allowed, but App Review needs a demo account (step 10).
+- App Review needs a demo account (step 10), even with open sign-up.
 
 ### Cleanup (optional)
 
