@@ -77,9 +77,8 @@ export default function AuthActionPage() {
 
         {(stage === 'form' || stage === 'saving') && (
           <form onSubmit={save} className="flex flex-col gap-3">
-            <p className="text-sm text-slate-400 text-center">
-              for <b className="text-ink break-all">{email}</b>
-            </p>
+            <p className="text-sm text-slate-400 text-center">for</p>
+            <p className="-mt-2 max-w-full truncate text-center text-sm font-semibold text-ink" title={email}>{email}</p>
             {/* Lets password managers (and iCloud Keychain) save it against the right account */}
             <input type="email" value={email} readOnly autoComplete="username" hidden />
             <PasswordInput value={password} onChange={setPassword} placeholder="New password (min 6 characters)" autoComplete="new-password" />
@@ -101,7 +100,7 @@ export default function AuthActionPage() {
           <div className="flex flex-col gap-3">
             <p className="flex gap-2 text-sm text-slate-300 bg-slate-900 border border-slate-800 rounded-xl px-3 py-3">
               <CheckCircle2 size={18} className="shrink-0 text-emerald-600 mt-0.5" />
-              <span>All set. Sign in with <b className="text-ink break-all">{email}</b> and your new password.</span>
+              <span>All set — sign in with your new password.</span>
             </p>
             <Link href="/login" className="w-full bg-violet-600 hover:bg-violet-500 text-white font-medium py-2.5 px-4 rounded-xl transition-colors text-sm text-center">
               Sign in

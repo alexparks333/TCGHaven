@@ -132,10 +132,13 @@ export default function LoginPage() {
         {resetting ? (
           resetSent ? (
             <div className="flex flex-col gap-3">
-              <p className="flex gap-2 text-sm text-slate-300 bg-slate-900 border border-slate-800 rounded-xl px-3 py-3">
-                <CheckCircle2 size={18} className="shrink-0 text-emerald-600 mt-0.5" />
-                <span>If there’s a TCGHaven account for <b className="text-ink break-all">{email.trim()}</b>, we’ve emailed it a link to choose a new password. It can take a minute — check your spam folder too.</span>
-              </p>
+              <div className="flex flex-col items-center gap-1 text-center bg-slate-900 border border-slate-800 rounded-xl px-4 py-4">
+                <CheckCircle2 size={22} className="text-emerald-600 mb-1" />
+                <p className="text-sm font-semibold text-ink">Check your email</p>
+                <p className="text-sm text-slate-400">We sent a reset link to</p>
+                <p className="max-w-full truncate text-sm font-semibold text-ink" title={email.trim()}>{email.trim()}</p>
+                <p className="text-xs text-slate-500 mt-1">Not there in a minute? Check spam.</p>
+              </div>
               <button type="button" onClick={() => showReset(false)} className="w-full bg-violet-600 hover:bg-violet-500 text-white font-medium py-2.5 px-4 rounded-xl transition-colors text-sm">
                 Back to sign in
               </button>
