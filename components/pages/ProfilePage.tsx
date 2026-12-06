@@ -528,7 +528,7 @@ function Showcase({ profile, isMe, isFriend, onSaved }: { profile: Profile; isMe
 
   return (
     <section className="showcase-frame">
-      <div className="showcase-inner p-4 md:p-6">
+      <div className="showcase-inner p-4 md:p-6 phoneland:p-4">
         <div className="flex items-center gap-3 mb-5 flex-wrap">
           <div className="flex gap-1 p-1 rounded-2xl bg-slate-900/80 border border-slate-800 shadow-inner">
             {tabs.map(({ id, label, icon: Icon }) => (
@@ -803,8 +803,8 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
         </div>
       )}
 
-      {/* The binder page */}
-      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3 md:gap-4">
+      {/* The binder page — a sideways phone gets the Cardex's 4 big cards a row, not the desktop's 6 */}
+      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 phoneland:grid-cols-4 gap-3 md:gap-4 phoneland:gap-4">
         {shown.slice(0, limit).map((c) => (
           <button
             key={c.id}
