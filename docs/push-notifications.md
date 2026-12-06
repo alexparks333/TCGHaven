@@ -48,9 +48,9 @@ FCM's HTTP v1 API.
 
 | What | Where | Status |
 |---|---|---|
-| **APNs key** (.p8): Apple Developer → Keys → + → Apple Push Notifications service. Download it (only once!), keep it in 1Password. Upload it in Firebase console → Project settings → Cloud Messaging → Apple app, with its Key ID and your Team ID | Owner | To do |
-| **`FIREBASE_SERVICE_ACCOUNT`**: a service account allowed to send FCM messages (Google Cloud console → IAM → Service accounts → create, role **Firebase Cloud Messaging API Admin**; Keys → Add key → JSON). The whole JSON file's text goes in Vercel's env (Production) and `.env.local` to test. A secret: 1Password, never chat or git. Unset = no pushes, nothing breaks | Owner | To do |
-| **iPhone build**: on the Mac, `npx cap sync ios` (adds the messaging Swift package — it can't on Windows), then in Xcode check Signing & Capabilities shows **Push Notifications** and **Background Modes → Remote notifications** (already in `App.entitlements` / `Info.plist`), and build | Owner | To do |
+| **APNs key** (.p8): Apple Developer → Keys → + → Apple Push Notifications service. Download it (only once!), keep it in 1Password. Upload it in Firebase console → Project settings → Cloud Messaging → Apple app, with its Key ID and your Team ID | Owner | Done 2026-12-06 (tested: friend request buzzed the iPhone) |
+| **`FIREBASE_SERVICE_ACCOUNT`**: a service account allowed to send FCM messages (Google Cloud console → IAM → Service accounts → create, role **Firebase Cloud Messaging API Admin**; Keys → Add key → JSON). The whole JSON file's text goes in Vercel's env (Production) and `.env.local` to test. A secret: 1Password, never chat or git. Unset = no pushes, nothing breaks | Owner | Done 2026-12-06 (tested: friend request buzzed the iPhone) |
+| **iPhone build**: on the Mac, `npx cap sync ios` (adds the messaging Swift package — it can't on Windows), then in Xcode check Signing & Capabilities shows **Push Notifications** and **Background Modes → Remote notifications** (already in `App.entitlements` / `Info.plist`), and build | Owner | Done 2026-12-06 (tested: friend request buzzed the iPhone) |
 | **Android**: synced (`npx cap sync android`); `google-services.json` is there. Optional later: a white-on-transparent notification icon (`com.google.firebase.messaging.default_notification_icon` in `AndroidManifest.xml`) — without it Android uses the app icon | — | Done |
 | **Firestore rules** for `push_devices`, `push_log` and the bot reading `friendships` | Deploy with `--only firestore:rules` | |
 
