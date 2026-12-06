@@ -11,9 +11,9 @@ import { toPushDevices, type PushKind } from './pushRules'
 // a secret: 1Password, never in chat or git). Unset = pushes quietly do nothing.
 // docs/push-notifications.md
 
-interface ServiceAccount { client_email: string; private_key: string; project_id: string }
+export interface ServiceAccount { client_email: string; private_key: string; project_id: string }
 
-function serviceAccount(): ServiceAccount | null {
+export function serviceAccount(): ServiceAccount | null {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT
   if (!raw) return null
   try {
@@ -27,14 +27,20 @@ function serviceAccount(): ServiceAccount | null {
 
 export const pushConfigured = () => serviceAccount() !== null
 
-let tokenCache: { token: string; until: number } | null = null
+const tokenCache = new Map<string, { token: string; until: number }>()
 
-async function accessToken(sa: ServiceAccount): Promise<string> {
-  if (tokenCache && tokenCache.until > Date.now() + 60_000) return tokenCache.token
+const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging'
+const accessToken = (sa: ServiceAccount) => googleAccessToken(sa, FCM_SCOPE)
+
+/** A short-lived Google access token for the service account, for one scope (cached per scope).
+ *  Also used by lib/passwordReset.ts (Identity Toolkit). */
+export async function googleAccessToken(sa: ServiceAccount, scope: string): Promise<string> {
+  const cached = tokenCache.get(scope)
+  if (cached && cached.until > Date.now() + 60_000) return cached.token
   const now = Math.floor(Date.now() / 1000)
   const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
   const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({
-    iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    iss: sa.client_email, scope,
     aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600,
   })}`
   const signature = crypto.createSign('RSA-SHA256').update(unsigned).sign(sa.private_key).toString('base64url')
@@ -45,8 +51,8 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
   })
   const data = await res.json()
   if (!res.ok || !data.access_token) throw new Error(`Google token: ${data.error_description ?? data.error ?? res.status}`)
-  tokenCache = { token: data.access_token, until: Date.now() + (Number(data.expires_in) || 3600) * 1000 }
-  return tokenCache.token
+  tokenCache.set(scope, { token: data.access_token, until: Date.now() + (Number(data.expires_in) || 3600) * 1000 })
+  return data.access_token as string
 }
 
 export interface PushMessage { title: string; body: string; link: string }

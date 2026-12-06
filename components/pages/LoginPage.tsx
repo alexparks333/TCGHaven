@@ -22,9 +22,8 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
   const [appleLoading, setAppleLoading] = useState(false)
-  // "Forgot password?" (2026-12-06): Firebase emails a reset link (its "Password reset" template, from
-  // noreply@tcghaven-85a34.firebaseapp.com); the link opens Firebase's page to pick a new password,
-  // then "Continue" brings them back here. Same message whether or not the email has an account,
+  // "Forgot password?" (2026-12-06): our server emails the reset link (lib/passwordReset.ts — TCG Haven's
+  // look, opens /auth-action); if it can't, Firebase sends its own (its "Password reset" template). Same message whether or not the email has an account,
   // so the form can't be used to find out who's signed up.
   const [resetting, setResetting] = useState(false)
   const [resetSent, setResetSent] = useState(false)
@@ -34,7 +33,13 @@ export default function LoginPage() {
     setError('')
     setLoading(true)
     try {
-      await sendPasswordResetEmail(auth, email.trim(), { url: `${window.location.origin}/login` })
+      // Our own email first (TCG Haven look, link to /auth-action — app/api/auth/reset); Firebase's
+      // plain one if our server can't send it
+      const res = await fetch('/api/auth/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim() }) })
+      const data = await res.json().catch(() => ({})) as { result?: string; error?: string }
+      if (!res.ok) { setError(data.error || 'Couldn’t send the email. Please try again.'); return }
+      if (data.result === 'slow-down') { setError('Too many requests. Please try again later.'); return }
+      if (data.result !== 'sent') await sendPasswordResetEmail(auth, email.trim(), { url: `${window.location.origin}/login` })
       setResetSent(true)
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code

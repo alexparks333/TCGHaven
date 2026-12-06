@@ -297,13 +297,17 @@ page, authorized domain tcghaven.org). The iPhone app uses Google's native sheet
 
 ## Forgot password (2026-12-06)
 
-- **Asking:** the sign-in page's "Forgot password?" (`components/pages/LoginPage.tsx`) calls Firebase
-  `sendPasswordResetEmail` — the email is Firebase's "Password reset" template (Firebase console →
-  Authentication → Templates), from `noreply@tcghaven-85a34.firebaseapp.com`. The same "if there's an
-  account, we've emailed it" message shows either way.
-- **The link** goes to `/auth-action` (`components/auth/AuthActionPage.tsx`, standalone like
-  /privacy) once the templates' **action URL** is set to `https://www.tcghaven.org/auth-action`
-  (Templates → Password reset → ✎ → Customize action URL — one URL for every template). There, a
-  reset (`mode=resetPassword`) is done in the TCGHaven look (`verifyPasswordResetCode` →
-  `confirmPasswordReset`); every other mode (email-link sign-in for Delete account, verify / change
-  email) is forwarded untouched to Firebase's own `/__/auth/action`, so those keep working.
+- **Asking:** the sign-in page's "Forgot password?" (`components/pages/LoginPage.tsx`) posts to
+  `/api/auth/reset` (`lib/passwordReset.ts`). The server asks Firebase for a one-time reset code
+  (Identity Toolkit `accounts:sendOobCode`, `returnOobLink: true`, signed in as
+  `FIREBASE_SERVICE_ACCOUNT`, which needs the **Firebase Authentication Admin** role as well as its
+  messaging one) and emails our own link, `https://www.tcghaven.org/auth-action?mode=resetPassword&oobCode=…`,
+  through Resend (`sendPasswordResetMail()`, from `TCG Haven <noreply@tcghaven.org>`). Same answer
+  whether or not the email has an account; one email per address a minute, 10 per IP an hour.
+- **Fallback:** when the server can't (no service account / role, no Resend key, an error), it answers
+  `fallback` and the page calls Firebase `sendPasswordResetEmail` — Firebase's "Password reset"
+  template, whose link opens Firebase's own plain page. (Setting the template's action URL to
+  /auth-action in the console failed with "An error occurred updating action URL", 2026-12-06.)
+- **The page:** `/auth-action` (`components/auth/AuthActionPage.tsx`, standalone like /privacy) —
+  `verifyPasswordResetCode` → `confirmPasswordReset` in the TCGHaven look; any other `mode` is
+  forwarded untouched to Firebase's `/__/auth/action`.

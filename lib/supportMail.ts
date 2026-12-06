@@ -228,3 +228,28 @@ export async function sendTeamAlertEmail(a: { tag: string; subject: string; head
 </td></tr>`, a.headline)
   return send({ from: FROM, to: [SUPPORT_EMAIL], subject: a.subject, text, html })
 }
+
+// ── Password reset (lib/passwordReset.ts): to the collector, from TCG Haven, link to /auth-action ──────
+
+const RESET_FROM = process.env.RESET_MAIL_FROM || 'TCG Haven <noreply@tcghaven.org>'
+
+/** "Reset your password": a short note and one button (the link works once, for about an hour) */
+export async function sendPasswordResetMail(to: string, link: string): Promise<{ ok: boolean; error?: string }> {
+  const subject = 'Reset your TCG Haven password'
+  const text = ['Hi,', '', 'Tap the link below to choose a new password for your TCG Haven account:', link, '',
+    'The link works once and expires in about an hour.', 'If you didn’t ask for this, you can ignore this email — your password stays the same.', '',
+    'The TCG Haven Team'].join('\n')
+  const html = shell(`
+<tr><td style="padding:22px 24px 0">${pill('Password reset')}</td></tr>
+<tr><td style="padding:12px 24px 0;font:700 20px ${FONT};color:${C.ink}">Choose a new password</td></tr>
+<tr><td style="padding:10px 24px 0;font:15px/1.6 ${FONT};color:${C.ink}">
+  <p style="margin:0">Tap the button to choose a new password for your TCG Haven account.</p>
+</td></tr>
+<tr><td style="padding:18px 24px 0">
+  <a href="${link}" style="display:inline-block;background:#7a5230;color:#fff;text-decoration:none;font:600 15px ${FONT};padding:11px 20px;border-radius:10px">Reset password</a>
+</td></tr>
+<tr><td style="padding:16px 24px 22px;font:13px/1.55 ${FONT};color:${C.muted}">
+  <p style="margin:0">The link works once and expires in about an hour. If you didn’t ask for this, ignore this email — your password stays the same.</p>
+</td></tr>`, 'Choose a new password for your TCG Haven account')
+  return send({ from: RESET_FROM, to: [to], reply_to: SUPPORT_EMAIL, subject, text, html })
+}
