@@ -3,7 +3,9 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Mail, AlertCircle, Loader2 } from 'lucide-react'
+import { Mail, AlertCircle, Loader2, CheckCircle2, ArrowLeft } from 'lucide-react'
+import { sendPasswordResetEmail } from 'firebase/auth'
+import { auth } from '@/lib/firebase/config'
 import { PasswordInput } from '@/components/auth/PasswordInput'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { afterSignIn, nextQuery } from '@/lib/authRedirect'
@@ -20,6 +22,32 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
   const [appleLoading, setAppleLoading] = useState(false)
+  // "Forgot password?" (2026-12-06): Firebase emails a reset link (its "Password reset" template, from
+  // noreply@tcghaven-85a34.firebaseapp.com); the link opens Firebase's page to pick a new password,
+  // then "Continue" brings them back here. Same message whether or not the email has an account,
+  // so the form can't be used to find out who's signed up.
+  const [resetting, setResetting] = useState(false)
+  const [resetSent, setResetSent] = useState(false)
+
+  async function handleReset(e: React.FormEvent) {
+    e.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      await sendPasswordResetEmail(auth, email.trim(), { url: `${window.location.origin}/login` })
+      setResetSent(true)
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code
+      if (code === 'auth/user-not-found') setResetSent(true)
+      else setError(friendlyAuthError(err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function showReset(on: boolean) {
+    setResetting(on); setResetSent(false); setError('')
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -101,37 +129,88 @@ export default function LoginPage() {
           <div className="flex-1 h-px bg-slate-800" />
         </div>
 
-        {/* Email/password form */}
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-          <div className="relative">
-            <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email address"
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-9 pr-4 py-2.5 text-sm text-ink placeholder-slate-500 focus:outline-none focus:border-violet-600 transition-colors"
-            />
-          </div>
-          <PasswordInput value={password} onChange={setPassword} placeholder="Password" autoComplete="current-password" />
-
-          {error && (
-            <div className="flex items-center gap-2 text-red-600 bg-red-100/40 border border-red-200 rounded-xl px-3 py-2 text-xs">
-              <AlertCircle size={14} className="shrink-0" />
-              {error}
+        {resetting ? (
+          resetSent ? (
+            <div className="flex flex-col gap-3">
+              <p className="flex gap-2 text-sm text-slate-300 bg-slate-900 border border-slate-800 rounded-xl px-3 py-3">
+                <CheckCircle2 size={18} className="shrink-0 text-emerald-600 mt-0.5" />
+                <span>If there’s a TCGHaven account for <b className="text-ink break-all">{email.trim()}</b>, we’ve emailed it a link to choose a new password. It can take a minute — check your spam folder too.</span>
+              </p>
+              <button type="button" onClick={() => showReset(false)} className="w-full bg-violet-600 hover:bg-violet-500 text-white font-medium py-2.5 px-4 rounded-xl transition-colors text-sm">
+                Back to sign in
+              </button>
             </div>
-          )}
+          ) : (
+            <form onSubmit={handleReset} className="flex flex-col gap-3">
+              <p className="text-sm text-slate-400">Enter the email you signed up with and we’ll send you a link to choose a new password.</p>
+              <div className="relative">
+                <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                <input
+                  type="email"
+                  required
+                  autoFocus
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email address"
+                  autoComplete="email"
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-9 pr-4 py-2.5 text-sm text-ink placeholder-slate-500 focus:outline-none focus:border-violet-600 transition-colors"
+                />
+              </div>
+              {error && (
+                <div className="flex items-center gap-2 text-red-600 bg-red-100/40 border border-red-200 rounded-xl px-3 py-2 text-xs">
+                  <AlertCircle size={14} className="shrink-0" />
+                  {error}
+                </div>
+              )}
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white font-medium py-2.5 px-4 rounded-xl transition-colors text-sm flex items-center justify-center gap-2"
+              >
+                {loading ? <Loader2 size={16} className="animate-spin" /> : null}
+                Send reset link
+              </button>
+              <button type="button" onClick={() => showReset(false)} className="flex items-center justify-center gap-1.5 text-xs font-medium text-slate-500 hover:text-ink">
+                <ArrowLeft size={13} />Back to sign in
+              </button>
+            </form>
+          )
+        ) : (
+          // Email/password form
+          <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+            <div className="relative">
+              <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Email address"
+                className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-9 pr-4 py-2.5 text-sm text-ink placeholder-slate-500 focus:outline-none focus:border-violet-600 transition-colors"
+              />
+            </div>
+            <PasswordInput value={password} onChange={setPassword} placeholder="Password" autoComplete="current-password" />
+            <button type="button" onClick={() => showReset(true)} className="self-end -mt-1 text-xs font-medium text-violet-600 hover:text-violet-700">
+              Forgot password?
+            </button>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white font-medium py-2.5 px-4 rounded-xl transition-colors text-sm flex items-center justify-center gap-2"
-          >
-            {loading ? <Loader2 size={16} className="animate-spin" /> : null}
-            Sign In
-          </button>
-        </form>
+            {error && (
+              <div className="flex items-center gap-2 text-red-600 bg-red-100/40 border border-red-200 rounded-xl px-3 py-2 text-xs">
+                <AlertCircle size={14} className="shrink-0" />
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-violet-600 hover:bg-violet-500 disabled:opacity-60 text-white font-medium py-2.5 px-4 rounded-xl transition-colors text-sm flex items-center justify-center gap-2"
+            >
+              {loading ? <Loader2 size={16} className="animate-spin" /> : null}
+              Sign In
+            </button>
+          </form>
+        )}
 
         <p className="text-center text-slate-500 text-xs mt-6">
           Don&apos;t have an account?{' '}
