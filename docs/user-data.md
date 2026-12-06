@@ -294,3 +294,16 @@ Credentials → the Web client (auto created by Google Service) gets redirect UR
 JavaScript origins). **Then** set the env var in Vercel (Production) and redeploy. Google's name and
 logo on that screen come from Google Auth Platform → Branding (app name "TCGHaven", home page, privacy
 page, authorized domain tcghaven.org). The iPhone app uses Google's native sheet and isn't affected.
+
+## Forgot password (2026-12-06)
+
+- **Asking:** the sign-in page's "Forgot password?" (`components/pages/LoginPage.tsx`) calls Firebase
+  `sendPasswordResetEmail` — the email is Firebase's "Password reset" template (Firebase console →
+  Authentication → Templates), from `noreply@tcghaven-85a34.firebaseapp.com`. The same "if there's an
+  account, we've emailed it" message shows either way.
+- **The link** goes to `/auth-action` (`components/auth/AuthActionPage.tsx`, standalone like
+  /privacy) once the templates' **action URL** is set to `https://www.tcghaven.org/auth-action`
+  (Templates → Password reset → ✎ → Customize action URL — one URL for every template). There, a
+  reset (`mode=resetPassword`) is done in the TCGHaven look (`verifyPasswordResetCode` →
+  `confirmPasswordReset`); every other mode (email-link sign-in for Delete account, verify / change
+  email) is forwarded untouched to Firebase's own `/__/auth/action`, so those keep working.
