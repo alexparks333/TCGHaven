@@ -28,14 +28,35 @@ export function ProfileMoreMenu({ target, className }: { target: ReportTarget; c
   const [reporting, setReporting] = useState(false)
   const [busy, setBusy] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  // Where the menu floats: it's portalled to <body> (fixed, under the ⋯) so a card with
+  // overflow-hidden — the profile header on the phone — can't clip it
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
   const isBlocked = blocked.has(target.uid)
   const first = target.displayName.split(' ')[0] || `@${target.username}`
 
   useEffect(() => {
     if (!open) return
-    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) { setOpen(false); setConfirming(false) } }
+    const place = () => {
+      const r = ref.current?.getBoundingClientRect()
+      if (r) setPos({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) })
+    }
+    place()
+    const close = (e: Event) => {
+      const t = e.target as Node
+      if (!ref.current?.contains(t) && !menuRef.current?.contains(t)) { setOpen(false); setConfirming(false) }
+    }
+    const dismiss = () => { setOpen(false); setConfirming(false) }
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    document.addEventListener('touchstart', close)
+    window.addEventListener('resize', dismiss)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('touchstart', close)
+      window.removeEventListener('resize', dismiss)
+      window.removeEventListener('scroll', place, true)
+    }
   }, [open])
 
   async function toggleBlock() {
@@ -50,8 +71,8 @@ export function ProfileMoreMenu({ target, className }: { target: ReportTarget; c
         className="w-9 h-9 flex items-center justify-center rounded-xl border border-slate-700 text-slate-400 hover:text-ink hover:bg-slate-800 transition-colors">
         <MoreHorizontal size={17} />
       </button>
-      {open && (
-        <div className="absolute right-0 top-11 z-30 w-60 rounded-xl border border-slate-700 bg-slate-950 shadow-xl p-1.5">
+      {open && pos && createPortal(
+        <div ref={menuRef} style={{ top: pos.top, right: pos.right }} className="fixed z-[65] w-60 rounded-xl border border-slate-700 bg-slate-950 shadow-xl p-1.5">
           {confirming ? (
             <div className="p-1.5">
               <p className="text-xs text-slate-400 mb-2">
@@ -75,7 +96,8 @@ export function ProfileMoreMenu({ target, className }: { target: ReportTarget; c
               </button>
             </>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
       {reporting && <ReportDialog target={target} onClose={() => setReporting(false)} />}
     </div>
