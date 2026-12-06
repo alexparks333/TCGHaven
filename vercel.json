@@ -3,6 +3,7 @@
   "crons": [
     { "path": "/api/cron/sync-prices?run=morning", "schedule": "0 16 * * *" },
     { "path": "/api/cron/sync-prices?run=afternoon", "schedule": "15 21 * * *" },
-    { "path": "/api/cron/stats", "schedule": "45 21 * * *" }
+    { "path": "/api/cron/stats", "schedule": "45 21 * * *" },
+    { "path": "/api/cron/price-alarm", "schedule": "30 23 * * *" }
   ]
 }

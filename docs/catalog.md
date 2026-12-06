@@ -436,6 +436,17 @@ docs/games.md (Magic section) before clicking it for the first time: that first 
 writes ~99,000 Firestore documents in one run, which can exceed a Firebase Spark (free) plan's
 daily write quota.
 
+### Price-stall alarm (2026-12-06)
+
+`lib/priceAlarm.ts`, run once a day at 23:30 UTC by Vercel Cron (`/api/cron/price-alarm`, after the
+evening syncs). It runs the same check as Portfolio's "update failed" line (`loadPriceStatus()` in
+`lib/api/priceStatus.ts`: the last attempt failed, or no successful sync for ~27 h — 50 h for the
+once-a-day games) over **every** game, and emails support@ (Resend, `sendTeamAlertEmail()`) naming
+each stalled game, when it last updated and its last error. It repeats daily while anything is
+behind, then sends one "updating again" email. Its memory: `sync_status/price-alarm { failing, at }`
+(written only after the email went, so a lost email is retried the next day). Without
+`RESEND_API_KEY` it still runs and reports in its JSON response, but sends nothing.
+
 ### New-Rarity Detection & Image Health Check
 
 Every sync (all 5 games, regardless of whether that game has a registry) also does two more

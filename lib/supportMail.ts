@@ -213,3 +213,18 @@ export async function sendCollectorReplyEmail(r: SupportRequest, body: string): 
 </td></tr>`, `${name}: ${oneLine(body).slice(0, 120)}`)
   return send({ from: FROM, to: [SUPPORT_EMAIL], reply_to: r.email || undefined, subject, text, html })
 }
+
+// ── Team alerts (lib/priceAlarm.ts): a plain note to support@ from the site itself ─────────────────────
+
+/** A short alert for the team: a headline, a few lines, and a button to where it's fixed */
+export async function sendTeamAlertEmail(a: { tag: string; subject: string; headline: string; lines: string[]; link: string; linkLabel: string }): Promise<{ ok: boolean; error?: string }> {
+  const text = [a.headline, '', ...a.lines, '', `${a.linkLabel}: ${a.link}`].join('\n')
+  const html = shell(`
+<tr><td style="padding:22px 24px 0">${pill(a.tag)}</td></tr>
+<tr><td style="padding:10px 24px 0;font:700 20px ${FONT};color:${C.ink}">${esc(a.headline)}</td></tr>
+<tr><td style="padding:12px 24px 0;font:15px/1.6 ${FONT};color:${C.ink}">${a.lines.map((l) => `<p style="margin:0 0 6px">${esc(l)}</p>`).join('')}</td></tr>
+<tr><td style="padding:14px 24px 22px">
+  <a href="${a.link}" style="display:inline-block;background:${C.accent};color:#fff;text-decoration:none;font:600 14px ${FONT};padding:9px 16px;border-radius:8px">${esc(a.linkLabel)}</a>
+</td></tr>`, a.headline)
+  return send({ from: FROM, to: [SUPPORT_EMAIL], subject: a.subject, text, html })
+}
