@@ -28,6 +28,13 @@ const config: CapacitorConfig = {
   },
   ios: {
     contentInset: 'never', // the site handles the notch and home bar itself (viewportFit: cover)
+    // The web view's own outer scroll view off: the site never scrolls the page itself (html/body are
+    // overflow: hidden; <main> is the scroller — ClientWrapper.tsx). Left on, a swipe made while
+    // <main> was still gliding from a fling went to that outer view, which had nothing to scroll —
+    // so on the Cardex a second swipe did nothing until the glide stopped (2026-12-07). Inner
+    // scrollers are their own scroll views and keep working; focusing a field still scrolls it into
+    // view (that's WebKit moving the view, not the user's finger).
+    scrollEnabled: false,
     allowsLinkPreview: false,
     // Test builds let Safari's Web Inspector attach (true by default for debug builds); never
     // the App Store build

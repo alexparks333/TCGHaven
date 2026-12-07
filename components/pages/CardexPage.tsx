@@ -2040,12 +2040,19 @@ function scrollThroughClose() {
     if (performance.now() - lastT > 80) return
     let v = velocity
     let prev = performance.now()
+    // The next touch takes over at once, like a native flick: before, the glide kept moving the page
+    // under the finger until it ran out, so a swipe made during it did nothing (2026-12-07)
+    let stopped = false
+    const stop = () => { stopped = true; window.removeEventListener('touchstart', stop) }
+    window.addEventListener('touchstart', stop, { passive: true })
     function glide(now: number) {
+      if (stopped) return
       const dt = now - prev
       prev = now
       scroller!.scrollTop += v * dt
       v *= Math.pow(0.995, dt) // decays like a native flick
       if (Math.abs(v) > 0.02) requestAnimationFrame(glide)
+      else stop()
     }
     requestAnimationFrame(glide)
   }
