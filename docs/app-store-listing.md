@@ -1,5 +1,10 @@
 # App Store listing — TCG Haven (v1.0, iPhone)
 
+**Status 2026-12-06:** everything is entered in App Store Connect except the screenshots (the Owner
+is art-directing them) and the build (Xcode upload). Entered as below, with these differences: Name
+kept as "TCG Haven App"; secondary category **Lifestyle** (only effect: not sold in Afghanistan);
+China mainland **removed** from availability (174 countries); age rating answers recorded below.
+
 Drafted 2026-12-06. What goes in each App Store Connect box, ready to paste. Character limits are
 Apple's; every field here fits. Rules followed: no prices or "free" in the text (guideline 2.3.7),
 no game trademarks in the name, subtitle or keywords, and only features that are live (Badges and
@@ -81,6 +86,9 @@ Questions? support@tcghaven.org
 
 ## Screenshots
 
+- **Public** — they're the product page's main pictures, so the Owner is art-directing them
+  (background, headline, the screen in a frame — allowed as long as they show the app in use, 2.3.3).
+  Locked after approval until the next version.
 - Required: **iPhone 6.9"** (1320 × 2868 portrait — an iPhone 16/17 Pro Max screenshot is exactly
   this). 3 to 10 of them. Apple scales them down for smaller iPhones.
 - Show the app's own screens, not full-screen card art (guideline 5.2 — card art belongs to the
@@ -99,6 +107,16 @@ Answer **None / No** to everything except:
   opened in the app).
 
 Expected result: **13+**, which matches the Terms (13 and over).
+
+**As answered 2026-12-06 (Apple's 7-step questionnaire; result 13+, 12+ in Vietnam/Korea, A14 Brazil):**
+Parental controls No · Age assurance No · Unrestricted web No · User-generated content **Yes** ·
+Social media No · Messaging No · Shared location No · Advertising No · Profanity None ·
+Horror/fear **Infrequent** (monster / dark-fantasy card art) · Alcohol/tobacco/drugs **Infrequent**
+(characters smoking or drinking in card art) · Dating No · Medical None · Health No ·
+Mature/suggestive **Infrequent** (some anime-style card art) · Sexual content None · Graphic None ·
+Cartoon/fantasy violence **Frequent** · Realistic violence None · Graphic violence None ·
+Guns/weapons **Frequent** · Simulated gambling None · Contests None · Gambling No · Loot boxes No.
+Override: Not applicable.
 
 ## App Privacy (Trust & Safety → App Privacy → Get Started)
 
@@ -145,7 +163,7 @@ Demo account: the sign-in above already has a collection of cards so every scree
 Pricing and Availability → **App Availability**: all countries/regions except **China mainland**
 (it needs a Chinese security assessment and AIGC filing — the two banners in App Store Connect).
 If China mainland isn't in the list or isn't ticked, there's nothing to do; the banners only apply
-to apps distributed there. Price: **Free** (Price Schedule → USD 0.00).
+to apps distributed there. Price: **Free** (Price Schedule → USD 0.00). Done 2026-12-06: China mainland unticked under App Availability → Manage.
 
 ## Then: build → TestFlight → submit (item 4)
 
