@@ -2618,7 +2618,9 @@ export function CardZoomOverlay({ data, onClose, viewOnly = false, soldLink = fa
             ? { width: `var(--zoom-slab-w, ${SLAB_ZOOM_WIDTH})`, aspectRatio: '0.64', perspective: '1200px' }
             : d.landscape
             ? { width: 'var(--zoom-land-w, min(90vw, max(460px, 64vh)))', aspectRatio: '7 / 5', perspective: '1200px' }
-            : { width: 'var(--zoom-raw-w, min(80vw, calc(70vh * 5 / 7), max(300px, calc(54vh * 5 / 7))))', aspectRatio: '5 / 7', perspective: '1200px' }}
+            // The 300px floor gives way on short screens (an iPhone SE: card + bubbles + info ran off the
+            // bottom, 2026-12-07); every taller phone comes out the same as before
+            : { width: 'var(--zoom-raw-w, min(80vw, calc(70dvh * 5 / 7), max(min(300px, calc(46dvh * 5 / 7)), calc(54dvh * 5 / 7))))', aspectRatio: '5 / 7', perspective: '1200px' }}
         >
           {/* Version swap layer (swapStyle) — its own element, so the swap never fights the fly-in
               (the mover), the drag-to-turn (the tilter) or the flip (the flipper) for a transform.

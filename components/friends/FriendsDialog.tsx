@@ -300,6 +300,12 @@ function FriendBadge({ entry: e, highlighted, run, busy }: {
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [menu])
+  // The last friend's menu hung below the list's edge (cut off until you scrolled the sheet): bring
+  // the whole menu into view as it opens (2026-12-07)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (menu) menuRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [menu, confirming])
 
   return (
     <div
@@ -319,12 +325,12 @@ function FriendBadge({ entry: e, highlighted, run, busy }: {
         onClick={() => { setMenu(!menu); setConfirming(false) }}
         aria-label={`More options for ${e.profile?.displayName ?? 'friend'}`}
         aria-expanded={menu}
-        className="self-start -mt-1 shrink-0 w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-ink hover:bg-slate-800 transition-colors"
+        className="self-start -mt-1 shrink-0 w-9 h-9 md:w-7 md:h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-ink hover:bg-slate-800 transition-colors"
       >
         <MoreHorizontal size={16} />
       </button>
       {menu && (
-        <div className="absolute right-2 top-9 z-20 w-52 rounded-xl border border-slate-700 bg-slate-950 shadow-xl p-1.5">
+        <div ref={menuRef} className="absolute right-2 top-9 z-20 w-52 rounded-xl border border-slate-700 bg-slate-950 shadow-xl p-1.5">
           {confirming ? (
             <div className="p-1.5">
               <div className="text-xs text-slate-400 mb-2">Remove {first} from your friends?</div>

@@ -95,7 +95,10 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4">
+    <div className="min-h-[calc(100dvh-env(safe-area-inset-bottom)-6.75rem)] md:min-h-[calc(100dvh-4rem)] phoneland:min-h-[calc(100dvh-3rem)] flex items-center justify-center px-4">
+      {/* The visible height minus <main>'s own padding (ClientWrapper: pt-5 + the bottom-nav room on a phone,
+          pt-8/pb-8 on a computer) — min-h-screen (100vh) was taller than the iPhone's visible area, so the
+          form sat below centre and the page always scrolled a little (2026-12-07) */}
       <div className="w-full max-w-sm">
         {/* Logo */}
         <div className="flex flex-col items-center mb-8">

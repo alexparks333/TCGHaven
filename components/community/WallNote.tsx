@@ -386,10 +386,10 @@ export function NoteEditor({ uid, post, startKind, board, boardHolder, badges = 
   return createPortal(
     <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={post ? 'Change this note' : 'Pin up a note'}>
       <div className="absolute inset-0 bg-[#2b2014]/60" onClick={close} />
-      <div className="relative w-full max-w-5xl max-h-[94vh] flex flex-col md:flex-row overflow-hidden rounded-[10px] border border-[#2b2014]/20 bg-[#f6eedb] shadow-[0_20px_50px_-20px_rgba(0,0,0,0.6)]">
+      <div className="relative w-full max-w-5xl max-h-[94dvh] flex flex-col md:flex-row overflow-hidden rounded-[10px] border border-[#2b2014]/20 bg-[#f6eedb] shadow-[0_20px_50px_-20px_rgba(0,0,0,0.6)]">
         {/* the note, hanging on a piece of the board */}
         {/* a sticker sits in the middle of the board; a note hangs from near the top */}
-        <div className={cn('relative md:flex-1 min-h-[300px] overflow-y-auto flex justify-center px-6', sticker || kind === 'badge' ? 'items-center py-10' : 'items-start pt-12 pb-10')} style={board}>
+        <div className={cn('relative md:flex-1 shrink-0 md:shrink min-h-[200px] max-h-[40dvh] md:min-h-[300px] md:max-h-none overflow-y-auto flex justify-center px-6', sticker || kind === 'badge' ? 'items-center py-10' : 'items-start pt-12 pb-10')} style={board}>
           <div className={cn('relative', sticker ? 'w-[min(520px,82%)]' : kind === 'card' ? 'w-full max-w-[320px]' : 'w-full max-w-[360px]', canPan && 'cursor-grab active:cursor-grabbing touch-none select-none')}
             // a sticker in a shape: drag the photo around inside it, scroll to zoom
             onPointerDown={canPan ? (e) => {
@@ -426,7 +426,7 @@ export function NoteEditor({ uid, post, startKind, board, boardHolder, badges = 
         </div>
 
         {/* its choices */}
-        <div className="md:w-[330px] shrink-0 flex flex-col border-t md:border-t-0 md:border-l border-[#2b2014]/15 min-h-0">
+        <div className="md:w-[330px] flex-1 md:flex-none md:shrink-0 flex flex-col border-t md:border-t-0 md:border-l border-[#2b2014]/15 min-h-0">
           <div className="flex items-center justify-between px-4 py-3 border-b border-[#2b2014]/10">
             <p className="font-bold text-[#2b2014]">{post ? `Change this ${KIND_NAME[kind]}` : kind === 'sticker' ? 'Make a sticker' : kind === 'note' ? 'Pin up a note' : `Pin up a ${KIND_NAME[kind]}`}</p>
             <button type="button" onClick={close} className="p-1 text-[#5c4a35] hover:text-[#2b2014]" aria-label="Close"><X size={18} /></button>
