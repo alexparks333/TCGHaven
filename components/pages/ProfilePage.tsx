@@ -821,10 +821,10 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
             )}
             {c.slab && <SlabTileOverlay slab={c.slab} />}
             {c.copies > 1 && (
-              <span className="absolute top-1 right-1 text-[0.625rem] font-bold text-white bg-black/60 backdrop-blur-sm px-1.5 py-0.5 rounded-full leading-none">×{c.copies}</span>
+              <span className="absolute top-1 right-1 text-[0.625rem] font-bold text-white bg-black/65 px-1.5 py-0.5 rounded-full leading-none">×{c.copies}</span>
             )}
             {c.printing && !c.slab && (
-              <span className="absolute bottom-1 left-1 max-w-[calc(100%-0.5rem)] truncate text-[0.5625rem] font-bold text-white bg-black/60 backdrop-blur-sm px-1.5 py-0.5 rounded-full leading-none">{c.printing}</span>
+              <span className="absolute bottom-1 left-1 max-w-[calc(100%-0.5rem)] truncate text-[0.5625rem] font-bold text-white bg-black/65 px-1.5 py-0.5 rounded-full leading-none">{c.printing}</span>
             )}
           </button>
         ))}

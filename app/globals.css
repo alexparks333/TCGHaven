@@ -79,8 +79,12 @@
 }
 
 @layer components {
+  /* No backdrop blur (2026-12-07): behind these is only the page's flat parchment, so the blur never
+     showed — but a blurred box holding a long list (Portfolio, Inventory, Sold, Friends) made the
+     iPhone re-blur it on every frame of a scroll, and a swipe to catch a fast fling went unanswered
+     until the glide slowed. Pop-ups that sit over content give themselves a solid background. */
   .card-glass {
-    @apply bg-slate-900/70 border border-slate-800 rounded-2xl backdrop-blur-sm shadow-sm shadow-amber-900/5;
+    @apply bg-slate-900/70 border border-slate-800 rounded-2xl shadow-sm shadow-amber-900/5;
   }
 
   .stat-card {
