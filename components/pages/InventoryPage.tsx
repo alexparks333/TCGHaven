@@ -2,7 +2,7 @@
 
 import { PrintingTags, LanguageNote } from '@/components/PrintingTags'
 import { GradedPriceTag } from '@/components/GradedPriceTag'
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef, startTransition } from 'react'
 import { Plus, Search, Trash2, Edit2, AlertTriangle, CalendarDays, X, ChevronDown, DollarSign, Check, Filter, ScanLine } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useStore } from '@/lib/store'
@@ -404,8 +404,11 @@ export default function InventoryPage() {
   useEffect(() => {
     const el = moreRef.current
     if (!el) return
+    // The next rows are built as a background update (startTransition): React stops to handle a touch
+    // part-way through. Built in one go, a batch froze the page mid-fling on iPhone — a swipe to stop
+    // or reverse did nothing until the glide ended (2026-12-07). One step per batch, not two.
     const io = new IntersectionObserver(([e]) => {
-      if (e.isIntersecting) setRenderLimit((n) => n + RENDER_STEP * 2)
+      if (e.isIntersecting) startTransition(() => setRenderLimit((n) => n + RENDER_STEP))
     }, { rootMargin: '1200px 0px' })
     io.observe(el)
     return () => io.disconnect()
