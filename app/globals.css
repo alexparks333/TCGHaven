@@ -587,10 +587,14 @@
 .showcase-card {
   transition: transform 0.25s cubic-bezier(0.34, 1.4, 0.64, 1), box-shadow 0.25s ease;
 }
-.showcase-card:hover {
-  transform: translateY(-6px) rotate(-1deg) scale(1.04);
-  box-shadow: 0 14px 24px -10px rgba(60, 35, 15, 0.55);
-  z-index: 1;
+/* Mouse only: on a phone a tap "hovers" too, so the tile was lifted and tilted mid-spring at the moment
+   its spot was measured for the zoom's fly-in (2026-12-07) */
+@media (hover: hover) {
+  .showcase-card:hover {
+    transform: translateY(-6px) rotate(-1deg) scale(1.04);
+    box-shadow: 0 14px 24px -10px rgba(60, 35, 15, 0.55);
+    z-index: 1;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .showcase-card, .showcase-card:hover { transition: none; transform: none; }

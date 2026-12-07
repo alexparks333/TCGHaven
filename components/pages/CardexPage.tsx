@@ -2716,6 +2716,12 @@ export function CardZoomOverlay({ data, onClose, viewOnly = false, soldLink = fa
             grow to 1.6x the card's own size, well into this panel's own space) still visibly
             bled THROUGH the translucent background from behind. Using a fully opaque background
             here instead (not `.card-glass`) blocks that regardless of how large the glow grows. */}
+        {/* A sideways phone: the panel's slot is there (fixed width) from the first frame, so the card's
+            final spot — measured to start the fly-in from the tapped tile — is where it really ends
+            up. Without it the card was measured alone in the middle, then shoved left when the
+            panel appeared (and again when a friend's price arrived): the flip started from the
+            wrong place (2026-12-07). Elsewhere `contents` = no box, the layout as before. */}
+        <div className="contents phoneland:flex phoneland:justify-center phoneland:w-[min(20rem,38vw)] phoneland:shrink-0">
         {visible && (
           // On a phone the version bubbles sit in a centred row above this panel (sm and up: beside
           // the card). The panel itself is always centred.
@@ -2797,6 +2803,7 @@ export function CardZoomOverlay({ data, onClose, viewOnly = false, soldLink = fa
           </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   )
