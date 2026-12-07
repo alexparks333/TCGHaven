@@ -206,7 +206,7 @@ export function ScanReviewDialog({ scanned, onClose }: { scanned: ScannedCard[];
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
       <div className="add-card-backdrop absolute inset-0 bg-black/60 backdrop-blur-sm touch-none" onClick={saving ? undefined : onClose} />
-      <div className="add-card-panel relative w-full max-w-[37.5rem] card-glass rounded-t-2xl sm:rounded-2xl max-h-[94dvh] flex flex-col overflow-hidden">
+      <div className="add-card-panel relative w-full max-w-[37.5rem] card-glass rounded-t-2xl sm:rounded-2xl max-h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3 border-b border-slate-800">
           <div className="min-w-0">

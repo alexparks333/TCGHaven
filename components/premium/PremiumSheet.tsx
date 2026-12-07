@@ -53,7 +53,7 @@ export function PremiumSheet({ reason, onClose }: { reason: PremiumReason; onClo
   return (
     <div className="fixed inset-0 z-[70] flex items-end md:items-center justify-center md:p-4" role="dialog" aria-modal="true" aria-label={head.title}>
       <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="add-card-panel relative w-full md:max-w-[28rem] max-h-[92dvh] overflow-y-auto bg-slate-900 border border-slate-800 rounded-t-3xl md:rounded-2xl shadow-xl">
+      <div style={{ paddingBottom: 'env(safe-area-inset-bottom)' }} className="add-card-panel relative w-full md:max-w-[28rem] max-h-[92dvh] md:max-h-[calc(100dvh-2rem)] overflow-y-auto bg-slate-900 border border-slate-800 rounded-t-3xl md:rounded-2xl shadow-xl">
         <div className="relative px-6 pt-7 pb-5 text-center" style={{ background: 'linear-gradient(180deg, rgba(184,134,43,0.16), rgba(184,134,43,0))' }}>
           <button onClick={onClose} aria-label="Close" className="absolute right-3 top-3 p-2 rounded-full text-slate-500 hover:text-ink hover:bg-slate-800/60"><X size={18} /></button>
           {/* eslint-disable-next-line @next/next/no-img-element */}

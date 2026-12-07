@@ -34,7 +34,7 @@ export function PushPrompt({ uid }: { uid: string }) {
       <button onClick={turnOn} disabled={busy} className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold disabled:opacity-60">
         {busy && <Loader2 size={12} className="animate-spin" />}Turn on
       </button>
-      <button onClick={hide} aria-label="Not now" className="shrink-0 p-1 rounded-lg text-slate-500 hover:text-ink"><X size={15} /></button>
+      <button onClick={hide} aria-label="Not now" className="shrink-0 p-2 -m-1 rounded-lg text-slate-500 hover:text-ink"><X size={15} /></button>
     </div>
   )
 }

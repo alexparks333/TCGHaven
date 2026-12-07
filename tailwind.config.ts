@@ -29,6 +29,10 @@ const rust = earthy('#a8452a')     // losses / danger
 const olive = earthy('#7a8030')
 
 const config: Config = {
+  // `hover:` / `group-hover:` only where there's a real mouse (@media (hover: hover)). On a phone a tap
+  // "hovers" too: lifted tiles stayed lifted, label swaps (Requested → Cancel) cost an extra tap,
+  // and iOS sometimes wanted a second tap to click (2026-12-07). Computers look the same as before.
+  future: { hoverOnlyWhenSupported: true },
   darkMode: 'class',
   content: [
     './pages/**/*.{js,ts,jsx,tsx,mdx}',

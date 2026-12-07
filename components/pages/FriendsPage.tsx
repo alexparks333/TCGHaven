@@ -44,16 +44,21 @@ function FriendsModule() {
   const searchRef = useRef<HTMLInputElement>(null)
   const requestsRef = useRef<HTMLElement>(null)
 
+  // Deep links (?add=1 from an invite, ?tab=requests from a push): the lists above load in after the
+  // page opens and pushed the target off-screen — and the requests box doesn't exist until requests
+  // arrive. So they scroll again as the lists fill in, for the first few seconds only (2026-12-07).
+  const { friends: loadedFriends, incoming: loadedIncoming } = useFriends()
+  const openedAt = useRef(Date.now())
+  const settling = () => Date.now() - openedAt.current < 4000
   useEffect(() => {
-    if (wantsAdd) {
-      searchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      searchRef.current?.focus({ preventScroll: true })
-    }
-  }, [wantsAdd])
+    if (!wantsAdd || !settling()) return
+    searchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    searchRef.current?.focus({ preventScroll: true })
+  }, [wantsAdd, loadedFriends.length, loadedIncoming.length])
 
   useEffect(() => {
-    if (wantsRequests) requestsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [wantsRequests])
+    if (wantsRequests && settling()) requestsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [wantsRequests, loadedIncoming.length])
 
   const { user } = useAuth()
   return (
@@ -355,6 +360,9 @@ function FriendCard({ entry: e, highlighted }: { entry: FriendEntry; highlighted
       className={cn(
         'relative card-glass p-4 flex items-center gap-3 transition-all hover:-translate-y-0.5 hover:shadow-md',
         highlighted && 'ring-2 ring-violet-600',
+        // the open card sits above its neighbours: card-glass's blur makes each card its own layer,
+        // so the menu's z-20 only counted inside it and the next card covered it (2026-12-07)
+        menu && 'z-30',
       )}
     >
       {/* The whole card opens their profile; the ⋯ menu sits above this link */}
@@ -671,7 +679,11 @@ function PeopleSearch({ inputRef }: { inputRef: React.RefObject<HTMLInputElement
     }
     if (f) {
       return (
-        <button onClick={() => run(p.uid, () => removeFriendship(me, p.uid))} title="Cancel request" className="group flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-400 text-xs font-semibold">
+        <button onClick={() => {
+          // On a phone there's no hover to turn "Requested" into "Cancel" first — so ask
+          if (window.matchMedia('(hover: none)').matches && !window.confirm(`Cancel your friend request to ${p.displayName || `@${p.username}`}?`)) return
+          run(p.uid, () => removeFriendship(me, p.uid))
+        }} title="Cancel request" className="group flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-400 text-xs font-semibold">
           {busy === p.uid ? <Loader2 size={13} className="animate-spin" /> : <Clock size={13} />}
           <span className="group-hover:hidden">Requested</span><span className="hidden group-hover:inline">Cancel</span>
         </button>

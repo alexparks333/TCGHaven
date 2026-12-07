@@ -574,7 +574,7 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
             </div>
 
             {showCardResults && cardResults.length > 0 && (
-              <div className="absolute top-full left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-xl overflow-hidden shadow-2xl z-50 max-h-80 overflow-y-auto">
+              <div className="absolute top-full left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-xl overflow-hidden shadow-2xl z-50 max-h-[min(20rem,40dvh)] overflow-y-auto">
                 {cardResults.map((result) => (
                   <button
                     key={`${result.id}-${result.isFoil ? 'foil' : 'normal'}`}
@@ -656,7 +656,7 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
               </div>
 
               {showSetDropdown && filteredSets.length > 0 && (
-                <div className="absolute top-full left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-xl overflow-hidden shadow-2xl z-50 max-h-48 overflow-y-auto">
+                <div className="absolute top-full left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-xl overflow-hidden shadow-2xl z-50 max-h-[min(12rem,30dvh)] overflow-y-auto">
                   {filteredSets.map((set) => (
                     <button
                       key={set.code}

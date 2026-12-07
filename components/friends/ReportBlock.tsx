@@ -144,7 +144,7 @@ export function ReportDialog({ target, onClose }: { target: ReportTarget; onClos
     <div className="fixed inset-0 z-[70] flex items-end md:items-center justify-center md:p-4">
       <div className="add-card-backdrop absolute inset-0 bg-black/60 backdrop-blur-sm touch-none" onClick={onClose} />
       <div role="dialog" aria-label={`Report @${target.username}`}
-        className="add-card-panel relative w-full md:max-w-[27.5rem] card-glass bg-slate-900 rounded-t-3xl md:rounded-2xl overflow-hidden max-h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] overflow-y-auto"
+        className="add-card-panel relative w-full md:max-w-[27.5rem] card-glass bg-slate-900 rounded-t-3xl md:rounded-2xl overflow-hidden max-h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] md:max-h-[calc(100dvh-2rem)] overflow-y-auto"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <div className="md:hidden mx-auto mt-2 mb-1 w-10 h-1 rounded-full bg-slate-700" />
         <div className="px-5 pt-3 md:pt-5 pb-5 flex flex-col gap-4">

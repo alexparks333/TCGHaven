@@ -124,8 +124,10 @@ function ToastCard({ toast, onDone }: { toast: Toast; onDone: () => void }) {
   return (
     <div
       role="status"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+      // Mouse only: on iPhone a tap fires mouseenter and the matching leave never comes, so the toast
+      // stayed up for good after being tapped (2026-12-07)
+      onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }}
+      onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }}
       className={`friend-toast pointer-events-auto card-glass bg-slate-900 shadow-xl border-slate-700 p-3 ${leaving ? 'friend-toast-out' : ''}`}
     >
       <div className="flex items-start gap-3">

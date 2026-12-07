@@ -76,6 +76,8 @@ function Body({ uid }: { uid: string }) {
   const mine = user?.uid === uid
   async function toggle() {
     if (!user) return
+    // On a phone there's no hover to turn "Joined" into "Leave" first — so ask
+    if (isMember && window.matchMedia('(hover: none)').matches && !window.confirm('Leave this community?')) return
     setBusy(true); setError('')
     try {
       if (isMember) await leaveCommunity(user.uid, uid)

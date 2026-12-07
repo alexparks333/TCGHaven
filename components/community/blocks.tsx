@@ -164,7 +164,7 @@ function DigitalFrame({ block }: { block: Extract<Block, { type: 'frame' }> }) {
         <div className="w-full border-2 border-dashed border-[color:var(--b-line)] flex items-center justify-center text-sm text-[color:var(--b-muted)]" style={{ borderRadius: inner, height: Math.min(o.height, 300) }}>Pictures go here</div>
       ) : (
         <div className="relative w-full overflow-hidden" style={{ height: o.height, borderRadius: inner, background: o.fit === 'contain' ? 'color-mix(in srgb, var(--b-text) 8%, var(--b-bg))' : undefined }}
-          onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}>
+          onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPaused(true) }} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPaused(false) }}>
           {o.slide === 'slide' ? (
             <div className="absolute inset-0 flex transition-transform duration-700 ease-in-out" style={{ transform: `translateX(-${cur * 100}%)` }}>
               {imgs.map((src, i) => (

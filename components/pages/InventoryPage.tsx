@@ -480,21 +480,23 @@ export default function InventoryPage() {
 
   const untrackedGames = GAMES.filter((g) => !trackedGames.includes(g))
 
+  // Every delete asks first (2026-12-07: a single card went with one tap — on a phone the trash icon
+  // sits next to Edit, so a missed thumb deleted a card with no way back)
   async function handleDelete(card: Card) {
     if (!user) return
+    if (!window.confirm(`Delete ${card.name}${card.quantity > 1 ? ` (×${card.quantity})` : ''} from your inventory? This can't be undone.`)) return
     deleteCard(card.id)
     await removeCard(user.uid, card.id)
   }
 
   // Deletes every lot in a grouped row at once (e.g. 9x Defy bought across separate lots) —
   // one click from the collapsed row, no need to expand and delete each lot individually.
-  // Only confirms when there's actually more than one lot to lose in a single action.
   async function handleDeleteGroup(lots: Card[]) {
     if (!user) return
+    const totalQty = lots.reduce((s, c) => s + c.quantity, 0)
     if (lots.length > 1) {
-      const totalQty = lots.reduce((s, c) => s + c.quantity, 0)
-      if (!window.confirm(`Delete all ${lots.length} lots (×${totalQty} total) of this card?`)) return
-    }
+      if (!window.confirm(`Delete all ${lots.length} lots (×${totalQty} total) of this card? This can't be undone.`)) return
+    } else if (lots[0] && !window.confirm(`Delete ${lots[0].name}${totalQty > 1 ? ` (×${totalQty})` : ''} from your inventory? This can't be undone.`)) return
     const ids = lots.map((l) => l.id)
     ids.forEach((id) => deleteCard(id))
     await removeCards(user.uid, ids)
@@ -863,16 +865,16 @@ export default function InventoryPage() {
                         <DollarSign size={13} strokeWidth={2.5} />
                       </button>
                     )}
-                    <div className="col-start-2 wide:col-start-auto self-start wide:self-auto flex items-center gap-0.5 wide:gap-2 justify-end -mr-1.5 wide:mr-0" onClick={(e) => e.stopPropagation()}>
+                    <div className="col-start-2 wide:col-start-auto self-start wide:self-auto flex items-center gap-1 wide:gap-2 justify-end -mr-2.5 wide:mr-0" onClick={(e) => e.stopPropagation()}>
                       {!multiLot && (
-                        <button onClick={() => openSell(lots[0])} title="Sell" className="wide:hidden p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-100/40">
+                        <button onClick={() => openSell(lots[0])} title="Sell" className="wide:hidden p-2.5 wide:p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-100/40">
                           <DollarSign size={14} />
                         </button>
                       )}
                       {!multiLot && (
                         <button
                           onClick={() => setEditCard(lots[0])}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-ink hover:bg-slate-700 transition-colors"
+                          className="p-2.5 wide:p-1.5 rounded-lg text-slate-500 hover:text-ink hover:bg-slate-700 transition-colors"
                         >
                           <Edit2 size={14} />
                         </button>
@@ -881,7 +883,7 @@ export default function InventoryPage() {
                         <button
                           onClick={() => setExpandedKey(isExpanded ? null : key)}
                           title="Expand to edit or delete individual lots"
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-ink hover:bg-slate-700 transition-colors"
+                          className="p-2.5 wide:p-1.5 rounded-lg text-slate-500 hover:text-ink hover:bg-slate-700 transition-colors"
                         >
                           <ChevronDown size={14} className={cn('transition-transform', isExpanded && 'rotate-180')} />
                         </button>
@@ -889,7 +891,7 @@ export default function InventoryPage() {
                       <button
                         onClick={() => handleDeleteGroup(lots)}
                         title={multiLot ? `Delete all ${lots.length} lots at once` : 'Delete'}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-100/30 transition-colors"
+                        className="p-2.5 wide:p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-100/30 transition-colors"
                       >
                         <Trash2 size={14} />
                       </button>
@@ -942,18 +944,18 @@ export default function InventoryPage() {
                             <DollarSign size={12} strokeWidth={2.5} />
                           </button>
                           <div className="flex items-center gap-1.5 flex-shrink-0">
-                            <button onClick={() => openSell(lot)} title="Sell" className="wide:hidden p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-100/40">
+                            <button onClick={() => openSell(lot)} title="Sell" className="wide:hidden p-2.5 wide:p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-100/40">
                               <DollarSign size={13} />
                             </button>
                             <button
                               onClick={() => setEditCard(lot)}
-                              className="p-1.5 rounded-lg text-slate-600 hover:text-ink hover:bg-slate-700 transition-colors"
+                              className="p-2.5 wide:p-1.5 rounded-lg text-slate-600 hover:text-ink hover:bg-slate-700 transition-colors"
                             >
                               <Edit2 size={13} />
                             </button>
                             <button
                               onClick={() => handleDelete(lot)}
-                              className="p-1.5 rounded-lg text-slate-600 hover:text-red-600 hover:bg-red-100/30 transition-colors"
+                              className="p-2.5 wide:p-1.5 rounded-lg text-slate-600 hover:text-red-600 hover:bg-red-100/30 transition-colors"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -1048,14 +1050,14 @@ export default function InventoryPage() {
                   >
                     <DollarSign size={13} strokeWidth={2.5} />
                   </button>
-                  <div className="col-start-2 wide:col-start-auto self-start wide:self-auto flex items-center gap-0.5 wide:gap-2 justify-end -mr-1.5 wide:mr-0" onClick={(e) => e.stopPropagation()}>
-                    <button onClick={() => openSell(card)} title="Sell" className="wide:hidden p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-100/40">
+                  <div className="col-start-2 wide:col-start-auto self-start wide:self-auto flex items-center gap-1 wide:gap-2 justify-end -mr-2.5 wide:mr-0" onClick={(e) => e.stopPropagation()}>
+                    <button onClick={() => openSell(card)} title="Sell" className="wide:hidden p-2.5 wide:p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-100/40">
                       <DollarSign size={14} />
                     </button>
-                    <button onClick={() => setEditCard(card)} className="p-1.5 rounded-lg text-slate-500 hover:text-ink hover:bg-slate-700 transition-colors">
+                    <button onClick={() => setEditCard(card)} className="p-2.5 wide:p-1.5 rounded-lg text-slate-500 hover:text-ink hover:bg-slate-700 transition-colors">
                       <Edit2 size={14} />
                     </button>
-                    <button onClick={() => handleDelete(card)} className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-100/30 transition-colors">
+                    <button onClick={() => handleDelete(card)} className="p-2.5 wide:p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-100/30 transition-colors">
                       <Trash2 size={14} />
                     </button>
                   </div>

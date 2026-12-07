@@ -85,12 +85,14 @@ export function FilterPanel() {
       <div
         className={cn(
           'overflow-hidden transition-all duration-300 ease-in-out',
-          showFilters ? 'max-h-[40rem]' : 'max-h-0',
+          // At most 60% of the screen, scrolling inside past that — sideways it took the whole height
+          // and cut its own bottom off (2026-12-07)
+          showFilters ? 'max-h-[min(40rem,60dvh)] overflow-y-auto' : 'max-h-0',
           // Opened from the Portfolio page, so it doesn't follow you to other pages
           !onPortfolio && 'hidden',
         )}
       >
-        <div className="bg-slate-900 border-b border-slate-700/60 px-4 sm:px-6 lg:px-8 py-5">
+        <div className="bg-slate-900 border-b border-slate-700/60 px-4 sm:px-6 lg:px-8 phoneland:pr-[max(1rem,env(safe-area-inset-right))] py-5">
           <div className="max-w-7xl mx-auto space-y-5">
 
             {/* Header row */}

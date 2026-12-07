@@ -215,10 +215,10 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                       <input autoFocus value={nameValue} maxLength={NAME_MAX} aria-label="Your name"
                         onChange={(e) => { setNameValue(e.target.value); setNameError('') }}
                         className="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-violet-600 rounded-lg px-2 py-1 text-sm text-ink outline-none" />
-                      <button type="submit" disabled={nameSaving || !nameValue.trim()} aria-label="Save your name" className="w-7 h-7 flex items-center justify-center rounded-lg bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50">
+                      <button type="submit" disabled={nameSaving || !nameValue.trim()} aria-label="Save your name" className="w-9 h-9 md:w-7 md:h-7 flex items-center justify-center rounded-lg bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50">
                         {nameSaving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
                       </button>
-                      <button type="button" onClick={() => { setNameEditing(false); setNameError('') }} aria-label="Cancel" className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800">
+                      <button type="button" onClick={() => { setNameEditing(false); setNameError('') }} aria-label="Cancel" className="w-9 h-9 md:w-7 md:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800">
                         <X size={13} />
                       </button>
                     </div>
@@ -248,10 +248,10 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                         aria-label="Username"
                         className="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-violet-600 rounded-lg px-2 py-1 text-sm text-ink outline-none"
                       />
-                      <button type="submit" disabled={saving} aria-label="Save username" className="w-7 h-7 flex items-center justify-center rounded-lg bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50">
+                      <button type="submit" disabled={saving} aria-label="Save username" className="w-9 h-9 md:w-7 md:h-7 flex items-center justify-center rounded-lg bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50">
                         {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
                       </button>
-                      <button type="button" onClick={() => { setEditing(false); setError('') }} aria-label="Cancel" className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800">
+                      <button type="button" onClick={() => { setEditing(false); setError('') }} aria-label="Cancel" className="w-9 h-9 md:w-7 md:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800">
                         <X size={13} />
                       </button>
                     </div>

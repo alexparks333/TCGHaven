@@ -1816,7 +1816,7 @@ function CardTile({ card, gameColor, game, language, onZoom, onAdd, eagerArt, on
           <span role="button" tabIndex={0} aria-label={`Look at ${card.name}`} title="Look at the card"
             onClick={(e) => { e.stopPropagation(); zoom(e.currentTarget.parentElement!) }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); zoom(e.currentTarget.parentElement!) } }}
-            className="absolute top-1 left-1 w-6 h-6 rounded-full bg-black/55 text-white flex items-center justify-center shadow hover:bg-black/80 hover:scale-110 transition-transform">
+            className="absolute top-1 left-1 w-6 h-6 rounded-full bg-black/55 text-white flex items-center justify-center shadow hover:bg-black/80 hover:scale-110 transition-transform before:absolute before:-inset-2 before:content-['']">
             <Eye size={13} />
           </span>
         )}

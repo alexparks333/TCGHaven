@@ -144,10 +144,10 @@ function MyCard() {
                   aria-label="Username"
                 />
               </div>
-              <button type="submit" disabled={saving} className="w-7 h-7 flex items-center justify-center rounded-lg bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50" aria-label="Save username">
+              <button type="submit" disabled={saving} className="w-9 h-9 md:w-7 md:h-7 flex items-center justify-center rounded-lg bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50" aria-label="Save username">
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
               </button>
-              <button type="button" onClick={() => { setEditing(false); setError('') }} className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800" aria-label="Cancel">
+              <button type="button" onClick={() => { setEditing(false); setError('') }} className="w-9 h-9 md:w-7 md:h-7 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800" aria-label="Cancel">
                 <X size={14} />
               </button>
             </div>
@@ -487,7 +487,11 @@ function AddTabView() {
     }
     if (f) {
       return (
-        <button onClick={() => run(p.uid, () => removeFriendship(me, p.uid))} title="Cancel request" className="group flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-400 text-xs font-semibold">
+        <button onClick={() => {
+          // On a phone there's no hover to turn "Requested" into "Cancel" first — so ask
+          if (window.matchMedia('(hover: none)').matches && !window.confirm(`Cancel your friend request to ${p.displayName || `@${p.username}`}?`)) return
+          run(p.uid, () => removeFriendship(me, p.uid))
+        }} title="Cancel request" className="group flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-400 text-xs font-semibold">
           {busy === p.uid ? <Loader2 size={13} className="animate-spin" /> : <Clock size={13} />}
           <span className="group-hover:hidden">Requested</span><span className="hidden group-hover:inline">Cancel</span>
         </button>

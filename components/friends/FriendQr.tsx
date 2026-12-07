@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import QRCode from 'qrcode'
 import jsQR from 'jsqr'
@@ -138,9 +139,11 @@ function Scanner({ onFound, onClose }: { onFound: (path: string) => void; onClos
     }
   }
 
-  return (
+  // Portalled to <body>: opened from inside the Friends sheet, whose blur and slide-in transform made
+  // `fixed` mean "fixed to the sheet" — the scanner sat off-centre, cropped, the top left undimmed (2026-12-07)
+  return createPortal(
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
-      <div className="relative w-full max-w-sm card-glass bg-slate-900 p-4" onClick={(e) => e.stopPropagation()}>
+      <div className="relative w-full max-w-sm phoneland:max-w-[min(24rem,70dvh)] max-h-[calc(100dvh-2rem)] overflow-y-auto card-glass bg-slate-900 p-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2 text-sm font-bold text-ink"><ScanLine size={16} className="text-violet-600" />Scan a friend&rsquo;s code</div>
           <button onClick={onClose} aria-label="Close" className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-ink"><X size={16} /></button>
@@ -182,5 +185,5 @@ function Scanner({ onFound, onClose }: { onFound: (path: string) => void; onClos
         />
       </div>
     </div>
-  )
+  , document.body)
 }

@@ -233,7 +233,7 @@ export function CreatorWall({ block, ctx }: { block: Extract<Block, { type: 'wal
                 <NoteCard post={p} holder={holderOf(p)} pinColor={p.look?.pinColor || pinOf(h)} poll={p.look?.kind === 'poll' ? pollOf(p) : undefined}
                   top={ctx.owner && p.live && !arranging && (
                     // the owner's own note: change it, or take it down
-                    <span className="absolute -top-2.5 -right-2.5 z-[2] flex gap-1 opacity-0 [.cork-note:hover_&]:opacity-100 focus-within:opacity-100 transition-opacity">
+                    <span className="absolute -top-2.5 -right-2.5 z-[2] flex gap-1 opacity-0 [.cork-note:hover_&]:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
                       <button type="button" aria-label="Change this note" title="Change this note" onClick={(e) => { e.stopPropagation(); setEditing(p) }}
                         className="w-7 h-7 rounded-full bg-[#2b2014] text-[#fbf6ea] flex items-center justify-center"><Pencil size={13} /></button>
                       <button type="button" aria-label="Take this note down" title="Take this note down"

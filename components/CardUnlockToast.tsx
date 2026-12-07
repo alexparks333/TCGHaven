@@ -56,7 +56,7 @@ function UnlockCard({ id, card, onDismiss }: { id: string; card: Card; onDismiss
 
   return (
     <div
-      className={cn('fixed z-[60] bottom-20 md:bottom-4 right-4 w-[16.5rem] card-unlock-toast', exiting && 'exiting')}
+      className={cn('fixed z-[60] bottom-[calc(env(safe-area-inset-bottom)+76px)] md:bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 md:right-[max(1rem,env(safe-area-inset-right))] w-[16.5rem] card-unlock-toast', exiting && 'exiting')}
     >
       <div
         role="button"
