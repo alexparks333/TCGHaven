@@ -101,7 +101,7 @@ export default function ClientWrapper({ children }: { children: React.ReactNode 
   if (pathname?.startsWith('/admin')) return <>{children}</>
   // The privacy policy and terms are public and stand alone (linked from the App Store listing)
   // …and so does the page Firebase's account emails link to (reset password — app/auth-action)
-  if (pathname === '/privacy' || pathname === '/terms' || pathname === '/auth-action' || pathname === '/delete-account') return <>{children}</>
+  if (pathname === '/privacy' || pathname === '/terms' || pathname === '/auth-action' || pathname === '/delete-account' || pathname === '/scroll-lab') return <>{children}</>
   // The Badges pin book fills the whole window, so that page drops the usual content-width cap.
   const fullWidth = pathname === '/badges'
   // The Creator Studio takes the whole screen — no sidebar or phone nav; it has its own top bar
