@@ -92,6 +92,14 @@ export default function ClientWrapper({ children }: { children: React.ReactNode 
   // The staff portal (/admin) has its own sign-in and layout (app/admin/layout.tsx) — none of the
   // collector app's shell, session or background price loading applies there.
   const pathname = usePathname()
+  // Hidden scroll test (app/scroll-lab/app, 2026-12-07): switches that leave parts of the app out, on
+  // that page only, to find what swallows a swipe during a fling on iPhone. Remove with /scroll-lab.
+  const [labOff, setLabOff] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    if (!pathname?.startsWith('/scroll-lab')) { setLabOff(new Set()); return }
+    try { setLabOff(new Set((localStorage.getItem('scroll-lab-off') ?? '').split(',').filter(Boolean))) } catch { /* no storage */ }
+  }, [pathname])
+  const off = (k: string) => labOff.has(k)
   // The last page of the app outside the Creator Studio — where "Exit Creator Studio" goes back to
   useEffect(() => {
     if (pathname && !pathname.startsWith('/creator')) {
@@ -122,10 +130,10 @@ export default function ClientWrapper({ children }: { children: React.ReactNode 
           </main>
         ) : (
         <div key={currencyKey} className="flex h-dvh overflow-hidden">
-          <Sidebar />
+          {!off('nav') && <Sidebar />}
           <div className="flex-1 flex flex-col overflow-hidden">
-            <MobileHeader />
-            <FilterPanel />
+            {!off('header') && <MobileHeader />}
+            {!off('header') && <FilterPanel />}
             {/* Vertical-only scrolling: overflow-x-hidden so nothing (a dragged card, a tooltip, a wide
                 row) can widen the page into sideways-scrollable empty space on a phone. Deliberately
                 not touch-action: pan-y — that can't be re-enabled by a child, and would break the
@@ -139,14 +147,14 @@ export default function ClientWrapper({ children }: { children: React.ReactNode 
           </div>
         </div>
         )}
-        <SplashIntro />
-        <PushSetup />
-        <CardUnlockToast />
-        <PriceAutoUpdater />
-        <ValueSnapshotter />
-        <UsageTracker />
-        <FriendsDialog />
-        <FriendRequestToast />
+        {!off('popups') && <SplashIntro />}
+        {!off('workers') && <PushSetup />}
+        {!off('popups') && <CardUnlockToast />}
+        {!off('workers') && <PriceAutoUpdater />}
+        {!off('workers') && <ValueSnapshotter />}
+        {!off('workers') && <UsageTracker />}
+        {!off('popups') && <FriendsDialog />}
+        {!off('popups') && <FriendRequestToast />}
         {/* Local dev server only — compiled out of production builds (NODE_ENV is fixed at build time) */}
         {process.env.NODE_ENV === 'development' && <DevPanel />}
       </PremiumProvider>
