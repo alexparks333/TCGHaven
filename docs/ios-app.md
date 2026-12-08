@@ -252,3 +252,21 @@ Firebase and 1Password.
 
 - The Expo project **`tcghaven`** on expo.dev (from the dropped Expo attempt) isn't used — delete it
   there if you like. The Firebase iOS app registration **is** used — keep it.
+
+## Swipes during a fling (2026-12-07) — keep these
+
+After a fast scroll, a swipe to stop or reverse (and the touches after it) used to be ignored until
+the glide ended. Fixed by four changes together — don't undo any of them:
+1. `ios.scrollEnabled: false` (capacitor.config.ts): the web view's own outer scroll view is off; the
+   site only ever scrolls `<main>`. Native setting — needs `npx cap sync ios` + a build.
+2. `html { touch-action: manipulation }` (globals.css): no double-tap-to-zoom, which held quick
+   repeated touches. Pinch-zoom still works.
+3. `.native-app` (added by ClientWrapper inside the apps): no text selection outside form fields —
+   iPhone took "tap, then drag" (a fast second swipe) as a text selection.
+4. `.card-glass` has no backdrop blur: blurred boxes around long lists were redrawn every frame.
+Also: lists that grow while scrolling (Portfolio, Inventory) add rows in `startTransition`.
+
+**Testing a web fix in the app: fully close it first** (swipe it away). The app can keep running the
+site's older code until then — a fix that "didn't work" may simply not have loaded yet. A hidden
+test page (/scroll-lab, removed) showed a plain scroll area and the app's layout both worked once
+the latest code was loaded.
