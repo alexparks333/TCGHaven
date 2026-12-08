@@ -52,6 +52,18 @@
     overscroll-behavior: none;
   }
 
+  /* No double-tap-to-zoom anywhere (pinch-zoom still works). With it on, iPhone held on to each quick
+     touch to see if a second tap followed — fast repeated swipes and taps got lost (2026-12-07). */
+  html { touch-action: manipulation; }
+
+  /* In the phone apps only (ClientWrapper adds .native-app): no text selection outside form fields.
+     iPhone reads a quick tap followed by a drag as "select text", so a second fast swipe was taken
+     as a selection instead of a scroll (2026-12-07). The website keeps normal selection. */
+  .native-app body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .native-app input, .native-app textarea, .native-app [contenteditable='true'] {
+    -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+  }
+
   /* iPhone Safari auto-zooms the whole page into any form field whose text is under 16px when
      it's focused — which knocked the Sell / Edit dialogs off-center and made them swipeable
      sideways. 16px on touch screens stops that zoom entirely; desktop keeps the smaller sizes.

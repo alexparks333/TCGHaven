@@ -72,6 +72,8 @@ export default function ClientWrapper({ children }: { children: React.ReactNode 
   // A www.tcghaven.org link tapped outside the app (universal links): show that page in the app —
   // the website's scan link goes straight to the scanner, as above
   useEffect(() => onSiteLink((path) => router.push(/^\/scan\b/.test(path) ? '/inventory?scan=1' : path)), [router])
+  // App-only CSS (globals.css .native-app): no text selection outside form fields
+  useEffect(() => { if (inApp()) document.documentElement.classList.add('native-app') }, [])
   // A resized card image from the image proxy (lib/cardImage.ts) that fails to load falls back to
   // the original, and a card image that can't load at all shows "No Image" instead of a broken
   // icon — one listener for every <img> in the app (error events don't bubble; capture does)
