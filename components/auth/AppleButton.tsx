@@ -1,6 +1,7 @@
 'use client'
 
 import { Loader2 } from 'lucide-react'
+import { inAndroidApp } from '@/lib/nativeApp'
 
 // "Continue with Apple" — Apple's own look (Human Interface Guidelines: black, the Apple logo, the
 // same size as the other sign-in buttons). The sign-in itself: AuthProvider's signInWithApple.
@@ -11,6 +12,9 @@ export const APPLE_SIGN_IN_READY = true
 
 export function AppleButton({ onClick, loading, disabled }: { onClick: () => void; loading: boolean; disabled?: boolean }) {
   if (!APPLE_SIGN_IN_READY) return null
+  // Not in the Android app: Apple's sign-in sheet is iPhone-only, and its web pop-up can't open inside
+  // the app (2026-12-07). Apple only requires the button on iPhone; Chrome on Android still shows it.
+  if (inAndroidApp()) return null
   return (
     <button
       type="button"

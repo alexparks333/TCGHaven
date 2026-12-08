@@ -73,7 +73,7 @@ App Signing's key, from Play Console → App integrity.
 | 2 | Scanner, first version: CameraX, card outline, ML Kit text recognition (Latin + Japanese, on-device), picture AI (ONNX), the same plugin interface as iOS | Built 2026-11-11: opens from the app and from the QR link, the model downloads (7 s); scanning real cards not yet tested (the owner has no Android phone yet; the emulator's webcam is the test camera) |
 | 3 | iPhone-level polish: tray, card sheet (Finish / Condition / Grading / search), steadiness, light, slabs | |
 | 4 | (Optional) a scanner in the phone's browser, picture-only, for people with neither app | |
-| 5 | Play Store: developer account ($25 one-time), store listing, privacy, release signing | |
+| 5 | Play Store: developer account ($25 one-time), store listing, privacy, release signing | In progress 2026-12-07 — see "Play Store" below |
 
 ## Notes
 
@@ -92,3 +92,43 @@ App Signing's key, from Play Console → App integrity.
 - **The QR page** (`/scan`, `ScanLinkPage`) can tell Android from iPhone. On Android it opens the
   app with an intent link, which falls back to Google Play. Each phone gets its own store link from
   `lib/appLinks.ts`, which says "coming soon" until the store URLs are filled in.
+
+## Play Store (started 2026-12-07)
+
+**Done in code:**
+- Release signing reads `android/keystore.properties` (gitignored, with `*.jks` / `*.keystore`):
+  `storeFile`, `storePassword`, `keyAlias`, `keyPassword`. Without it, release builds are unsigned;
+  debug builds don't change.
+- "Continue with Apple" is hidden **inside the Android app** (`inAndroidApp()` in `lib/nativeApp.ts`):
+  Apple's sign-in sheet is iPhone-only and its web pop-up can't open in the app. Apple only requires
+  the button on iPhone; Chrome on Android still shows it. (Someone who made their account with Apple
+  on an iPhone signs in on Android through the website in Chrome.)
+- `/delete-account` — the public "how to delete your account" page Google Play requires (standalone,
+  like /privacy).
+
+**Release signing — the upload key (the Owner, once):**
+```bash
+export JAVA_HOME=~/.local/jdk21/Contents/Home
+keytool -genkeypair -v -keystore ~/tcghaven-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+```
+Keep `~/tcghaven-upload.jks` and both passwords in 1Password (losing it means asking Google for an
+upload-key reset). Then create `android/keystore.properties`:
+```
+storeFile=/Users/<you>/tcghaven-upload.jks
+storePassword=…
+keyAlias=upload
+keyPassword=…
+```
+Build the bundle Google wants: `cd android && ./gradlew bundleRelease` →
+`app/build/outputs/bundle/release/app-release.aab`. Raise `versionCode` (android/app/build.gradle)
+by 1 for every upload.
+
+**After the first upload** (Play Console → Test and release → App integrity → App signing): copy the
+**app signing key's** SHA-1 and SHA-256 into Firebase console → Project settings → the Android app →
+Add fingerprint (Google sign-in fails on store installs without it), and download the new
+`google-services.json`. The SHA-256 also goes into `/.well-known/assetlinks.json` if we add Android
+App Links (www.tcghaven.org links opening the app) — not built yet.
+
+**Google's testing rule for new personal developer accounts:** before an app can go to
+Production, it must run a **closed test with at least 12 testers opted in for 14 days in a row**.
+Organisation accounts (needs a D-U-N-S number, i.e. the LLC) don't have this rule.

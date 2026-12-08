@@ -12,6 +12,11 @@ export function inApp(): boolean {
   return typeof window !== 'undefined' && Capacitor.isNativePlatform()
 }
 
+/** Inside the Android app (not a browser on an Android phone) */
+export function inAndroidApp(): boolean {
+  return inApp() && Capacitor.getPlatform() === 'android'
+}
+
 /** A tap of the phone's haptics (app only) */
 export function haptic(kind: HapticKind = 'light') {
   if (!inApp()) return
