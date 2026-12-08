@@ -6,13 +6,14 @@ import { useEffect, useRef, useState } from 'react'
 // Each mode is a full-screen scroll area; the bar counts touches the page received and taps that
 // landed on a row. Not linked anywhere; delete once the scrolling bug is understood.
 
-type Mode = 'plain' | 'images' | 'blur' | 'page'
+type Mode = 'plain' | 'images' | 'blur' | 'page' | 'layout'
 const ROWS = 400
 const MODES: { id: Mode; label: string }[] = [
   { id: 'plain', label: 'A Text' },
   { id: 'images', label: 'B Pictures' },
   { id: 'blur', label: 'C Like app' },
   { id: 'page', label: 'D Whole page' },
+  { id: 'layout', label: 'E App layout' },
 ]
 
 export default function ScrollLab() {
@@ -73,6 +74,19 @@ export default function ScrollLab() {
 
   const top = 'calc(env(safe-area-inset-top) + 72px)'
   if (mode === 'page') return <div style={{ paddingTop: top }}>{bar}{rows}</div>
+  // E: the app's own frame (ClientWrapper): a full-height flex row, a column, and <main> as the scroller
+  if (mode === 'layout') return (
+    <>
+      {bar}
+      <div className="flex h-dvh overflow-hidden" style={{ paddingTop: top }}>
+        <div className="flex-1 flex flex-col overflow-hidden">
+          <main className="flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none">
+            <div className="max-w-7xl mx-auto w-full px-4 pt-5 pb-[calc(env(safe-area-inset-bottom)+88px)]">{rows}</div>
+          </main>
+        </div>
+      </div>
+    </>
+  )
   return (
     <>
       {bar}
