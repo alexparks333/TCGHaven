@@ -28,7 +28,6 @@ const FREE_LIST: Array<{ label: string; on: boolean; soon?: DevFeature }> = [
   { label: 'Communities', on: true, soon: 'communities' },
   { label: 'Haven Badges — full colour & 3D pins', on: true, soon: 'badges' },
   { label: `${FREE_SCANS_PER_MONTH} card scans a month`, on: true },
-  { label: '1 banner pin on your profile', on: true, soon: 'badges' },
   { label: 'Your collection’s value today', on: true },
   { label: 'Your 3D Pin Museum', on: false, soon: 'badges' },
   { label: 'Price history', on: false },
@@ -39,7 +38,6 @@ const FREE_LIST: Array<{ label: string; on: boolean; soon?: DevFeature }> = [
 const PREMIUM_LIST: Array<{ strong: string; rest?: string; soon?: DevFeature }> = [
   { strong: 'Unlimited card scans' },
   { strong: 'Your 3D Pin Museum', rest: ' — six pins under the spotlights', soon: 'badges' },
-  { strong: '3 banner pins', rest: ' on your profile', soon: 'badges' },
   { strong: 'Price history', rest: ' for every card' },
   { strong: 'Portfolio over time', rest: ', profit & analytics' },
   { strong: 'Export', rest: ' your collection' },

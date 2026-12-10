@@ -33,7 +33,7 @@ const HEADLINES: Record<PremiumReason, { title: string; sub: string }> = {
 const FEATURES: Array<{ icon: typeof ScanLine; label: string; reason: PremiumReason; soon?: DevFeature }> = [
   { icon: ScanLine, label: 'Unlimited card scans', reason: 'scan-limit' },
   { icon: Award, label: 'Price history for every card', reason: 'graded' },
-  { icon: Sparkles, label: 'Your own 3D Pin Museum, and up to 3 banner pins (1 free)', reason: 'pin-display', soon: 'badges' },
+  { icon: Sparkles, label: 'Your own 3D Pin Museum', reason: 'pin-display', soon: 'badges' },
   { icon: LineChart, label: 'Portfolio over time, profit & analytics', reason: 'portfolio-time' },
   { icon: Download, label: 'Export your collection', reason: 'export' },
   { icon: Tag, label: 'The gold Premium tag next to your name', reason: 'general' },

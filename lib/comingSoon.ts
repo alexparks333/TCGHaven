@@ -6,7 +6,7 @@
 export type DevFeature = 'badges' | 'communities'
 
 const IN_DEVELOPMENT: Record<DevFeature, boolean> = {
-  badges: true,       // Haven Badges: the Badges page, a profile's Badges tab and banner pins, Premium's pin perks
+  badges: true,       // Haven Badges: the Badges page, a profile's Badges tab, Premium's pin perks
   communities: true,  // Communities: /c/… pages, the Friends page's communities, a profile's community counts
 }
 

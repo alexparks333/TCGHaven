@@ -28,7 +28,6 @@ import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 import { shownTitle, usePaidPremium } from '@/components/premium/TitleTag'
 import { BadgeLibrary } from '@/components/badges/BadgeLibrary'
 import { BadgeShowcase } from '@/components/badges/BadgeShowcase'
-import { BannerPins } from '@/components/badges/BannerPins'
 import { loadBadges, type SharedBadges } from '@/lib/firebase/badges'
 import { ExtraBooksProvider } from '@/lib/badgeCatalog'
 import { isComingSoon } from '@/lib/comingSoon'
@@ -128,7 +127,7 @@ function ProfileBody({ uid, viaUsername }: { uid?: string; viaUsername?: string 
 
 // The books of the communities THIS PROFILE'S OWNER has joined (yours on your profile, Brad's on
 // Brad's) — added to the badge catalog everything on the profile reads: the Community Badges shelf,
-// their earned community badges, the Pin Display and the banner pins. Without it a profile only
+// their earned community badges, the Pin Display. Without it a profile only
 // knew TCG Haven's own books: Brad joined a community and earned its badge, but his profile showed
 // "Community Badges 0" and couldn't show the badge (2026-11-19). The Badges page does the same for you.
 function ProfileBooks({ uid, children }: { uid: string; children: React.ReactNode }) {
@@ -238,31 +237,9 @@ function ProfileHeader({ profile, isMe, onSaved, friendship }: {
     try { await fn() } catch (e) { console.error(e); setError('Something went wrong — please try again.') } finally { setBusy(null) }
   }
 
-  // Banner pins fill the banner top to bottom (an even margin above and below, the gilt rule kept
-  // clear) — but never so wide on a phone that they run into the avatar or Settings
+  // (Banner pins removed from profiles 2026-12-10 — the Owner didn't want badges across the top.
+  // components/badges/BannerPins.tsx is kept, unused; saved profiles/{uid}.bannerPins are unread.)
   const bannerRef = useRef<HTMLDivElement>(null)
-  const [bannerPin, setBannerPin] = useState(0)
-  useEffect(() => {
-    const el = bannerRef.current
-    if (!el) return
-    const fit = () => {
-      // the banner's full height: BannerPins keeps each pin's art within it (BannerPin's cap)
-      // The avatar / Settings room is sized in rem (it grows with the root size on big monitors)
-      const r = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16
-      const phone = window.innerWidth < 768
-      // Phone (2026-11-24): a shorter banner, the pins centred in it top to bottom (12px either side)
-      // across its whole width but Settings — the photo only just tucks under its foot
-      const tall = phone ? el.clientHeight - 24 : el.clientHeight - 2
-      const wide = phone
-        ? (el.clientWidth - ((isMe ? 52 : 0) + 24) * r) / 3.3
-        : (el.clientWidth - (150 + (isMe ? (el.clientWidth >= 640 ? 120 : 52) : 0) + 16) * r) / 3.3
-      setBannerPin(Math.max(28, Math.floor(Math.min(tall, wide))))
-    }
-    fit()
-    const ro = new ResizeObserver(fit)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [isMe])
 
   // The ring round the photo shows the banner's own art, lined up with it: where the ring sits relative to
   // the banner (and the banner's size), kept up to date as the page resizes
@@ -319,24 +296,12 @@ function ProfileHeader({ profile, isMe, onSaved, friendship }: {
 
   return (
     <section className="relative overflow-hidden card-glass">
-      {/* Banner: darker, aged Haven parchment with a walnut-and-gilt rule along its foot; your
-          pins in a stitched leather strap beside Settings (components/badges/BannerPins.tsx) */}
+      {/* Banner: darker, aged Haven parchment (no banner pins since 2026-12-10) */}
       {/* no walnut-and-gilt rule along its foot here — the photo's ring carries the banner's art on round it */}
       <div ref={bannerRef} className="haven-banner relative h-28 md:h-36 overflow-hidden" style={{ boxShadow: 'none' }}>
         {/* the fine gilt rules either side of a small diamond, near its foot */}
         <span aria-hidden className="haven-banner-flourish absolute inset-0 pointer-events-none" />
         <BannerArt />
-        {bannerPin > 0 && !isComingSoon('badges') && (
-          // The whole banner's height, over the gilt rule like pins on a strap (they used to stop above
-          // it with a margin either side, and came out small next to the pin book's — 2026-11-20)
-          <div className="absolute top-0 bottom-0 flex items-center" style={{ right: 12 }}>
-            <div className={isMe ? 'mr-[3.25rem] sm:mr-[7.5rem]' : undefined}>
-              {/* 1 banner pin free, 3 with Haven Premium (2026-11-27) — all 3 while the launch switch is off */}
-              <BannerPins profile={profile} isMe={isMe} onSaved={onSaved} size={bannerPin}
-                allowed={!premium.gatesOn || hasPremium(title) || (isMe && premium.member) ? 3 : 1} />
-            </div>
-          </div>
-        )}
         <div className="absolute top-2.5 right-2.5 md:top-3 md:right-3">
           {isMe && (
             <button

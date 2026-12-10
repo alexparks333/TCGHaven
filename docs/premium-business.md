@@ -22,17 +22,16 @@ side is in `docs/insights.md` (Statistics, Finances, the Haven Premium page) and
 - **Name:** stays **Haven Premium** everywhere.
 - **Free:** Inventory, Cardex, search, raw prices, Friends, profiles, joining Creator communities,
   earning badges (Grayscale look), basic portfolio value, **10 scans a month**.
-- **Badges: free for everyone since 2026-11-27** (all looks, 3D pins) — Premium only
-  raises the profile banner from **1 pin to 3** (`BannerPins` `allowed`, ProfilePage; pins placed past
-  the limit are kept, just hidden; on your own free profile those spots show a crown → Premium sheet).
+- **Badges: free for everyone since 2026-11-27** (all looks, 3D pins) — (Premium used to raise the profile banner from 1 pin to 3 — banner pins were removed from profiles
+  2026-12-10.)
   **The 3D Pin Museum (the profile's Pin Display) is Premium only (2026-11-30)** — 6 spots
   (`PIN_DISPLAY_SPOTS`, firestore.rules ≤ 6). ProfilePage `useOwnerPremium`: a free profile opens on
   Full Badges and visitors never see a museum there; your own free profile's "Pin Museum" shows
   `MuseumLocked` (a real render, public/museum-preview.webp) → Premium sheet. Saved pins are kept, so
   they show again the moment the account has Premium. (Was 4 free / 8 Premium, then 4 / 6.)
 - **The Premium page** (`/premium`, components/pages/PremiumPage.tsx, 2026-11-27): free vs Premium side by side and the plans (`PremiumOffer`, shared with the Premium sheet); the sidebar's Buy Premium opens it, the sheet links to it (a full button when you already have Premium).
-- **Premium:** unlimited scans; price history; 3 banner pins (1 free); badges' Full look (now free),
-  3D pins, the Pin Museum, banner pins; Portfolio over time / P&L / Analytics; CSV export. Suggested:
+- **Premium:** unlimited scans; price history; badges' Full look (now free),
+  3D pins, the Pin Museum; Portfolio over time / P&L / Analytics; CSV export. Suggested:
   a 7-day free trial and a "founding member" price lock.
 - **Payments:** RevenueCat ties it together. iPhone = Apple in-app purchase, Android = Google Play
   Billing, website = Stripe Checkout + Stripe's billing portal. RevenueCat's webhook tells our
@@ -72,7 +71,7 @@ everything open on a server (CI's real-scan check uses it, and it doubles as an 
   the collector's own daily snapshots (`users/{uid}/value_months`, `docs/user-data.md`) straight from
   Firestore, so that lock is app-side only — it's their own data. Snapshots are saved for every
   account, so the history is already there the day someone upgrades.
-- **Not locked yet:** the badges' Full look, 3D pins, Pin Display, banner pins and CSV export.
+- **Not locked yet:** the badges' Full look, 3D pins, Pin Display and CSV export.
   - Open question: a friend's profile has to know whether *its owner* has Premium. Entitlements
     are private, so that needs a public "has Premium" flag the server writes.
 

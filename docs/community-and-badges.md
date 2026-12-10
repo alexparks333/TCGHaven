@@ -476,7 +476,10 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
     `EmptyDisplaySpot`, globals.css `pedestal-*`).
   The tab's top-right switch "Pin Museum | Full Badges" (Full = the shelf of books). **Premium only**
   (2026-11-30, docs/premium-business.md): free profiles open on Full Badges; visitors get no switch.
-- **Banner pins (profile header, 2026-11-15)** — `components/badges/BannerPins.tsx`: up to
+- **Banner pins — REMOVED from profiles 2026-12-10** (the Owner didn't want badges across the top of
+  profiles; ProfilePage no longer renders them, the Premium lists no longer offer them). The component
+  and saved `profiles/{uid}.bannerPins` are left in place, unread — don't bring them back without asking.
+  How it worked: `components/badges/BannerPins.tsx`: up to
   `BANNER_PIN_SPOTS` (3) earned pins pinned straight onto the profile banner, left of Settings, sized
   to fill the banner top to bottom (ProfilePage measures it; capped on phones so they clear the
   avatar). Same picker as the Pin Display (`PinPicker`, exported from BadgeShowcase.tsx). Saved as
