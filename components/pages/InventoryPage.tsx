@@ -1,6 +1,6 @@
 'use client'
 
-import { PrintingTags, LanguageNote } from '@/components/PrintingTags'
+import { PrintingTags, LanguageNote, printingType } from '@/components/PrintingTags'
 import { GradedPriceTag } from '@/components/GradedPriceTag'
 import { useState, useEffect, useMemo, useRef, startTransition } from 'react'
 import { Plus, Search, Trash2, Edit2, AlertTriangle, CalendarDays, X, ChevronDown, DollarSign, Check, Filter, ScanLine } from 'lucide-react'
@@ -784,7 +784,7 @@ export default function InventoryPage() {
           /* ── Grouped view (no date filter) ── */
           <div className="card-glass">
             <div className="hidden wide:grid grid-cols-[2fr_1fr_1fr_1fr_1fr_1fr_80px] gap-4 px-5 py-3 border-b border-slate-800 text-xs font-semibold text-slate-500 uppercase tracking-wide">
-              <span>Card</span><span>Set</span><span>Condition</span><span>Qty</span><span>Total Paid</span><span>Market</span><span></span>
+              <span>Card</span><span>Type</span><span>Set</span><span>Condition</span><span>Qty</span><span>Market</span><span></span>
             </div>
 
             {grouped.slice(0, renderLimit).map((group) => {
@@ -825,7 +825,7 @@ export default function InventoryPage() {
                               Nexus
                             </span>
                           )}
-                          <PrintingTags card={rep} />
+                          <PrintingTags card={rep} finishClassName="wide:hidden" />
                         </div>
                         {/* Phone: "Set ✨ · $X ea", matching Portfolio's rows; desktop: number + foil + "$X ea" (set/qty have columns) */}
                         <div className="wide:hidden text-xs text-slate-500">
@@ -837,13 +837,14 @@ export default function InventoryPage() {
                         <LanguageNote language={rep.language} />
                       </div>
                     </div>
+                    {/* Type (Regular / Foil / Reverse Holo) right of the name — 2026-12-10; the finish tag beside the name is phone-only now */}
+                    <div className="text-sm text-slate-300 hidden wide:flex items-center">{printingType(rep)}</div>
                     <div className="text-sm text-slate-300 hidden wide:flex items-center">{rep.set}</div>
                     <div className="text-sm text-slate-300 hidden wide:flex items-center">
                       {/* lots of a graded card share its grade (cardIdentityKey groups by it), so the slab label never "varies" */}
                       {multiLot && !rep.gradingCompany ? <span className="text-slate-500 text-xs">varies</span> : conditionLabel(rep)}
                     </div>
                     <div className="text-sm font-semibold text-ink hidden wide:flex items-center">×{totalQty}</div>
-                    <div className="text-sm text-slate-300 hidden wide:flex items-center">{formatCurrency(gPaid)}</div>
                     <div className="flex flex-col justify-end wide:justify-center items-end wide:items-start self-end wide:self-auto">
                       {marketTotal !== null ? (
                         <>
@@ -976,7 +977,7 @@ export default function InventoryPage() {
           /* ── Individual-lot view (date filter active) ── */
           <div className="card-glass">
             <div className="hidden wide:grid grid-cols-[2fr_1fr_1fr_1fr_1fr_1fr_80px] gap-4 px-5 py-3 border-b border-slate-800 text-xs font-semibold text-slate-500 uppercase tracking-wide">
-              <span>Card</span><span>Set</span><span>Condition</span><span>Qty</span><span>Paid</span><span>Market</span><span></span>
+              <span>Card</span><span>Type</span><span>Set</span><span>Condition</span><span>Qty</span><span>Market</span><span></span>
             </div>
 
             {filtered.slice(0, renderLimit).map((card) => {
@@ -1016,7 +1017,7 @@ export default function InventoryPage() {
                             Nexus
                           </span>
                         )}
-                        <PrintingTags card={card} />
+                        <PrintingTags card={card} finishClassName="wide:hidden" />
                       </div>
                       <div className="wide:hidden text-xs text-slate-500">
                         {card.set}{hasMarket && <> · {formatCurrency(card.currentPrice!)} ea</>}
@@ -1027,10 +1028,10 @@ export default function InventoryPage() {
                       <LanguageNote language={card.language} />
                     </div>
                   </div>
+                  <div className="text-sm text-slate-300 hidden wide:flex items-center">{printingType(card)}</div>
                   <div className="text-sm text-slate-300 hidden wide:flex items-center">{card.set}</div>
                   <div className="text-sm text-slate-300 hidden wide:flex items-center">{conditionLabel(card)}</div>
                   <div className="text-sm text-slate-300 hidden wide:flex items-center">×{card.quantity}</div>
-                  <div className="text-sm text-slate-300 hidden wide:flex items-center">{formatCurrency(card.purchasePrice)}</div>
                   <div className="flex flex-col justify-end wide:justify-center items-end wide:items-start self-end wide:self-auto">
                     {marketTotal !== null ? (
                       <>

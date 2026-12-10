@@ -15,20 +15,32 @@ export function LanguageNote({ language, className = '' }: { language?: string; 
   return <div className={`mt-0.5 text-[0.625rem] font-semibold text-slate-500 ${className}`}>{name}</div>
 }
 
-export function PrintingTags({ card, className = '' }: { card: Pick<Card, 'edition' | 'finish' | 'language'>; className?: string }) {
-  const tags: { label: string; tone: string }[] = []
+/** Inventory's "Type" column (2026-12-10, the Owner's call): Regular, Foil or Reverse Holo — plus
+ *  Flesh and Blood's Rainbow / Cold Foil. Pokémon's holofoil is "Foil" here too. */
+export function printingType(card: Pick<Card, 'finish' | 'isFoil'>): string {
+  if (card.finish === 'reverse') return 'Reverse Holo'
+  if (card.finish === 'rainbow') return 'Rainbow Foil'
+  if (card.finish === 'cold') return 'Cold Foil'
+  if (card.finish === 'holofoil' || (!card.finish && card.isFoil)) return 'Foil'
+  return 'Regular'
+}
+
+/** `finishClassName`: extra classes for the finish tags only (Reverse Holo, Rainbow / Cold Foil) —
+ *  Inventory hides them on desktop, where its Type column says it instead. */
+export function PrintingTags({ card, className = '', finishClassName = '' }: { card: Pick<Card, 'edition' | 'finish' | 'language'>; className?: string; finishClassName?: string }) {
+  const tags: { label: string; tone: string; finish?: boolean }[] = []
   if (card.edition === '1st') tags.push({ label: '1st Ed', tone: 'bg-amber-500/20 text-amber-700 border-amber-500/40' })
   if (card.edition === 'limited') tags.push({ label: 'Limited Ed', tone: 'bg-amber-500/20 text-amber-700 border-amber-500/40' })
   if (card.edition === 'shadowless') tags.push({ label: 'Shadowless', tone: 'bg-amber-500/20 text-amber-700 border-amber-500/40' })
-  if (card.finish === 'reverse') tags.push({ label: 'Reverse Holo', tone: 'bg-violet-500/15 text-violet-600 border-violet-500/30' })
+  if (card.finish === 'reverse') tags.push({ label: 'Reverse Holo', tone: 'bg-violet-500/15 text-violet-600 border-violet-500/30', finish: true })
   // Flesh and Blood's foils (its editions use the 1st Ed tag above)
-  if (card.finish === 'rainbow') tags.push({ label: 'Rainbow Foil', tone: 'bg-violet-500/15 text-violet-600 border-violet-500/30' })
-  if (card.finish === 'cold') tags.push({ label: 'Cold Foil', tone: 'bg-sky-500/15 text-sky-700 border-sky-500/30' })
+  if (card.finish === 'rainbow') tags.push({ label: 'Rainbow Foil', tone: 'bg-violet-500/15 text-violet-600 border-violet-500/30', finish: true })
+  if (card.finish === 'cold') tags.push({ label: 'Cold Foil', tone: 'bg-sky-500/15 text-sky-700 border-sky-500/30', finish: true })
   if (!tags.length) return null
   return (
     <>
       {tags.map((t) => (
-        <span key={t.label} className={`text-[0.625rem] font-bold uppercase px-1.5 py-0.5 rounded border ${t.tone} ${className}`}>
+        <span key={t.label} className={`text-[0.625rem] font-bold uppercase px-1.5 py-0.5 rounded border ${t.tone} ${className} ${t.finish ? finishClassName : ''}`}>
           {t.label}
         </span>
       ))}
