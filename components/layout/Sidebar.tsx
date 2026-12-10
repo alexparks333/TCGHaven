@@ -175,7 +175,8 @@ export function Sidebar() {
                 </Link>
                 {/* staff (the Owner included) always see it, to check the Premium sheet; everyone else until they have Premium */}
                 {/* not in an app version that can't sell it (Apple: no offer pointing outside the store) */}
-                {premium.loaded && ((!premium.member && !noSaleInApp()) || myRole.role === 'staff') && (
+                {/* hidden everywhere while Premium isn't on sale yet (lib/comingSoon.ts 'premium') */}
+                {!isComingSoon('premium') && premium.loaded && ((!premium.member && !noSaleInApp()) || myRole.role === 'staff') && (
                   <Link
                     href="/premium"
                     title="Haven Premium"

@@ -1,6 +1,6 @@
 'use client'
 
-import { Award, Sparkles, Users } from 'lucide-react'
+import { Award, Crown, Sparkles, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { DevFeature } from '@/lib/comingSoon'
 
@@ -26,6 +26,17 @@ const COPY: Record<DevFeature, { icon: typeof Award; title: string; lead: string
       'Join your shop’s or group’s community from its own page',
       'Read its posts and notes from the people who run it',
       'Earn its own community badges as you collect',
+    ],
+  },
+  // no prices here — they show once Premium is on sale (lib/comingSoon.ts)
+  premium: {
+    icon: Crown,
+    title: 'Haven Premium',
+    lead: 'Extra tools for serious collectors. Everything you use today stays free.',
+    points: [
+      'Unlimited card scans',
+      'Price history for every card',
+      'Your portfolio over time, with profit and analytics',
     ],
   },
 }

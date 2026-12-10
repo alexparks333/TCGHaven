@@ -8,7 +8,7 @@ import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 import { PremiumOffer, PlanCards, usePlanPrices } from '@/components/premium/PremiumSheet'
 import { FREE_SCANS_PER_MONTH } from '@/lib/premiumRules'
 import { isComingSoon, type DevFeature } from '@/lib/comingSoon'
-import { SoonTag } from '@/components/ComingSoon'
+import { SoonTag, ComingSoon } from '@/components/ComingSoon'
 import { useAccountRole, titleLabel } from '@/lib/accountRoles'
 import { noSaleInApp, type Plan } from '@/lib/premiumPurchase'
 
@@ -54,7 +54,14 @@ function YourPlan() {
   return <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-0.5 text-[0.6875rem] font-bold uppercase tracking-wider text-white" style={{ background: GOLD }}>Your plan</span>
 }
 
+// While Premium isn't on sale (lib/comingSoon.ts 'premium', until payments are set up): no prices,
+// just the Coming soon panel
 export default function PremiumPage() {
+  if (isComingSoon('premium')) return <div className="max-w-6xl mx-auto"><ComingSoon feature="premium" /></div>
+  return <PremiumOnSale />
+}
+
+function PremiumOnSale() {
   const { user } = useAuth()
   const { member, entitlement, loaded } = usePremiumAccess()
   const role = useAccountRole(user?.uid).record

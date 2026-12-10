@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useMemo, useState } from 'react
 import { useAuth } from '@/components/auth/AuthProvider'
 import { usePremium, type PremiumAccess } from '@/lib/premiumAccess'
 import dynamic from 'next/dynamic'
+import { isComingSoon } from '@/lib/comingSoon'
 
 // The sheet (and the purchase code it brings) loads when it's first opened
 const PremiumSheet = dynamic(() => import('./PremiumSheet').then((m) => m.PremiumSheet), { ssr: false })
@@ -27,7 +28,8 @@ export function PremiumProvider({ children }: { children: React.ReactNode }) {
   return (
     <PremiumContext.Provider value={value}>
       {children}
-      {reason && <PremiumSheet reason={reason} onClose={() => setReason(null)} />}
+      {/* never while Premium isn't on sale (lib/comingSoon.ts) — the sheet shows prices */}
+      {reason && !isComingSoon('premium') && <PremiumSheet reason={reason} onClose={() => setReason(null)} />}
     </PremiumContext.Provider>
   )
 }
