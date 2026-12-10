@@ -25,6 +25,15 @@ export function printingType(card: Pick<Card, 'finish' | 'isFoil'>): string {
   return 'Regular'
 }
 
+/** The Type column's text colour: Regular stays the column grey; each foil gets the colour of its
+ *  old tag (Reverse Holo violet, Cold Foil sky) and plain Foil gold, so they stand out. */
+export function printingTypeTone(type: string): string {
+  if (type === 'Reverse Holo' || type === 'Rainbow Foil') return 'text-violet-600 font-semibold'
+  if (type === 'Cold Foil') return 'text-sky-700 font-semibold'
+  if (type === 'Foil') return 'text-amber-700 font-semibold'
+  return 'text-slate-300'
+}
+
 /** `finishClassName`: extra classes for the finish tags only (Reverse Holo, Rainbow / Cold Foil) —
  *  Inventory hides them on desktop, where its Type column says it instead. */
 export function PrintingTags({ card, className = '', finishClassName = '' }: { card: Pick<Card, 'edition' | 'finish' | 'language'>; className?: string; finishClassName?: string }) {

@@ -1,6 +1,6 @@
 'use client'
 
-import { PrintingTags, LanguageNote, printingType } from '@/components/PrintingTags'
+import { PrintingTags, LanguageNote, printingType, printingTypeTone } from '@/components/PrintingTags'
 import { GradedPriceTag } from '@/components/GradedPriceTag'
 import { useState, useEffect, useMemo, useRef, startTransition } from 'react'
 import { Plus, Search, Trash2, Edit2, AlertTriangle, CalendarDays, X, ChevronDown, DollarSign, Check, Filter, ScanLine } from 'lucide-react'
@@ -838,7 +838,7 @@ export default function InventoryPage() {
                       </div>
                     </div>
                     {/* Type (Regular / Foil / Reverse Holo) right of the name — 2026-12-10; the finish tag beside the name is phone-only now */}
-                    <div className="text-sm text-slate-300 hidden wide:flex items-center">{printingType(rep)}</div>
+                    <div className={cn('text-sm hidden wide:flex items-center', printingTypeTone(printingType(rep)))}>{printingType(rep)}</div>
                     <div className="text-sm text-slate-300 hidden wide:flex items-center">{rep.set}</div>
                     <div className="text-sm text-slate-300 hidden wide:flex items-center">
                       {/* lots of a graded card share its grade (cardIdentityKey groups by it), so the slab label never "varies" */}
@@ -1028,7 +1028,7 @@ export default function InventoryPage() {
                       <LanguageNote language={card.language} />
                     </div>
                   </div>
-                  <div className="text-sm text-slate-300 hidden wide:flex items-center">{printingType(card)}</div>
+                  <div className={cn('text-sm hidden wide:flex items-center', printingTypeTone(printingType(card)))}>{printingType(card)}</div>
                   <div className="text-sm text-slate-300 hidden wide:flex items-center">{card.set}</div>
                   <div className="text-sm text-slate-300 hidden wide:flex items-center">{conditionLabel(card)}</div>
                   <div className="text-sm text-slate-300 hidden wide:flex items-center">×{card.quantity}</div>
