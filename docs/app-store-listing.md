@@ -1,7 +1,9 @@
 # App Store listing — TCG Haven (v1.0, iPhone)
 
-**Status 2026-12-06:** everything is entered in App Store Connect except the screenshots (the Owner
-is art-directing them) and the build (Xcode upload). Entered as below, with these differences: Name
+**Status 2026-12-10:** everything entered, the Owner's 6 art-directed screenshots uploaded (the slot
+shown was "iPhone with Dynamic Island (medium display)", which only takes 1206 × 2622 or 1179 × 2556 —
+the 1320 × 2868 originals were resized), build **1.0 (3)** uploaded from Xcode; next: attach the build
+and Add for Review. (Earlier, 2026-12-06: everything entered except the screenshots and the build.) Entered as below, with these differences: Name
 kept as "TCG Haven App"; secondary category **Lifestyle** (only effect: not sold in Afghanistan);
 China mainland **removed** from availability (174 countries); age rating answers recorded below.
 
