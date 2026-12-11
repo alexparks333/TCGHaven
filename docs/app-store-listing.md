@@ -1,6 +1,9 @@
 # App Store listing — TCG Haven (v1.0, iPhone)
 
-**Status 2026-12-10:** everything entered, the Owner's 6 art-directed screenshots uploaded (the slot
+**Status 2026-12-11: SUBMITTED for review** (build 1.0 (3); home-screen name is still "TCGHaven" —
+CFBundleDisplayName in ios/App/App/Info.plist, change it to "TCG Haven" in the next build).
+
+**2026-12-10:** everything entered, the Owner's 6 art-directed screenshots uploaded (the slot
 shown was "iPhone with Dynamic Island (medium display)", which only takes 1206 × 2622 or 1179 × 2556 —
 the 1320 × 2868 originals were resized), build **1.0 (3)** uploaded from Xcode; next: attach the build
 and Add for Review. (Earlier, 2026-12-06: everything entered except the screenshots and the build.) Entered as below, with these differences: Name
