@@ -14,7 +14,7 @@ in that area:**
 | The card catalog, caching, staff portal / Admin Catalog, syncs, the price cron | `docs/catalog.md` |
 | **Anything about one game** — how it works (sets, rarities, variants), where its cards, prices and images come from, how accurate, its sync, tests and gaps — one case study per game, same headings | `docs/individualgames/{game}.md` (start at its `README.md`; live numbers: `npm run game-scorecard`) |
 | **Adding a whole new game** — every game is its own case: write its case study first (`docs/individualgames/_TEMPLATE.md`), then every phase and file, step by step | `docs/adding-a-game.md` |
-| Card search ranking, prices / price history, the Cardex | `docs/search-prices-cardex.md` |
+| Card search ranking, raw-copy condition pricing, price history, the Cardex (per-game prices: the game's case study) | `docs/search-prices-cardex.md` |
 | Graded card prices from PriceCharting (licensed; pre-built, switched off with GRADED_PRICES) | `docs/PriceCharting.md` |
 | Friends, profiles, Haven Badges, the pin book, 3D pins, HavenRelief, the Relief Studio, badge tiers | `docs/community-and-badges.md` |
 | Pin Museum scenes: the room contract, making a scene in Blender (.glb), unlocks | `docs/pin-museum-scenes.md` |
@@ -28,6 +28,8 @@ in that area:**
 | Staff portal Statistics & Finances, usage tracking (`usage_days`, `user_stats`, `stats_daily`) | `docs/insights.md` |
 | Push notifications (friend requests / accepted): FCM, `push_devices`, the notify route, the APNs key and service account | `docs/push-notifications.md` |
 | Haven Premium: what it unlocks, the locks, payments (Stripe + RevenueCat), promo codes, Apple's cut, the Small Business Program, automatic costs | `docs/premium-business.md` |
+| The App Store listing text (v1.0, submitted 2026-12-11) | `docs/app-store-listing.md` |
+| Pricing stagnant cards by hand (the update-stagnant-prices command follows it) | `docs/stagnant-prices-agent.md` |
 | The support page (`/support`), support reports and the staff Support tab | `docs/support.md` |
 | **Coming soon**: Badges and Communities hidden on the live site, shown on localhost (`lib/comingSoon.ts`) | `docs/coming-soon.md` |
 | Where a file lives | `docs/file-map.md` |
