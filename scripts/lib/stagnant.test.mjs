@@ -14,10 +14,16 @@ assert.equal(stagnantReason({ id: 'x', marketPriceFoil: 2 }), null)
 assert.equal(stagnantReason({ id: 'x', variantPrices: { normal: 0, '1st-holo': 300 } }), null)
 assert.equal(stagnantReason({ id: 'x', marketPrice: 0, priceSource: 'cardmarket' }), 'no-price')
 assert.equal(stagnantReason({ id: 'x', marketPrice: 3, priceSource: 'cardmarket' }), null, 'a backup price is still automatic')
-assert.equal(stagnantReason({ id: 'tcg-123456', marketPrice: 0 }), null, 'a TCGplayer product that hasn’t sold yet')
-assert.equal(stagnantReason({ id: 'x', tcgProductId: 9, marketPrice: 0 }), null)
+// A TCGplayer product with no market price is 'unsold' (2026-12-14): PriceCharting / staff may price it
+assert.equal(stagnantReason({ id: 'tcg-123456', marketPrice: 0 }), 'unsold', 'a TCGplayer product that hasn’t sold')
+assert.equal(stagnantReason({ id: 'x', tcgProductId: 9, marketPrice: 0 }), 'unsold')
+assert.equal(stagnantReason({ id: 'jp-555', marketPrice: 0 }), 'unsold', 'Japanese Pokémon ids carry the product')
+assert.equal(stagnantReason({ id: 'x', tcgProductId: 9, marketPrice: 4 }), null, 'priced by TCGplayer: live')
+assert.equal(wantsPriceChartingPrice({ id: 'x', tcgProductId: 9, marketPrice: 0 }), true, 'PriceCharting prices unsold cards')
+assert.equal(wantsPriceChartingPrice({ id: 'x', tcgProductId: 9, marketPrice: 4 }), false, 'never a TCGplayer-priced card')
+assert.equal(stagnantReason({ id: 'ckx-2', source: 'manual', tcgProductId: 700002, marketPrice: 0 }), 'unsold', 'a linked hand-added card with no sale yet')
 assert.equal(stagnantReason({ id: 'x', marketPrice: 5, priceSource: 'pricecharting' }), null, 'priced from PriceCharting')
-assert.equal(stagnantReason({ id: 'ckx-1', source: 'manual', tcgProductId: 700001 }), null, 'a hand-added card linked to TCGplayer')
+assert.equal(stagnantReason({ id: 'ckx-1', source: 'manual', tcgProductId: 700001, marketPrice: 6 }), null, 'a hand-added card linked to TCGplayer and priced by it')
 assert.equal(stagnantReason({ id: 'x', marketPrice: 0, hidden: true }), null)
 
 // The sync keeps a hand price while it has none…
@@ -48,7 +54,7 @@ assert.deepEqual(livePriceFromPriceCharting(pcCard, { id: 'x', name: 'N', market
 assert.deepEqual(livePriceFromPriceCharting(pcCard, { id: 'x', marketPrice: 0 }, { r: 0, u: pc.u }), { id: 'x' })
 // …so it stays tracked by PriceCharting's job (a $0 card with a TCGplayer product isn't stagnant)
 assert.equal(wantsPriceChartingPrice(pcCard), true)
-assert.equal(stagnantReason({ ...pcCard, marketPrice: 0, priceSource: '', pcUrl: '' }), null, 'why dropping to $0 lost it')
+assert.equal(stagnantReason({ ...pcCard, marketPrice: 0, priceSource: '', pcUrl: '' }), 'unsold', 'a $0 TCGplayer card is now tracked too')
 // …and a new PriceCharting price replaces the old one
 assert.equal(livePriceFromPriceCharting(pcCard, { id: 'x', marketPrice: 0 }, { r: 470, u: pc.u }).marketPrice, 470)
 // Hand-added cards (in no sync's list — syncToFirestore builds { id } for them): never left with the

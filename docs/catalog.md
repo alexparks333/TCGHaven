@@ -603,10 +603,12 @@ to collectors. The rule (`scripts/lib/stagnant.mjs` `stagnantReason()`, `npm run
 | `hand-added` | `source: 'manual'`, not linked to a TCGplayer product — no sync prices it (even when it has a price) |
 | `manual` | `priceSource: 'manual'` — priced by hand because nothing live has a price; re-check now and then |
 | `no-price` | no price from its sync and no TCGplayer product (`productIdOf()`) |
+| `unsold` | linked to a TCGplayer product with no market price (since 2026-12-14) — PriceCharting's ungraded price fills in where it has one; staff can price the rest. Before, these ~7,000 cards (Japanese Pokémon 3,392, Flesh and Blood 1,625, Yu-Gi-Oh! 762 …) counted as live and never got a price |
 
 Not stagnant (live): hidden cards, cards a sync prices (Cardmarket / backup prices included), cards
-priced from PriceCharting's ungraded price (`priceSource: 'pricecharting'`), hand-added cards linked
-to a TCGplayer product, and cards linked to a TCGplayer product that just hasn't sold yet. **Magic is left out** (`STAGNANT_SKIP_GAMES` — ~1,100 memorabilia cards with no
+priced from PriceCharting's ungraded price (`priceSource: 'pricecharting'`), and hand-added cards
+linked to a TCGplayer product that prices them. TCGplayer still wins: the moment an `unsold` card gets
+a TCGplayer price, it takes over (`livePriceFromPriceCharting`, `keepHandPrice`). **Magic is left out** (`STAGNANT_SKIP_GAMES` — ~1,100 memorabilia cards with no
 market). On 2026-11-23: 98 (Lorcana 46, Riftbound 39, Pokémon 13).
 
 - **A hand price survives syncs.** It's written as `marketPrice` (+ `marketPriceFoil`) with

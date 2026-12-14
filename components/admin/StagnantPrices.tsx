@@ -25,7 +25,7 @@ const CATALOGS: Array<[CatalogKey, string]> = [
   ['fab', 'Flesh and Blood'], ['digimon', 'Digimon'], ['palworld', 'Palworld'], ['cyberpunk', 'Cyberpunk'],
 ]
 
-type Reason = 'hand-added' | 'manual' | 'no-price'
+type Reason = 'hand-added' | 'manual' | 'no-price' | 'unsold'
 interface Row {
   game: CatalogKey; id: string; name: string; setName: string; number: string; rarity: string; imageUrl: string
   reason: Reason; marketPrice: number; marketPriceFoil: number; manualPriceAt: string | null; manualPriceNote: string | null
@@ -34,6 +34,7 @@ interface Row {
 const REASON: Record<Reason, { label: string; hint: string; cls: string }> = {
   'no-price': { label: 'No price', hint: 'No sync price, no TCGplayer product and no PriceCharting link', cls: 'bg-red-500/15 text-red-700' },
   'hand-added': { label: 'Hand-added card', hint: 'Added by hand — no sync ever prices it', cls: 'bg-amber-500/15 text-amber-700' },
+  unsold: { label: 'Unsold on TCGplayer', hint: 'Linked to a TCGplayer product with no market price — PriceCharting’s ungraded price fills in where it has one; price it by hand otherwise', cls: 'bg-sky-500/15 text-sky-700' },
   manual: { label: 'Priced by hand', hint: 'Its sync has no price, so it was priced by hand — re-check it now and then', cls: 'bg-violet-500/15 text-violet-700' },
 }
 const usd = formatUSD // with thousands separators ($1,234.56)
@@ -183,7 +184,7 @@ function StagnantRow({ row, found, onSaved, onLinked }: { row: Row; found?: Prod
       await updateDoc(doc(staffDb, 'catalog', row.game, 'cards', row.id), { ...patch, updatedAt: serverTimestamp() })
       await refreshCatalogCaches(row.game)
       onSaved({ marketPrice: p, ...(f !== undefined && { marketPriceFoil: f }), manualPriceAt: patch.manualPriceAt, manualPriceNote: patch.manualPriceNote,
-        reason: row.reason === 'no-price' ? 'manual' : row.reason })
+        reason: row.reason === 'no-price' || row.reason === 'unsold' ? 'manual' : row.reason })
       setOpen(false); setNote('')
     } catch (e) { console.error(e); setErr('Couldn’t save the price.') } finally { setBusy(false) }
   }

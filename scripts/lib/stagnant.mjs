@@ -28,18 +28,23 @@ export function hasPrice(card) {
  *  - 'manual':     priced by hand because its sync has no price for it (priceSource 'manual');
  *                  stays on the list so it's re-checked, until a live price turns up
  *  - 'no-price':   no price and no TCGplayer product to get one from
+ *  - 'unsold':     linked to a TCGplayer product that has no market price (never sold, or not for a
+ *                  long time) — since 2026-12-14, so PriceCharting's ungraded price and staff can
+ *                  price it meanwhile (~7,000 cards across the games had no price and no way to get
+ *                  one: Japanese Pokémon 3,392, Flesh and Blood 1,625, Yu-Gi-Oh! 762…). TCGplayer
+ *                  still wins the moment it has a price (livePriceFromPriceCharting, keepHandPrice).
  * Not stagnant (live): hidden cards, cards priced by a sync, cards priced from PriceCharting's
- * ungraded price (priceSource 'pricecharting' — livePriceFromPriceCharting below), hand-added cards
- * linked to a TCGplayer product (hand-added-tcgplayer.mjs), and cards linked to a TCGplayer product
- * that just hasn't sold yet (the sync prices it when it does).
+ * ungraded price (priceSource 'pricecharting' — livePriceFromPriceCharting below), and hand-added
+ * cards linked to a TCGplayer product (hand-added-tcgplayer.mjs — the sync prices them; one with no
+ * price yet is 'unsold' like any other).
  */
 export function stagnantReason(card) {
   if (!card || card.hidden) return null
   if (card.priceSource === 'pricecharting') return null
-  if (card.source === 'manual') return Number(card.tcgProductId) > 0 ? null : 'hand-added'
+  if (card.source === 'manual' && !(Number(card.tcgProductId) > 0)) return 'hand-added'
   if (card.priceSource === 'manual') return 'manual'
   if (hasPrice(card)) return null
-  if (productIdOf(card)) return null
+  if (productIdOf(card)) return 'unsold'
   return 'no-price'
 }
 
@@ -54,8 +59,8 @@ export const wantsPriceChartingPrice = (card) => stagnantReason(card) !== null |
  * 'pricecharting' with `pcUrl`, the citation link. A card PriceCharting priced before that has a
  * TCGplayer price now drops the source. One PriceCharting priced before that neither has a price
  * for today keeps its last PriceCharting price and citation together (returned without its price
- * fields, like keepHandPrice) — never $0 with no source, which lost it: a card with a TCGplayer
- * product and no price isn't stagnant, so PriceCharting stopped tracking it (wantsPriceChartingPrice).
+ * fields, like keepHandPrice) — never $0 with no source, which lost it (before 2026-12-14 a card
+ * with a TCGplayer product and no price wasn't stagnant, so PriceCharting stopped tracking it).
  */
 export function livePriceFromPriceCharting(existing, fresh, pc) {
   if (!hasPrice(fresh) && Number(pc?.r) > 0) {

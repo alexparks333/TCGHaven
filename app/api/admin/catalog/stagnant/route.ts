@@ -8,8 +8,8 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
 // Staff only. GET ?game=riftbound,lorcana (default: every catalog) → { cards: StagnantCard[], counts }:
-// the cards whose price nothing updates on its own — no sync price, no TCGplayer product, no
-// PriceCharting ungraded price (scripts/lib/stagnant.mjs). The staff portal's Stagnant prices page and the
+// the cards whose price nothing updates on its own — no sync price (including TCGplayer products that
+// haven't sold: 'unsold'), no PriceCharting ungraded price (scripts/lib/stagnant.mjs). The staff portal's Stagnant prices page and the
 // Admin Catalog's "Stagnant" tag. Never shown to collectors. docs/catalog.md "Stagnant prices".
 
 const CATALOGS: CatalogKey[] = (['pokemon', 'pokemon-jp', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh',

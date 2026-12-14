@@ -60,11 +60,11 @@ Found while writing the case studies; details and file paths are in each game's 
 fixed yet — each is a decision or a small project of its own.
 
 **Across games**
-1. **Unpriced cards that have a TCGplayer product never get a fallback price.** `stagnantReason()`
-   (`scripts/lib/stagnant.mjs`) treats any card with a TCGplayer product as live, so it never reaches
-   the stagnant list, PriceCharting's ungraded price or staff pricing — Pokémon JP 3,392 cards,
-   Flesh and Blood 1,625, Yu-Gi-Oh! 762, Star Wars 449, Palworld 267, Pokémon EN ~280… The biggest
-   single gain in price coverage.
+1. ~~**Unpriced cards that have a TCGplayer product never get a fallback price.**~~ **Fixed
+   2026-12-14:** `stagnantReason()` now calls them `unsold`, so PriceCharting's ungraded price and staff
+   pricing reach them (Pokémon JP 3,392, Flesh and Blood 1,625, Yu-Gi-Oh! 762, Star Wars 449, Palworld
+   267, Pokémon EN ~280 …). Takes effect after the next daily PriceCharting job + catalog sync; the
+   case studies' numbers are from before it.
 2. **Rarity labels and sort order have holes:** Japanese Pokémon rarities, Lorcana's `Super Rare` /
    `Quest`, Flesh and Blood's `None`, Palworld/Cyberpunk codes (no labels; Palworld U sorts after SR),
    and `Iconic` missing from Lorcana's foil-only list — mostly `CARDEX_RARITY_ORDER` / `RARITY_COLORS`
