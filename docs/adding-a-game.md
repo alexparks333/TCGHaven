@@ -1,7 +1,17 @@
 # Adding a new game — the complete, step-by-step guide
 
-_Written 2026-11-10 from the code as it stands (5 games: Pokémon EN + JP, Lorcana, Riftbound, One
-Piece, Magic). Next planned: **Yu-Gi-Oh!** — its researched specifics are in the appendix._
+_Written 2026-11-10 (5 games then); since then Yu-Gi-Oh! and the six shared-engine games were added
+with it. Updated 2026-12-13: every game now starts with its case study in `docs/individualgames/`.
+Appendix A keeps the Yu-Gi-Oh! research as a worked example of Phase 0._
+
+> **Every game starts with its own case study (2026-12-13).** Before any code, write
+> `docs/individualgames/{key}.md` from `docs/individualgames/_TEMPLATE.md` — how the game works (its
+> sets, numbering, rarity ladder, variants), where its cards, prices and images come from, how
+> accurate they'll be, and its **source type** (A / B / C — `docs/individualgames/README.md`). The
+> source type decides which phases below apply. Every game is a case of its own: never assume the
+> next game works like the last one. Finished studies for every live game are in that folder — read
+> the one closest to your new game first, and `docs/individualgames/mlp-kayou.md` for a game with no
+> TCGplayer category (type C).
 
 **This is for the agent (Claude) doing the work, and the owner checking it.** Follow the phases in
 order. Every phase ends with a **gate** — something checked and shown to the owner before the next
@@ -52,7 +62,8 @@ log against.
 |---|---|
 | `CLAUDE.md` | the short core; rules 20 (game lists by hand), 24 (route exports), 25 (merge writes), 28 (tcgcsv CSV), 29 (map fields), 33 (shared docs), 34–35 (catalog sources) |
 | `docs/catalog.md` | how the shared catalog, snapshots, cache, staff portal and syncs work |
-| `docs/games.md` | how each existing game is sourced — **One Piece** is the closest model (TCGplayer-first, one product = one card) |
+| `docs/individualgames/` | **one case study per live game** (same headings each) + `README.md` (source types, ratings), `rarity-glossary.md`, and `scorecard.md` (live numbers) — read the README and the closest game's study |
+| `docs/games.md` | the older long-form notes per game — **One Piece** is the closest model for a type B game (TCGplayer-first, one product = one card) |
 | `docs/quirks.md` | the gotchas each game hit |
 | `card-scanner.md` | how the scanner reads, matches and decides |
 | `training-ai.md` | how the scanner's picture AI is trained |
@@ -89,7 +100,22 @@ Ask these with the AskUserQuestion tool, one screen, recommended option first:
 | D9 | **Firestore cost** | the first sync writes one doc per card (Yu-Gi-Oh!: tens of thousands). Fine on Blaze; check the plan first |
 | D10 | **Sync schedule** | in the twice-daily cron (`sync-prices.yml`) if the run fits the time budget, or its own daily job like Magic (`sync-mtg.yml`) |
 
-### 0.4 Research (write findings into the game's section of `docs/games.md` as you go)
+### 0.4 Research — write the case study (`docs/individualgames/{key}.md`, status **Research**)
+
+Copy `docs/individualgames/_TEMPLATE.md` and fill sections 1–6 and 11 from research, as you go.
+For a game with no obvious source, run a deep research pass first (as for Kayou My Little Pony:
+`docs/individualgames/mlp-kayou.md`). Decide the **source type**:
+
+- **A — shared TCGplayer engine:** TCGplayer has the game's singles and there's no better card list →
+  the shortcut above (a `TCGPLAYER_GAMES` settings block).
+- **B — TCGplayer + a checking source:** TCGplayer has it and an independent card database exists →
+  the full Phases 1–4 with your own planner and a source report.
+- **C — no TCGplayer:** TCGplayer has no singles for it → Phase 1 doesn't apply as written: the card
+  list comes from the publisher (or, with permission, a fan database), prices from PriceCharting
+  ungraded + staff hand prices. **Needs the owner's decision on the raw-price rule first** (CLAUDE.md
+  rules 39 / 42 make TCGplayer the truth). Check licensing (images, names) before building.
+
+Research to cover (for TCGplayer games):
 
 - tcgcsv category id, number of groups (sets), oldest/newest group.
 - Which products are cards vs sealed/other (how to tell: e.g. the presence of a `Number`
@@ -100,9 +126,14 @@ Ask these with the AskUserQuestion tool, one screen, recommended option first:
   CORP gotcha in `docs/games.md`).
 - The secondary source's coverage (which sets it has / lacks) and terms of use.
 - Rarities (full list, from live data — not memory; Lorcana's "Iconic" and One Piece's "TR" were both
-  found only by aggregating real data).
+  found only by aggregating real data). The case study's section 3 explains the whole ladder and
+  every variant for a reader who has never played — and whether each variant is its own card or a
+  price on the same card. Add any new collecting term to `docs/individualgames/rarity-glossary.md`.
+- PriceCharting: is the game on it (which list), and do its rows carry TCGplayer ids?
+- Licensing: does the publisher have a fan-content / image policy?
 
-**Gate 0:** the owner has answered D1–D10, and the research notes are in `docs/games.md`.
+**Gate 0:** the owner has answered D1–D10 (written into the case study), and the case study's
+sections 1–6 and 11 are filled in with sources.
 
 ---
 
@@ -505,8 +536,12 @@ existing games' real-scan scores are unchanged or better.
 <a id="phase-9"></a>
 ## Phase 9 — Docs
 
-- `docs/games.md` — the game's section: data source (primary + check), schema, rarities, variants,
-  Cardex grouping, how new sets arrive, gotchas — written like One Piece's.
+- **`docs/individualgames/{key}.md` — finish the case study:** every section in the present tense,
+  status **Live**, real numbers. Add the catalog key to `scripts/game-scorecard.mjs` `CATALOGS`, run
+  `npm run game-scorecard -- --write`, and quote the numbers with the date. Add the game to the
+  README's file list and overview table.
+- `docs/games.md` — optional now: deep detail that doesn't fit the case study (long investigations,
+  matching edge cases); the case study links to it.
 - `CLAUDE.md` — the game in the intro line; a "rules that bite" line if it has a sharp edge; any new
   `npm run` command.
 - `docs/catalog.md` — sync details; `docs/file-map.md` — new files; `card-scanner.md` — the game's

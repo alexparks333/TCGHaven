@@ -12,8 +12,9 @@ in that area:**
 | Working on… | Read |
 |---|---|
 | The card catalog, caching, staff portal / Admin Catalog, syncs, the price cron | `docs/catalog.md` |
-| A game's data source, schema, variants, adding a set | `docs/games.md` |
-| **Adding a whole new game** (e.g. Yu-Gi-Oh!) — every phase and file, step by step | `docs/adding-a-game.md` |
+| **Anything about one game** — how it works (sets, rarities, variants), where its cards, prices and images come from, how accurate, its sync, tests and gaps — one case study per game, same headings | `docs/individualgames/{game}.md` (start at its `README.md`; live numbers: `npm run game-scorecard`) |
+| A game's older long-form notes: deep matching detail, adding a set | `docs/games.md` |
+| **Adding a whole new game** — every game is its own case: write its case study first (`docs/individualgames/_TEMPLATE.md`), then every phase and file, step by step | `docs/adding-a-game.md` |
 | Card search ranking, prices / price history, the Cardex | `docs/search-prices-cardex.md` |
 | Graded card prices from PriceCharting (licensed; pre-built, switched off with GRADED_PRICES) | `docs/PriceCharting.md` |
 | Friends, profiles, Haven Badges, the pin book, 3D pins, HavenRelief, the Relief Studio, badge tiers | `docs/community-and-badges.md` |
@@ -59,7 +60,7 @@ npm run test:realscans -- http://localhost:3000   # the scanner on 64 real phone
   function limit, so `npm run download-cards` locally is its reliable fallback.
 - Removed on purpose — don't bring back: Pack Analysis (2026-10-08) and Spending (2026-10-24).
   Leftover `registry/main` `packAnalysis` fields and `users/{uid}/purchases` docs are unread.
-- **Deploy gate:** every push to main runs `.github/workflows/checks.yml` (typecheck, lint, 11 test
+- **Deploy gate:** every push to main runs `.github/workflows/checks.yml` (typecheck, lint, 15 test
   suites, production build, the scanner's real-scan check, ~2 min); Vercel holds the new version off www.tcghaven.org until it
   passes. Failed → fix and push again (`gh run watch` shows why); Vercel's Force Promote is the
   emergency override. CI uses only the six public `NEXT_PUBLIC_FIREBASE_*` repo variables — never real secrets.
@@ -73,7 +74,7 @@ npm run test:realscans -- http://localhost:3000   # the scanner on 64 real phone
 - **Shared catalog** — every card's name, image, set, rarity and price lives in Firestore
   `catalog/{game}/cards/{id}` (public read, staff write), read through an in-memory per-process
   cache (`lib/api/catalog.ts`). Kept fresh by per-game syncs (`scripts/lib/catalog-sync.mjs`),
-  twice a day (09:00 + 21:00 UTC — tcgcsv publishes ~20:05 UTC) via the cron route. Every catalog write must stamp `updatedAt: serverTimestamp()`.
+  twice a day via the cron route — Vercel Cron at 16:00 + 21:15 UTC (`vercel.json`; tcgcsv publishes ~20:05 UTC), with GitHub's `sync-prices.yml` at 09:00 + 21:00 UTC as the backup (each game's case study has its schedule). Every catalog write must stamp `updatedAt: serverTimestamp()`.
 - **Inventory** — `users/{uid}/cards/*`, written only through `lib/firebase/db.ts`. Prices are never
   stored per user: they're laid over cards from the catalog (`lib/pricing.ts` `copyPrice()` is
   the one pricing rule). Catalog ↔ inventory link: `card.apiId` = catalog `id`.

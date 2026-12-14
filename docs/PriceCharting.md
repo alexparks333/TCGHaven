@@ -74,8 +74,9 @@ of the $3.39 kept after Apple's 15%).
 
 - **Listed by PriceCharting:** Pokémon (EN + Japanese), Magic, Yu-Gi-Oh!, Lorcana, One Piece, Digimon,
   Star Wars, plus Dragon Ball and Marvel, which we don't carry.
-- **Not listed by name** (maybe under "Other TCG Cards", unconfirmed): Riftbound, Gundam, Flesh and Blood,
-  Palworld, Cyberpunk.
+- **Inside "Other TCG Cards"** (`other-tcg-cards`, confirmed 2026-11-18): Riftbound, Gundam, Palworld,
+  Cyberpunk. **Not on PriceCharting:** Flesh and Blood. (Current per-game counts: each game's case study
+  in `docs/individualgames/` and `npm run game-scorecard`.)
 - Third-party counts from PriceCharting data: Pokémon ~85K, Magic ~127K, Yu-Gi-Oh! ~76K, One Piece ~11K
   items.
 - **Graded prices exist only where graded copies sell.** Chase cards and vintage are well covered; most

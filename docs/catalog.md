@@ -68,7 +68,7 @@ catalog_meta/{game}                    — { lastBulkSyncAt, brokenImageIds } �
                                           re-verified every sync.
 ```
 
-`game` is `pokemon` | `lorcana` | `riftbound`. Reads are public (`allow read: if true`);
+`game` is any catalog key (`lib/types.ts` `CatalogKey`: every game in `ALL_GAMES`, plus `pokemon-jp`). Reads are public (`allow read: if true`);
 writes require the admin UID (see `firestore.rules`).
 
 ### How reads work — `lib/api/catalog.ts`

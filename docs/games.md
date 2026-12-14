@@ -3,6 +3,11 @@
 Moved out of CLAUDE.md (2026-10-30) so it's read only when needed. Section numbers (§N) refer to
 the original CLAUDE.md layout.
 
+> **Start with the game's case study (2026-12-13):** `docs/individualgames/{game}.md` is the current,
+> same-shape summary of each game — how it works, sources, prices, accuracy, tests, gaps — with live
+> numbers from `npm run game-scorecard`. This file keeps the older long-form detail and history; when
+> the two disagree, check the code and fix whichever is wrong.
+
 ## Pokémon — Data Source, Schema, Add-a-Set Guide
 
 ### Data Source — TCGplayer primary, GitHub secondary (2026-11-06)
@@ -1094,8 +1099,8 @@ Speed Duel exclusion); new TCGplayer-only games should be added to `TCGPLAYER_GA
   site's No Image card) and picks the photo up on a later sync.
 - **Existing cards never change what they show**; only prices refresh, and a price TCGplayer lacks
   today keeps its last value (`mergePrices`).
-- **Prices**: the four Normal/Foil games use the classic pair (`marketPrice` / `marketPriceFoil`) and
-  the Foil checkbox like Lorcana — most foil versions are separate products with only a foil price
+- **Prices**: the four Normal/Foil games use the classic pair (`marketPrice` / `marketPriceFoil`); a copy
+  picks foil from the search's foil row (the Foil checkbox was removed for every game 2026-11-10) — most foil versions are separate products with only a foil price
   (search shows one foil row). **Flesh and Blood** uses printings (`variantPrices`, Pokémon's
   scheme, `PRINTING_GAMES`): "1st:rainbow", "unlimited:cold"…; newer sets without editions are
   "unlimited". Finishes `rainbow` / `cold` were added to `pokemon-variants.mjs` (labels Rainbow Foil /
