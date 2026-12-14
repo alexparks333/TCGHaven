@@ -40,7 +40,7 @@ Numbers: `scorecard.md`, measured 2026-12-14. Ratings: the scales under "Ratings
 |---|---|---|---|---:|---:|---:|---|---|---|
 | [Pokémon EN](./pokemon.md) | B | TCGplayer decides; pokemontcg GitHub data checks | TCGplayer per printing; pokemontcg.io / tcgdex / Cardmarket backups | 28,701 | 99.0% | 22,684 | ★★★★☆ | ★★★☆☆ | A matching change that duplicates cards (ids are permanent) |
 | [Pokémon JP](./pokemon.md) | TCGplayer only (own module) | TCGplayer | TCGplayer | 30,728 | 89.0% | 16,733 | ★★★☆☆ | ★★★★☆ | 3,392 unpriced cards with no fallback |
-| [Lorcana](./lorcana.md) | B | lorcast; TCGplayer adds promos | lorcast (tracks TCGplayer) | 3,679 | 99.3% | 1,214 | ★★★★☆ | ★★★☆☆ | A new set on TCGplayer before lorcast → duplicates (Into the Inkdark) |
+| [Lorcana](./lorcana.md) | B | lorcast; TCGplayer adds promos | lorcast (tracks TCGplayer) | 3,679 | 99.3% | 1,214 | ★★★★☆ | ★★★☆☆ | A new rarity lorcast hides from search (rule 4) |
 | [Riftbound](./riftbound.md) | B | Riot's gallery; TCGplayer adds Runes, promos | TCGplayer | 1,747 | 96.3% | 452 | ★★★★☆ | ★★★☆☆ | The gallery is a scraped page — a layout change stops the sync |
 | [One Piece](./onepiece.md) | B | TCGplayer (one product = one card); apitcg checks | TCGplayer per product | 7,402 | 96.8% | 2,730 | ★★★★☆ | ★★★★☆ | Legacy and newer cards label versions differently |
 | [Magic](./mtg.md) | B | Scryfall bulk data | Scryfall's TCGplayer prices | 102,075 | 96.6% | 15,269 | ★★★★☆ | ★★★★★ | Scryfall format change / late GitHub schedule → 102k stale prices |
@@ -77,8 +77,8 @@ fixed yet — each is a decision or a small project of its own.
 - **Magic:** etched copies of ~330 printings priced as foil; 879 etched-only printings never get graded
   prices (`tcgplayer_etched_id` unread); a day without a Scryfall price writes $0 (no `keepLastPrices`);
   still on a GitHub schedule while the main sync moved to Vercel Cron.
-- **Lorcana:** Into the Inkdark may reach TCGplayer before lorcast → permanent duplicates; no source
-  report or planner test.
+- **Lorcana:** ~~duplicates~~ fixed 2026-12-14 (exact product-id dedup, main-set hold, 43 hidden);
+  still no source report or planner test.
 - **Riftbound:** no source report; the gallery scrape has no saved-page test; the hard-coded set lists
   stop at Radiance (Legacy is out 2027-01-29); 65 rarity overrides hint at a sync pattern to fix.
 - **Gundam:** 7 cards over $2,000 from single sales — consider a sanity cap or median.

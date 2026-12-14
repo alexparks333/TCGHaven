@@ -19,7 +19,7 @@
 | **Live numbers** (2026-12-14) | 3,679 cards · 24 sets · 99.3% priced · 100.0% with image · 1,214 graded-priced |
 | **Accuracy** | ★★★★☆ — every main-set printing is its own priced card, and foil is a real second price. The weak corner is the TCGplayer-only promo groups: their rarity names differ from lorcast's, one set is in twice, and they go through hand review |
 | **Ease of data** | ★★★☆☆ — two sources joined by name text (no shared id until lorcast's `tcgplayer_id`). lorcast hides its top rarities from text search, and one lorcast outage already caused 2,942 duplicate cards |
-| **Biggest risk** | A new set (or a new rarity) shows up on TCGplayer before lorcast has it. Phase 3 then adds it as visible `tcg-` cards, and they stay as duplicates once lorcast catches up. Into the Inkdark (set 15) is already listed on tcgcsv (sealed products only, 2026-12-13) |
+| **Biggest risk** | A new rarity lorcast hides from text search (rule 4) — missing until someone adds it to the rarity query list. (New sets listed on TCGplayer first are now held, not duplicated — 2026-12-14.) |
 
 ## 2. The game in brief
 
@@ -280,24 +280,29 @@ Supported (`lib/scan/scanMatch.ts`):
 
 ## 11. Known gaps and ideas
 
-- **A new set on TCGplayer before lorcast becomes duplicates.** Phase 3 treats a group lorcast
-  doesn't know as promos. Its cards go live as `tcg-` cards, before review, and stay alongside
-  lorcast's once it catches up. Into the Inkdark is already on tcgcsv. Fix: only accept groups whose
-  name isn't a known main set or a lorcast set name, or hold new placements hidden until accepted.
-- **The name-only dedup is fragile.** TCGplayer names Epic, Enchanted and Iconic cards "Name -
-  Version (Enchanted)", and Quest cards "… (225/204)". The 50% ratio hides this today. Matching on
-  lorcast's `tcgplayer_id` (which we now save) would be exact.
-- **Two spellings of Super Rare** (`Super_rare` 240 vs `Super Rare` 22), plus `Quest`, missing from
-  `RARITY_COLORS` and `CARDEX_RARITY_ORDER`. The Cardex shows two "Super rare" toggles and sorts the
-  TCGplayer ones last. Fix: normalise TCGplayer's `extRarity` to lorcast's values in Phase 3, or add a
-  `LORCANA_RARITY_LABELS` map.
+- **Fixed 2026-12-14 — duplicates.** Phase 3 now matches TCGplayer rows to lorcast cards **by
+  TCGplayer product id** (lorcast's `tcgplayer_id`, plus the products the quest-card linking step
+  finds), not by name alone, and every `tcg-` copy of a product a lorcast card already is gets
+  hidden on each sync. That hides 43 live duplicates (the whole Hunny Rescue quest set — lorcast's
+  "Hunny Rescue – Illumineer's Quest" stays —, Palace Heist's four 224/204 cards, two promos).
+  And a TCGplayer group **shaped like a main set** (120+ singles, most numbered "n/T" with T ≥ 150)
+  that lorcast doesn't cover yet is **held** with a warning instead of added, so a new set (Into the
+  Inkdark) never goes live twice.
+- **Still open — 37 look-alikes:** `tcg-` cards with the same name and number as a lorcast card but
+  a different TCGplayer product — mostly TCGplayer's separate "(Foil)" listings in Wilds Unknown,
+  Attack of the Vine! and Reign of Jafar, plus reprint-number coincidences (Fabled). Not certain
+  duplicates, so left alone; Admin Catalog can hide any that are.
+- **Fixed 2026-12-14 — Super Rare spelling:** TCGplayer's `Super Rare` is saved as lorcast's
+  `Super_rare`, so the Cardex has one Super Rare toggle. `Quest` is still missing from `RARITY_COLORS`
+  and `CARDEX_RARITY_ORDER`.
 - **The rarity query list is hand-kept** (rule 4). `mythic` and `special` are dead queries. The next
   new rarity will be missing until someone notices. A check comparing lorcast's per-set `card_count`
   to our count would catch it.
 - **No source report or planner test** like Pokémon, One Piece and Yu-Gi-Oh! have.
   `downloadLorcana()` is one ~220-line function inside catalog-sync.mjs. Moving it into
   `scripts/lib/lorcana-*.mjs` with a test would protect rule 4 and the duplicate guard.
-- **The duplicate Hunny Rescue set** is still waiting on the Owner's decision.
+- **The duplicate Hunny Rescue set:** resolved 2026-12-14 (the Owner's call) — the lorcast set stays,
+  TCGplayer's 37 copies are hidden; its 6 TCGplayer-only extras stay in TCGplayer's group.
 - **`FOIL_ONLY_RARITIES` lacks `Iconic`** (`lib/api/search.ts`). Iconic still works through the "no
   normal price" fallback, but would show a wrong normal row if TCGplayer ever listed a normal price.
 - **Lost lorcast prices go to $0** instead of keeping the last price, which could make a collection's
@@ -321,6 +326,7 @@ Supported (`lib/scan/scanMatch.ts`):
 | 2026-11-21 | Backup set + name + number matching on for Lorcana | Self-check 0 wrong of 372 |
 | 2026-11-24 | The 2,942 hidden duplicates deleted (Owner's OK, backup kept) | No collector held one |
 | 2026-11-25 | Unpriced lorcast cards linked to the matching TCGplayer product | Illumineer's Quest cards had no price |
+| 2026-12-14 | Exact product-id dedup, main-set hold, `Super Rare` → `Super_rare`; 43 duplicates hidden by the sync | The Owner asked to clean up duplicates for good (Hunny Rescue, Palace Heist, promos) |
 
 ## 13. Where the code lives
 

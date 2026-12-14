@@ -1013,6 +1013,22 @@ export async function downloadLorcana() {
 
   // Dedup by name+setName to avoid re-adding lorcast cards that also appear in TCGPlayer promo groups
   const seenByNameSet = new Set([...seen.values()].map(c => `${c.name}|${c.setName}`))
+  // …and, exactly, by TCGplayer product: lorcast gives most cards their `tcgplayer_id`, so a TCGplayer
+  // row for a product a lorcast card already IS is never a second card (2026-12-14). Name matching
+  // alone missed 43 — the whole Hunny Rescue quest set (TCGplayer's group name differs from lorcast's
+  // set name), Palace Heist's 224/204 cards and two promos. Copies already in Firestore are hidden
+  // below (hidden, not deleted: a collector who logged one keeps its price — loadCatalog reads hidden
+  // cards).
+  const lorcastProductIds = new Set([...seen.values()].map((c) => String(c.tcgProductId ?? '')).filter((id) => Number(id) > 0))
+  // A TCGplayer group shaped like a main set — 120+ singles, most numbered "n/T" with T ≥ 150 (main
+  // sets read "75/204"; promo and quest groups don't) — that lorcast doesn't cover yet is a new set
+  // TCGplayer listed first (Into the Inkdark, Feb 2027). Adding it as tcg- cards would leave permanent
+  // duplicates once lorcast catches up, so it's held: skipped, with a warning, until lorcast has it.
+  const looksLikeMainSet = (rows) => {
+    const totals = rows.map((r) => Number(/^\d+[a-z]?\/(\d+)$/i.exec(r.extNumber)?.[1] ?? 0))
+    return rows.length >= 120 && totals.filter((t) => t >= 150).length / rows.length >= 0.5
+  }
+  const heldGroups = []
 
   const promoByProductId = new Map() // productId → card (merges Normal + Foil rows)
 
@@ -1080,9 +1096,14 @@ export async function downloadLorcana() {
       }
       if (candidates.length === 0) return // sealed-goods-only group (e.g. a pure booster-box listing)
 
-      const unmatched = candidates.filter((c) => !seenByNameSet.has(`${c.name}|${setName}`))
+      const unmatched = candidates.filter((c) => !lorcastProductIds.has(c.productId) && !seenByNameSet.has(`${c.name}|${setName}`))
       if (unmatched.length / candidates.length < UNMATCHED_RATIO_THRESHOLD) {
         console.log(`   TCGPlayer ${setName}: already covered by lorcast (${candidates.length - unmatched.length}/${candidates.length} matched) — skipped`)
+        return
+      }
+      if (looksLikeMainSet(candidates)) {
+        heldGroups.push(setName)
+        console.warn(`   ⚠️  TCGPlayer ${setName}: looks like a main set lorcast doesn't have yet (${candidates.length} numbered singles) — held until lorcast lists it, so it isn't added twice`)
         return
       }
 
@@ -1096,7 +1117,9 @@ export async function downloadLorcana() {
             set: String(groupId),
             setName,
             number: String(parseInt(extNumber, 10) || extNumber),
-            rarity: extRarity || 'Promo',
+            // TCGplayer spells it "Super Rare", lorcast "Super_rare" — one spelling, or the Cardex
+            // shows two Super Rare toggles (2026-12-14)
+            rarity: extRarity === 'Super Rare' ? 'Super_rare' : (extRarity || 'Promo'),
             imageUrl,
             marketPrice: 0,
             marketPriceFoil: 0,
@@ -1137,20 +1160,29 @@ export async function downloadLorcana() {
     card.tcgProductId = Number(p.id.slice(4))
     card.marketPrice = p.marketPrice
     card.marketPriceFoil = p.marketPriceFoil
+    lorcastProductIds.add(p.id.slice(4))
     linkedToTcgplayer++
   }
   if (linkedToTcgplayer) console.log(`   ${linkedToTcgplayer} lorcast cards with no price linked to their TCGplayer product`)
+  // A TCGplayer product a lorcast card now is (by lorcast's own id, or linked just above) is that
+  // card — its tcg- copy is never offered as a second card (it's hidden below). Since 2026-12-14; until
+  // then the Hunny Rescue quest set showed twice, the lorcast set and TCGplayer's group.
+  for (const id of lorcastProductIds) promoByProductId.delete(`tcg-${id}`)
 
   // Promo cards go through Needs Review (accept / ignore / deny / move / rename) before they're
   // merged into the main seen map.
   const review = await reviewTcgplayerPromos('lorcana', promoByProductId, tcgcsvGroups)
   for (const card of review.cards) seen.set(card.id, card)
+  // tcg- copies of products a lorcast card already is (see lorcastProductIds) — hidden. Only when
+  // lorcast answered in full, so a short lorcast run can't hide real promos.
+  const duplicateIds = lorcastHealthy ? [...lorcastProductIds].map((id) => `tcg-${id}`).filter((id) => !seen.has(id)) : []
+  if (heldGroups.length) console.warn(`   ⚠️  Held TCGplayer groups (main sets lorcast lacks): ${heldGroups.join(', ')}`)
 
   const merged = [...seen.values()]
   merged.sort((a, b) =>
     a.setName.localeCompare(b.setName) || a.number.localeCompare(b.number, undefined, { numeric: true })
   )
-  const result = await syncToFirestore('lorcana', merged, { hideIds: review.hideIds, unhideIds: review.unhideIds })
+  const result = await syncToFirestore('lorcana', merged, { hideIds: [...review.hideIds, ...duplicateIds], unhideIds: review.unhideIds.filter((id) => !duplicateIds.includes(id)) })
   return { ...result, newPlacements: review.newPlacements }
 }
 
