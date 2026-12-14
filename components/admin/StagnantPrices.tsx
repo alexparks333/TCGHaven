@@ -22,7 +22,7 @@ import type { CatalogKey } from '@/lib/types'
 const CATALOGS: Array<[CatalogKey, string]> = [
   ['pokemon', 'Pokémon'], ['pokemon-jp', 'Pokémon (Japanese)'], ['lorcana', 'Lorcana'], ['riftbound', 'Riftbound'], ['onepiece', 'One Piece'],
   ['yugioh', 'Yu-Gi-Oh!'], ['swu', 'Star Wars'], ['gundam', 'Gundam'],
-  ['fab', 'Flesh and Blood'], ['digimon', 'Digimon'], ['palworld', 'Palworld'], ['cyberpunk', 'Cyberpunk'],
+  ['fab', 'Flesh and Blood'], ['digimon', 'Digimon'], ['palworld', 'Palworld'], ['cyberpunk', 'Cyberpunk'], ['mlp', 'My Little Pony'],
 ]
 
 type Reason = 'hand-added' | 'manual' | 'no-price' | 'unsold'

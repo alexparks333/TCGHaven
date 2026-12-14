@@ -157,6 +157,7 @@ export interface SetRegistry {
   digimon: { sets: MtgRegistrySet[] }
   palworld: { sets: MtgRegistrySet[] }
   cyberpunk: { sets: MtgRegistrySet[] }
+  mlp: { sets: MtgRegistrySet[] }
 }
 
 const EMPTY_REGISTRY: SetRegistry = {
@@ -173,6 +174,7 @@ const EMPTY_REGISTRY: SetRegistry = {
   digimon: { sets: [] },
   palworld: { sets: [] },
   cyberpunk: { sets: [] },
+  mlp: { sets: [] },
 }
 
 const REGISTRY_DOC_PATH = ['registry', 'main'] as const

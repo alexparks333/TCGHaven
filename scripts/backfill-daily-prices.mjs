@@ -37,7 +37,7 @@ if (!dryRun && !fromArg) {
 const db = getFirestore(getApps()[0])
 await ensureSignedIn()
 
-for (const game of ['pokemon', 'pokemon-jp', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']) {
+for (const game of ['pokemon', 'pokemon-jp', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk', 'mlp']) {
   const months = await getDocs(collection(db, PRICE_HISTORY_COLLECTION, game, 'months'))
   // 'YYYY-MM-DD' → { t: latest sync time that day, prices: { [id]: tuple } } across every set
   const byDay = new Map()

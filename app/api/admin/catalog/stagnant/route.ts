@@ -13,7 +13,7 @@ export const maxDuration = 60
 // Admin Catalog's "Stagnant" tag. Never shown to collectors. docs/catalog.md "Stagnant prices".
 
 const CATALOGS: CatalogKey[] = (['pokemon', 'pokemon-jp', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh',
-  'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk'] as CatalogKey[]).filter((g) => !STAGNANT_SKIP_GAMES.has(g))  // not Magic
+  'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk', 'mlp'] as CatalogKey[]).filter((g) => !STAGNANT_SKIP_GAMES.has(g))  // not Magic
 
 type Card = Record<string, unknown> & { id: string; name?: string; setName?: string; set?: string; number?: string; rarity?: string; imageUrl?: string; marketPrice?: number; marketPriceFoil?: number; manualPriceAt?: string; manualPriceNote?: string }
 

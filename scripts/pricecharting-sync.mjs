@@ -50,7 +50,7 @@ const { doc, getDoc, setDoc, writeBatch, serverTimestamp, Bytes } = await import
 
 // Every catalog a PriceCharting row could match (by TCGplayer product id)
 const CATALOGS = ['pokemon', 'pokemon-jp', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh',
-  'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
+  'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk', 'mlp']
 const CHUNK = 1500            // entries per chunk doc (~150 bytes each — far under Firestore's 1MiB)
 const MIN_ROWS = 100          // fewer rows than this = not the real price list
 const COLLAPSE_RATIO = 0.5    // matches below half of the last run's = keep the last run's

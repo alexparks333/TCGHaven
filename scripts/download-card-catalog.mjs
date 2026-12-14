@@ -52,7 +52,7 @@ loadEnvLocal()
 // process.env.NEXT_PUBLIC_FIREBASE_* at module-load time (initializeApp() runs at import time),
 // so a static top-level `import` here would run before loadEnvLocal() ever executed.
 const { ensureSignedIn, recordCliSyncStatus, downloadPokemon, downloadPokemonJapanese, downloadLorcana, downloadRiftbound, downloadOnePiece, downloadMTG, downloadYugioh,
-  downloadSWU, downloadGundam, downloadFaB, downloadDigimon, downloadPalworld, downloadCyberpunk } =
+  downloadSWU, downloadGundam, downloadFaB, downloadDigimon, downloadPalworld, downloadCyberpunk, downloadMlp } =
   await import('./lib/catalog-sync.mjs')
 
 const includeMtg = process.argv.includes('--include-mtg')
@@ -76,8 +76,10 @@ const JOBS = {
   digimon: downloadDigimon,
   palworld: downloadPalworld,
   cyberpunk: downloadCyberpunk,
+  // Kayou My Little Pony — from Kayou's site (scripts/lib/kayou-mlp.mjs), in the same daily job
+  mlp: downloadMlp,
 }
-const OWN_JOB = new Set(['yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk'])
+const OWN_JOB = new Set(['yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk', 'mlp'])
 const selected = Object.keys(JOBS).filter((g) => (only ? only.has(g) : !OWN_JOB.has(g) && (g !== 'mtg' || includeMtg)))
 
 console.log(`📦 Downloading card catalogs: ${selected.join(', ')}`)

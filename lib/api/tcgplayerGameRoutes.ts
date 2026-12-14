@@ -10,7 +10,7 @@ import { invalidateSetsCache } from './search'
 import { invalidateTcgplayerGameSetsCache } from './tcgplayerGames'
 import { recordSyncStatus } from './syncStatus'
 import { findNewRarities } from './syncHealth'
-import { ensureSignedIn, downloadTcgplayerGame } from '@/scripts/lib/catalog-sync.mjs'
+import { ensureSignedIn, downloadTcgplayerGame, downloadMlp } from '@/scripts/lib/catalog-sync.mjs'
 import type { Edition, Finish, TcgplayerSourcedGame } from '../types'
 
 interface PriceInput extends GradingInput { id: string; apiId: string; isFoil: boolean; edition?: Edition; finish?: Finish }
@@ -45,7 +45,8 @@ export async function tcgplayerGamePrices(game: TcgplayerSourcedGame, req: Reque
 export async function runTcgplayerGameSync(game: TcgplayerSourcedGame): Promise<Response> {
   try {
     await ensureSignedIn()
-    const result = await downloadTcgplayerGame(game)
+    // Kayou My Little Pony is built from Kayou's site, not TCGplayer (scripts/lib/kayou-mlp.mjs)
+    const result = game === 'mlp' ? await downloadMlp() : await downloadTcgplayerGame(game)
     invalidateTcgplayerGameSetsCache(game)
     invalidateSetsCache(game)
     invalidateCatalogCache(game)

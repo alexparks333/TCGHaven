@@ -34,7 +34,7 @@ const { stagnantReason, STAGNANT_SKIP_GAMES } = await import('./lib/stagnant.mjs
 const { collection, doc, getDoc, getDocs, query, where, updateDoc, serverTimestamp, Timestamp } = await import('firebase/firestore')
 
 const CATALOGS = ['pokemon', 'pokemon-jp', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh',
-  'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk'].filter((g) => !STAGNANT_SKIP_GAMES.has(g))
+  'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk', 'mlp'].filter((g) => !STAGNANT_SKIP_GAMES.has(g))
 
 const args = process.argv.slice(2)
 const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined }

@@ -50,4 +50,4 @@ jobs:
             exit 1
           fi
       - name: Sync the five games
-        run: npm run download-cards -- --only swu,gundam,fab,digimon,palworld,cyberpunk
+        run: npm run download-cards -- --only swu,gundam,fab,digimon,palworld,cyberpunk,mlp

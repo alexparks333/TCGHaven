@@ -138,6 +138,7 @@ const SYNC_GAMES: { game: SyncJob; label: string }[] = [
   { game: 'digimon', label: 'Digimon' },
   { game: 'palworld', label: 'Palworld' },
   { game: 'cyberpunk', label: 'Cyberpunk' },
+  { game: 'mlp', label: 'My Little Pony' },
 ]
 
 // "Sync all" (top right of the Sync page): every game but Magic — Magic already syncs daily on its
@@ -152,7 +153,7 @@ export function SyncPanel({ heading }: { heading?: React.ReactNode }) {
   const isAdmin = !!useStaff().member
   const [state, setState] = useState<Record<SyncJob, GameSyncState>>({
     pokemon: { status: 'idle' }, 'pokemon-jp': { status: 'idle' }, lorcana: { status: 'idle' }, riftbound: { status: 'idle' }, onepiece: { status: 'idle' }, mtg: { status: 'idle' }, yugioh: { status: 'idle' },
-    swu: { status: 'idle' }, gundam: { status: 'idle' }, fab: { status: 'idle' }, digimon: { status: 'idle' }, palworld: { status: 'idle' }, cyberpunk: { status: 'idle' },
+    swu: { status: 'idle' }, gundam: { status: 'idle' }, fab: { status: 'idle' }, digimon: { status: 'idle' }, palworld: { status: 'idle' }, cyberpunk: { status: 'idle' }, mlp: { status: 'idle' },
   })
   // Last-known status per game, including from runs this session never triggered — the
   // automatic twice-daily cron, or an admin syncing from a different browser/device. Without this, a
@@ -1260,7 +1261,7 @@ function SetInfoBar({
 // price is whatever was typed in.
 const PRICE_SOURCE: Record<Game, string> = {
   pokemon: 'TCGplayer', lorcana: 'lorcast', riftbound: 'TCGplayer', onepiece: 'TCGplayer', mtg: 'Scryfall', yugioh: 'TCGplayer',
-  swu: 'TCGplayer', gundam: 'TCGplayer', fab: 'TCGplayer', digimon: 'TCGplayer', palworld: 'TCGplayer', cyberpunk: 'TCGplayer',
+  swu: 'TCGplayer', gundam: 'TCGplayer', fab: 'TCGplayer', digimon: 'TCGplayer', palworld: 'TCGplayer', cyberpunk: 'TCGplayer', mlp: 'PriceCharting (ungraded) / staff',
 }
 
 function PriceLink({ game, card }: { game: Game; card: CatalogCard }) {

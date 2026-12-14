@@ -19,7 +19,7 @@ import { PriceChartingLink } from './PriceChartingLink'
 const CATALOGS: Array<[string, string]> = [
   ['pokemon', 'Pokémon'], ['pokemon-jp', 'Pokémon (Japanese)'], ['lorcana', 'Lorcana'], ['onepiece', 'One Piece'],
   ['mtg', 'Magic'], ['yugioh', 'Yu-Gi-Oh!'], ['riftbound', 'Riftbound'], ['swu', 'Star Wars'], ['gundam', 'Gundam'],
-  ['fab', 'Flesh and Blood'], ['digimon', 'Digimon'], ['palworld', 'Palworld'], ['cyberpunk', 'Cyberpunk'],
+  ['fab', 'Flesh and Blood'], ['digimon', 'Digimon'], ['palworld', 'Palworld'], ['cyberpunk', 'Cyberpunk'], ['mlp', 'My Little Pony'],
 ]
 
 interface Candidate { id: string; name: string; setName: string; number: string; imageUrl: string; exact: boolean }

@@ -27,6 +27,7 @@ import { PriceChartingCredit, gradedLabel, slabName, useUngradedUrl } from '@/co
 import type { GradedSource } from '@/lib/api/gradedPrices'
 import { NewCardTag } from '@/components/NewCardTag'
 import { anyNewCard, isNewCard } from '@/lib/newCards'
+import { isGameComingSoon } from '@/lib/comingSoon'
 
 // The Collections tab (and its drag-and-drop library) loads only when it's opened
 const PersonalCollectionsView = dynamic(() => import('./PersonalCollectionsView').then((m) => m.PersonalCollectionsView), {
@@ -79,7 +80,7 @@ function MissingCardLink({ game, query }: { game: BaseGame; query: string }) {
 }
 const CARDEX_TAB_LABELS: Record<CatalogGame, string> = {
   pokemon: 'Pokémon', 'pokemon-jp': 'Pokémon (Japanese)', onepiece: 'One Piece', lorcana: 'Lorcana', riftbound: 'Riftbound', mtg: 'Magic', yugioh: 'Yu-Gi-Oh!',
-  swu: 'Star Wars: Unlimited', gundam: 'Gundam', fab: 'Flesh and Blood', digimon: 'Digimon', palworld: 'Palworld', cyberpunk: 'Cyberpunk',
+  swu: 'Star Wars: Unlimited', gundam: 'Gundam', fab: 'Flesh and Blood', digimon: 'Digimon', palworld: 'Palworld', cyberpunk: 'Cyberpunk', mlp: 'My Little Pony',
 }
 
 interface SetMeta {
@@ -209,7 +210,7 @@ interface MtgSetOption {
 const PLACEHOLDER_SET: SetMeta = { name: '', game: 'lorcana' }
 
 const EMPTY_GROUPS_BY_GAME: Record<CatalogGame, SetGroup[]> = { lorcana: [], riftbound: [], pokemon: [], 'pokemon-jp': [], onepiece: [], mtg: [], yugioh: [],
-  swu: [], gundam: [], fab: [], digimon: [], palworld: [], cyberpunk: [] }
+  swu: [], gundam: [], fab: [], digimon: [], palworld: [], cyberpunk: [], mlp: [] }
 
 // Deep-link support (e.g. clicking a "Card Unlocked" toast) — ?game=riftbound&set=Secret+Garden
 function isCatalogGame(v: string | null): v is CatalogGame {
@@ -467,7 +468,7 @@ export const RARITY_COLORS: Record<string, string> = {
 const FIRST_SCREEN_ART = 40
 const ART_WAIT_LIMIT_MS = 15_000
 
-const RARITY_TOGGLE_GAMES = new Set<CatalogGame>(['riftbound', 'pokemon', 'lorcana', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk'])
+const RARITY_TOGGLE_GAMES = new Set<CatalogGame>(['riftbound', 'pokemon', 'lorcana', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk', 'mlp'])
 const EMPTY_SET: Set<string> = new Set()
 
 // ── Matching helpers ──────────────────────────────────────────────────────────
@@ -1310,8 +1311,8 @@ function CardexPageBody({ viewer, picker }: { viewer?: CardexViewer; picker?: Ca
         {/* Game bubbles — only the games this user tracks (added from Inventory's "+" menu) */}
         <GamePicker<CatalogGame | 'personal'>
           options={[
-            ...(['pokemon', 'pokemon-jp', 'onepiece', 'lorcana', 'riftbound', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk'] as const)
-              .filter((g) => trackedGames.includes(baseGameOf(g)))
+            ...(['pokemon', 'pokemon-jp', 'onepiece', 'lorcana', 'riftbound', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk', 'mlp'] as const)
+              .filter((g) => trackedGames.includes(baseGameOf(g)) && !isGameComingSoon(baseGameOf(g)))
               .map((g) => ({ id: g, label: CARDEX_TAB_LABELS[g], shortLabel: g === 'pokemon-jp' ? 'Pokémon JP' : undefined, color: GAME_COLORS[baseGameOf(g)] })),
             ...(readOnly ? [] : [{ id: 'personal' as const, label: 'Personalized Collections', shortLabel: 'Collections', color: '#7a5230', icon: <FolderHeart size={14} /> }]),
           ]}

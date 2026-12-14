@@ -47,6 +47,7 @@ const PRICE_ROUTES: Record<Game, { url: string; payload: (c: Card) => object }> 
   digimon:   { url: '/api/prices/digimon',   payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil }) },
   palworld:  { url: '/api/prices/palworld',  payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil }) },
   cyberpunk: { url: '/api/prices/cyberpunk', payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil }) },
+  mlp: { url: '/api/prices/mlp', payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil }) },
 }
 
 // A graded card's slab, sent with every game's payload: the routes price it from PriceCharting's

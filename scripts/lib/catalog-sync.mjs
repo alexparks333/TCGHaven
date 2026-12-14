@@ -40,6 +40,7 @@ import { buildPokemonCatalog, productsFromRows, resolveIdCollisions, collidingId
 import { buildOnePieceCatalog, productsFromRows as opProductsFromRows } from './onepiece-tcgplayer.mjs'
 import { YUGIOH_CATEGORY, buildYugiohCatalog, productsFromRows as ygoProductsFromRows } from './yugioh-tcgplayer.mjs'
 import { TCGPLAYER_GAMES, buildTcgplayerCatalog, productsFromRows as tcgGameProductsFromRows } from './tcgplayer-games.mjs'
+import { KNOWN_MLP_SERIES, MLP_IP_ID, parseSeriesPage, seriesIdsOf, buildMlpCatalog } from './kayou-mlp.mjs'
 import { writeCompressedSnapshot } from './snapshot-codec.mjs'
 import { JP_CATEGORY, JP_CATALOG, isSingleRow, jpCard, jpSetMeta, placeholderDates } from './pokemon-jp.mjs'
 
@@ -2526,4 +2527,64 @@ export const downloadFaB = () => downloadTcgplayerGame('fab')
 export const downloadDigimon = () => downloadTcgplayerGame('digimon')
 export const downloadPalworld = () => downloadTcgplayerGame('palworld')
 export const downloadCyberpunk = () => downloadTcgplayerGame('cyberpunk')
+
+// ── Kayou My Little Pony ─────────────────────────────────────────────────────
+// From Kayou's own US website — no TCGplayer category exists (docs/individualgames/mlp-kayou.md).
+// Planner: scripts/lib/kayou-mlp.mjs (pure, tested). Here: the polite fetch (one page at a time, a
+// pause between, an honest User-Agent) and the write. The IP & Collections page lists every Kayou
+// set of every brand; a set page tells its brand (`ipId`), so a new MLP set is picked up by itself.
+const KAYOU_BASE = 'https://www.kayouofficial.com/en-US'
+const KAYOU_HEADERS = { 'User-Agent': 'TCGHaven-catalog-sync/1.0 (card collection tracker)', Accept: 'text/html' }
+const MLP_MIN_CARDS = 2500   // 2,905 on 2026-12-14 — a run with far fewer is a broken read, not a real change
+
+async function kayouPage(path) {
+  const res = await fetch(`${KAYOU_BASE}${path}`, { headers: KAYOU_HEADERS })
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`)
+  return res.text()
+}
+
+export async function planMlp() {
+  const listed = await kayouPage('/ip-collections').then(seriesIdsOf).catch((e) => { console.warn(`   ⚠️  Kayou's collections page: ${e.message} — using the known sets only`); return [] })
+  const ids = [...new Set([...KNOWN_MLP_SERIES, ...listed])]
+  const pages = []
+  const failed = []
+  for (const id of ids) {
+    try {
+      const page = parseSeriesPage(await kayouPage(`/series/${id}`))
+      if (page?.series?.ipId === MLP_IP_ID) pages.push(page)
+      else if (KNOWN_MLP_SERIES.includes(id)) failed.push(`${id} (not read as an MLP set)`)
+    } catch (e) {
+      if (KNOWN_MLP_SERIES.includes(id)) failed.push(`${id} (${e.message})`)
+    }
+    await new Promise((r) => setTimeout(r, 400))
+  }
+  const snap = await getDocs(collection(db, 'catalog', 'mlp', 'cards'))
+  const existing = new Map(snap.docs.map((d) => [d.id, d.data()]))
+  const built = buildMlpCatalog(pages, { existing })
+  const r = built.report
+  console.log(`   Kayou: ${r.pages} MLP sets · ${built.cards.length} cards · ${r.newCards} new · ${r.existingCards} existing (kept as they are)` +
+    `${r.noName.length ? ` · ${r.noName.length} without a name on Kayou's site (shown by code)` : ''}${failed.length ? ` · ${failed.length} known sets failed: ${failed.join(', ')}` : ''}`)
+  if (r.duplicates.length) console.warn(`   ⚠️  ${r.duplicates.length} cards left out (id taken): ${r.duplicates.slice(0, 5).join(', ')}`)
+  return { ...built, existing, failed }
+}
+
+/** Sync Kayou My Little Pony: cards and the set list (catalog_meta/mlp). Prices: none from Kayou —
+ *  PriceCharting's ungraded price (the daily job) and staff prices, through the stagnant flow. */
+export async function downloadMlp() {
+  console.log('\n🦄 My Little Pony (Kayou)...')
+  const plan = await planMlp()
+  if (plan.cards.length < MLP_MIN_CARDS) throw new Error(`Kayou gave only ${plan.cards.length} MLP cards (expected ${MLP_MIN_CARDS}+) — not syncing`)
+  // A known set that failed to read keeps its cards exactly as they are (never treated as gone)
+  const failedSeries = new Set(plan.failed.map((f) => f.split(' ')[0]))
+  const keepIds = new Set([...plan.existing.entries()].filter(([, c]) => failedSeries.has(c.kayouSeries)).map(([id]) => id))
+  const cards = [...plan.cards].sort((a, b) => a.set.localeCompare(b.set) || a.number.localeCompare(b.number, undefined, { numeric: true }))
+  const result = await syncToFirestore('mlp', cards, { checkImages: false, keepIds })
+  const metaRef = doc(db, 'catalog_meta', 'mlp')
+  const previous = (await getDoc(metaRef)).data()?.sets ?? []
+  const fresh = new Set(plan.sets.map((s) => s.id))
+  const kept = previous.filter((s) => !fresh.has(s.id) && failedSeries.has(s.id))
+  const allSets = [...plan.sets, ...kept].sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || '') || a.name.localeCompare(b.name))
+  await setDoc(metaRef, { sets: allSets }, { merge: true })
+  return { ...result, sets: allSets.length, sourceReport: { at: new Date().toISOString(), newCards: plan.report.newCards, noName: plan.report.noName.length, failed: plan.failed } }
+}
 

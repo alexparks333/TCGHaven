@@ -75,6 +75,7 @@ const GAME_CATALOGS: Record<Game, ScanCatalogKey[]> = {
   digimon: ['digimon'],
   palworld: ['palworld'],
   cyberpunk: ['cyberpunk'],
+  mlp: [],   // not scannable yet — no picture index or code reading for Kayou cards (docs/individualgames/mlp-kayou.md §10)
 }
 
 type RawCard = ScanCard & { hidden?: boolean; imageUrl?: string; marketPrice?: number; marketPriceFoil?: number; variantPrices?: Record<string, number> }

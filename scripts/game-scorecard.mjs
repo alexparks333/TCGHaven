@@ -42,6 +42,7 @@ const CATALOGS = [
   ['digimon', 'Digimon'],
   ['palworld', 'Palworld'],
   ['cyberpunk', 'Cyberpunk'],
+  ['mlp', 'My Little Pony (Kayou)'],
 ]
 
 const args = process.argv.slice(2)

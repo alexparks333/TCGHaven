@@ -29,6 +29,7 @@ import { displayCurrency, toDisplay, toUSD } from '@/lib/currency'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 import dynamic from 'next/dynamic'
 import { ALL_GAMES } from '@/lib/types'
+import { isGameComingSoon } from '@/lib/comingSoon'
 
 // The QR code (and its library) loads only when the dialog opens
 const ScanFromPhoneDialog = dynamic(() => import('@/components/inventory/ScanFromPhoneDialog').then((m) => m.ScanFromPhoneDialog), { ssr: false })
@@ -481,7 +482,8 @@ export default function InventoryPage() {
     updateTrackedGames(trackedGames.filter((g) => g !== game))
   }
 
-  const untrackedGames = GAMES.filter((g) => !trackedGames.includes(g))
+  // A game still in development (Kayou My Little Pony) isn't offered on the live site (lib/comingSoon.ts)
+  const untrackedGames = GAMES.filter((g) => !trackedGames.includes(g) && !isGameComingSoon(g))
 
   // Every delete asks first (2026-12-07: a single card went with one tap — on a phone the trash icon
   // sits next to Edit, so a missed thumb deleted a card with no way back)

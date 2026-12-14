@@ -1,9 +1,10 @@
 export type Game = 'pokemon' | 'lorcana' | 'riftbound' | 'onepiece' | 'mtg' | 'yugioh'
   | 'swu' | 'gundam' | 'fab' | 'digimon' | 'palworld' | 'cyberpunk'   // TCGplayer-sourced (scripts/lib/tcgplayer-games.mjs)
+  | 'mlp'   // Kayou My Little Pony — from Kayou's site (scripts/lib/kayou-mlp.mjs), served like the TCGplayer-sourced games
 
 /** Every game, in the app's usual order — the one list to use (it was typed out in ~16 files). Adding a
  *  game: add it to `Game` above and here; the line below fails to compile until both match. */
-export const ALL_GAMES = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk'] as const satisfies readonly Game[]
+export const ALL_GAMES = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk', 'mlp'] as const satisfies readonly Game[]
 export const _allGamesListed: Exclude<Game, (typeof ALL_GAMES)[number]> extends never ? true : never = true
 
 export type Condition = 'mint' | 'near_mint' | 'lightly_played' | 'moderately_played' | 'heavily_played'
@@ -105,6 +106,7 @@ export const GAME_LABELS: Record<Game, string> = {
   digimon: 'Digimon',
   palworld: 'Palworld',
   cyberpunk: 'Cyberpunk',
+  mlp: 'My Little Pony',
 }
 
 export const GAME_COLORS: Record<Game, string> = {
@@ -121,6 +123,7 @@ export const GAME_COLORS: Record<Game, string> = {
   digimon: '#e07b1a',
   palworld: '#2a9d8f',
   cyberpunk: '#b03a7a',
+  mlp: '#a0628f',
 }
 
 /** Games whose cards come in priced printings — an edition and/or finish of the one card, kept in
@@ -129,9 +132,10 @@ export const GAME_COLORS: Record<Game, string> = {
 export const PRINTING_GAMES: readonly Game[] = ['pokemon', 'yugioh', 'fab']
 export const hasPrintings = (game: Game): boolean => PRINTING_GAMES.includes(game)
 
-/** Games whose whole catalog comes from TCGplayer through one shared engine
- *  (scripts/lib/tcgplayer-games.mjs): set list in catalog_meta/{game}, one product = one card. */
-export const TCGPLAYER_SOURCED_GAMES = ['swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk'] as const
+/** Games served by the shared catalog engine: set list in catalog_meta/{game}, one catalog card per
+ *  printing, prices on the catalog card. The six come from TCGplayer (scripts/lib/tcgplayer-games.mjs);
+ *  `mlp` (Kayou My Little Pony) is built from Kayou's site the same shape (scripts/lib/kayou-mlp.mjs). */
+export const TCGPLAYER_SOURCED_GAMES = ['swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk', 'mlp'] as const
 export type TcgplayerSourcedGame = typeof TCGPLAYER_SOURCED_GAMES[number]
 export const isTcgplayerSourced = (game: string): game is TcgplayerSourcedGame =>
   (TCGPLAYER_SOURCED_GAMES as readonly string[]).includes(game)

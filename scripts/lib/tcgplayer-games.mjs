@@ -18,6 +18,7 @@
 // Scope (owner, 2026-11-10): English singles from each game's TCGplayer category.
 
 import { variantPrice, defaultEdition } from './pokemon-variants.mjs'
+import { MLP_SET_TYPE_LABELS } from './kayou-mlp.mjs'
 
 // ── The games ────────────────────────────────────────────────────────────────
 
@@ -130,9 +131,21 @@ export const TCGPLAYER_GAMES = {
     fallbackType: 'booster',
     setTypeLabels: { booster: 'Booster Sets', starter: 'Starter Decks', promo: 'Promos, Pre-Release & Events' },
   },
+  // Kayou My Little Pony (2026-12-14) — NOT from TCGplayer (it has no category): built from Kayou's own
+  // site by scripts/lib/kayou-mlp.mjs (downloadMlp). Listed here only so the app's shared catalog
+  // code (search, Cardex groups, prices route) serves it like the games above; the TCGplayer sync
+  // and report skip it (`source: 'kayou'`, left out of TCGPLAYER_GAME_IDS).
+  mlp: {
+    label: 'My Little Pony',
+    source: 'kayou',
+    setTypes: [],
+    fallbackType: 'other',
+    setTypeLabels: MLP_SET_TYPE_LABELS,
+  },
 }
 
-export const TCGPLAYER_GAME_IDS = Object.keys(TCGPLAYER_GAMES)
+/** The games the TCGplayer sync builds (not Kayou's MLP) */
+export const TCGPLAYER_GAME_IDS = Object.keys(TCGPLAYER_GAMES).filter((g) => !TCGPLAYER_GAMES[g].source)
 
 function cfgOf(game) {
   const cfg = TCGPLAYER_GAMES[game]

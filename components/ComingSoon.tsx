@@ -39,6 +39,16 @@ const COPY: Record<DevFeature, { icon: typeof Award; title: string; lead: string
       'Your portfolio over time, with profit and analytics',
     ],
   },
+  // Kayou My Little Pony — not offered as a game on the live site yet; this panel is for completeness
+  mlp: {
+    icon: Sparkles,
+    title: 'My Little Pony',
+    lead: 'Kayou’s My Little Pony cards — the Trading Card Game and Friendship Eternal — are on the way.',
+    points: [
+      'Every English set, with pictures',
+      'Track your pony cards next to your other games',
+    ],
+  },
 }
 
 export function SoonTag({ className }: { className?: string }) {

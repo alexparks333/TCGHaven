@@ -8,7 +8,7 @@ import type { CatalogKey } from '@/lib/types'
 // tags (components/admin/PlacementsReview.tsx). null = no PriceCharting match yet. docs/PriceCharting.md.
 
 const CATALOGS: CatalogKey[] = ['pokemon', 'pokemon-jp', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh',
-  'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
+  'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk', 'mlp']
 
 export async function GET(request: Request) {
   const denied = await verifyAdminRequest(request)

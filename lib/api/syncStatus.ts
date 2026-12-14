@@ -35,6 +35,7 @@ export interface SyncStatus {
   // Pokémon: the secondary source check (TCGplayer primary, GitHub secondary — see
   // scripts/lib/pokemon-tcgplayer.mjs): how many cards each source decided, and where they disagree
   sourceReport?: PokemonSourceReport | { at: string; newCards: number; unpriced: number }
+    | { at: string; newCards: number; noName: number; failed: string[] }   // Kayou My Little Pony (downloadMlp)
   error?: string
 }
 

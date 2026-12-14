@@ -53,6 +53,7 @@ jobs:
           npm run test:onepiece-source
           npm run test:yugioh-source
           npm run test:tcgplayer-games
+          npm run test:kayou-mlp
           npm run test:snapshot
           npm run test:pricecharting
           npm run test:riftbound-tcgplayer
