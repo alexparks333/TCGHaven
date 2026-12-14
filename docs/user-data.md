@@ -1,28 +1,25 @@
 # User data (Firestore) & the Zustand store
 
-Moved out of CLAUDE.md (2026-10-30) so it's read only when needed. Section numbers (§N) refer to
-the original CLAUDE.md layout.
-
 ## Firestore / User Data
 
 ### Collections — the full picture
 
 ```
-catalog/{game}/cards/{cardId}          — Shared catalog, admin-write-only (§4, §5)
-catalog_snapshot/{game}/chunks/{n}     — Pre-sharded catalog snapshot for cheap cold reads (§4)
+catalog/{game}/cards/{cardId}          — Shared catalog, admin-write-only (docs/catalog.md)
+catalog_snapshot/{game}/chunks/{n}     — Pre-sharded catalog snapshot for cheap cold reads (docs/catalog.md)
 catalog_meta/{game}                    — { lastBulkSyncAt, brokenImageIds } — resync-vs-admin-edit
-                                          bookkeeping + image-health tracking (§4, §16)
-registry/main                          — Set registry, admin-write-only (§17)
-sync_status/{game|"mtg-new-set-check"} — Last-run status per sync job, admin-write-only (§18)
+                                          bookkeeping + image-health tracking (docs/catalog.md)
+registry/main                          — Set registry, admin-write-only (docs/catalog.md)
+sync_status/{game|"mtg-new-set-check"} — Last-run status per sync job, admin-write-only (docs/catalog.md)
 
 users/{uid}/
   cards/{cardId}        — Card objects (this user's inventory)
   soldCards/{cardId}     — Sold-card records (see "Sold Cards" below) — same shape as Card plus
                             soldDate/soldPrice/soldAt
-  priceHistory/{cardId} — Price history points per card
-  purchases/{id}        — Legacy pack purchase records from the removed Spending page (§16) —
+  priceHistory/{cardId} — retired per-user price history; no longer read or written (shared history: price_history/{game})
+  purchases/{id}        — Legacy pack purchase records from the removed Spending page —
                             no longer read or written
-  collections/{id}      — Personal Collections (§6) — { game, name, cards: [...], createdAt }
+  collections/{id}      — Personal Collections (docs/catalog.md) — { game, name, cards: [...], createdAt }
   value_months/{YYYY-MM} — The collection's value over time: one real snapshot per (local) day,
                             kept a month to a doc (a year of chart = 12 reads):
                             { month, days: { 'DD': { t: [floors], g: { [game]: { [group|'_']:
@@ -50,17 +47,20 @@ signed *itself* in as the admin bot account rather than verifying who was asking
 closed: every one of those routes calls `verifyAdminRequest()` (`lib/firebase/
 verifyAdminRequest.ts`), which checks the caller's own Firebase ID token (sent as `Authorization:
 Bearer <token>`, attached client-side via `lib/firebase/authFetch.ts`'s `adminFetch()`) against
-Firebase's Identity Toolkit REST API and rejects anyone whose uid isn't `ADMIN_UID`. The 5
-`sync/{game}` routes each split their real logic into a sibling `sync.ts` module (`runPokemonSync`
+Firebase's Identity Toolkit REST API and rejects anyone whose uid isn't `ADMIN_UID`. Every
+`sync/{game}` route each split their real logic into a sibling `sync.ts` module (`runPokemonSync`
 etc.) precisely so the cron route can still call it in-process post-CRON_SECRET-check without a
-second, redundant verification — see [§18](#cron-driven-price-sync).
+second, redundant verification — see docs/catalog.md "Cron-Driven Price Sync".
 
 ### Card Object (stored in Firestore)
+
+An abridged view — the real type, with every game and field, is `Card` in `lib/types.ts` (`Game`,
+`Edition`, `Finish` and `Language` live there too).
 
 ```typescript
 {
   id: string           // Firestore document ID (generated client-side)
-  game: 'pokemon' | 'lorcana' | 'riftbound' | 'onepiece' | 'mtg'
+  game: Game           // one of the 12 games (lib/types.ts ALL_GAMES)
   name: string         // Card name (Lorcana includes version: "Mickey - Bob Cratchit")
   set: string          // Human-readable set name (e.g. "Shimmering Skies")
   setCode: string      // Short set code (e.g. "5" for Lorcana, "OGN" for Riftbound)
@@ -82,11 +82,11 @@ second, redundant verification — see [§18](#cron-driven-price-sync).
   group?: string          // user-defined group label (e.g. "Alex & Brother's Cards") — drives
                           // Portfolio's hidden-groups filter feature
   priceLocked?: boolean   // retired — the old "Manual 🔒" price; ignored, cleared when the card is edited
-  rarity?: string         // from the catalog at add time; Pokemon catalog cards don't carry one
+  rarity?: string         // from the catalog at add time (a few Pokémon cards have none)
   nexus?: boolean         // Riftbound only — user-flagged Nexus Night promo-foil variant
-  edition?: 'unlimited' | 'shadowless' | '1st'   // Pokémon printing — §7 Editions & Finishes
-  finish?: 'normal' | 'holofoil' | 'reverse'
-  language?: 'en' | 'ja'  // Pokémon only — 'ja' = from the Japanese catalog (§7)
+  edition?: Edition      // a printing for PRINTING_GAMES (Pokémon, Yu-Gi-Oh!, Flesh and Blood)
+  finish?: Finish
+  language?: 'en' | 'ja'  // Pokémon only — 'ja' = from the Japanese catalog (docs/individualgames/pokemon.md)
 }
 ```
 
@@ -102,7 +102,7 @@ A card sold out of Inventory moves to `users/{uid}/soldCards/{cardId}` (`SoldPag
 `soldDate`/`soldPrice`/`soldAt`, so P&L on a sale is still computable later. `lib/firebase/db.ts`
 exports `loadSoldCards`/`saveSoldCard`/`deleteSoldCard`; a sold card can be restored back into
 active inventory (calls the same `addCard` path AddCardDialog uses, deliberately *not* treated
-as a "new card unlock" — see the CardUnlockToast note under [§20](#zustand-store)).
+as a "new card unlock" — see "Card Unlocked" celebration under [Zustand Store](#zustand-store)).
 
 **Loaded on first need (2026-11-30), not at sign-in:** `lib/soldCards.ts` `ensureSoldCards` /
 `useSoldCards(uid, when)` — the Sold page, Portfolio while "include sold" is on, and the delete-account
@@ -202,7 +202,7 @@ older save missing a field) gets filled in from the first signed-in device.
 ```typescript
 {
   cards: Card[]              // all user's cards, loaded from Firestore on login
-  soldCards: SoldCard[]      // see "Sold Cards" in §19
+  soldCards: SoldCard[]      // see "Sold Cards" above
   priceHistory: PriceHistory[]
   activeGame: Game           // selected game filter
   lastPriceRefresh: string | null
@@ -235,7 +235,7 @@ apiId-then-set+number identity rules the Cardex uses; deliberately checked again
 alone, not the catalog, so it fires for a manually-typed card in an unregistered set too). If so,
 `pushCardUnlock()` queues a celebration toast; the component renders only the front of that
 queue so a burst of adds during a big unboxing session shows one celebration at a time. Restoring
-a card from Sold (§19) reuses the same `addCard` path but is deliberately not treated as a new
+a card from Sold (above) reuses the same `addCard` path but is deliberately not treated as a new
 unlock. Clicking the toast deep-links to that card's Cardex set.
 
 ### Data Loading on Login
