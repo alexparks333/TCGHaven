@@ -99,10 +99,6 @@ The web app's `tsconfig.json` excludes `ios/`; `.vercelignore` keeps it out of V
 
 ## Status & plan
 
-_Last updated 2026-11-04. Pick up here when the new MacBook arrives (~2026-11-06)._
-
----
-
 ### The plan in one paragraph
 
 TCGHaven goes in the App Store as a **Capacitor** app: a native iPhone shell (built in **Xcode**)
@@ -114,82 +110,25 @@ was tried and dropped on 2026-11-04 (not needed for a web app).
 
 ---
 
-### ✅ Done (2026-11-04)
+### Where it stands
 
-**App Store requirements on the website** (all live on www.tcghaven.org)
-- **Delete account** (Apple rule 5.1.1) — Settings ⚙️ → Delete account. Two factors: an emailed
-  confirmation link (same device, within an hour) **and** the password / Google sign-in again.
-  The Owner account can't be deleted from the app. Firestore rules deployed. Firebase
-  "Email link (passwordless sign-in)" switched on.
-- **Privacy policy** — `/privacy` (public), contact **support@tcghaven.org**, linked from Settings.
+**v1.0 (3) was submitted for App Review on 2026-12-11** — the listing text, screenshots, privacy
+answers and the demo account are in `docs/app-store-listing.md`. Already done and live: delete
+account (5.1.1, with Apple sign-in revoked), the privacy policy, native Google and Apple sign-in,
+universal links (2026-12-05), push notifications (2026-12-06), the card scanner, haptics in the pin
+book and 3D pin view, and the CI deploy gate. The project: Capacitor 8 + Swift Package Manager
+(`capacitor.config.ts`, `ios/`, `ios-shell/` offline page), App ID `com.alexhparks.tcghaven`,
+iPhone only, category Reference.
 
-**The iPhone project** (in this repo, ready for Xcode — nothing has been built yet)
-- Capacitor 8 + Swift Package Manager: `capacitor.config.ts`, `ios/`, `ios-shell/` (offline page).
-- App ID **`com.alexhparks.tcghaven`**, name **TCGHaven**, icon (the door artwork) and a parchment
-  launch screen with the door logo.
-- Plugins: haptics, share, app, splash screen, status bar, and `@capacitor-firebase/authentication`
-  for native Google + Apple sign-in (Google SDK only — the Facebook SDK is left out).
-- Firebase: an iOS app is registered in project `tcghaven-85a34`; its `GoogleService-Info.plist` is
-  in the Xcode project, and Google's URL scheme is in `Info.plist`.
-- Export compliance answered in `Info.plist` (standard HTTPS only — no form on every upload).
-
-**The site's side of the app** (`lib/nativeApp.ts` — does nothing in a normal browser)
-- Native Google sign-in in the app (login, sign-up, and the delete-account re-check).
-- Haptics: a tick per page turn in the phone pin book, a tap when a pin opens in 3D.
-- The launch screen comes down as soon as the site has drawn.
-- Share sheet and Sign in with Apple helpers are written, not wired to buttons yet.
-
-**Automatic checks before deploying** (live): every push to main runs `.github/workflows/checks.yml`
-(typecheck, lint, tests, production build); Vercel's Deployment Checks keep a new version off
-www.tcghaven.org until it passes. GitHub CLI (`gh`) is set up on this Mac — install and
-`gh auth login` on the new one.
-
-**Phone pin book fixes** (live): smooth page turns, pins no longer swapping mid-turn — still to be
-confirmed on a real iPhone.
-
----
-
-### ▶️ Day 1 on the new MacBook (in this order)
-
-_2026-11-08: steps 1–2 done on the new Mac (Xcode 27.2; `xcodebuild -runFirstLaunch` was also needed). The app builds for the simulator. Signing team set and Sign in with Apple added (step 3 done). Next: steps 4–5 (Developer Mode, ▶︎ Run). The card scanner is built — see `card-scanner.md` "Trying it"._
-
-1. **Install Xcode** from the Mac App Store (free, ~15 GB+). Open it once, accept the license, and
-   let it install the **iOS** platform (Xcode → Settings → Components).
-2. **Get the project:** `git clone` (or pull) TCGHaven into `~/Developer/TCGHaven`, then copy
-   **`.env.local`** over from this Mac (it's not in git), then:
-   ```bash
-   cd ~/Developer/TCGHaven
-   npm install
-   npx cap sync ios
-   npx cap open ios
-   ```
-3. **In Xcode** (target **App** → **Signing & Capabilities**):
-   - **Team:** pick your Apple Developer team. Leave "Automatically manage signing" on.
-   - **+ Capability → Sign in with Apple.**
-4. **On the iPhone:** Settings → Privacy & Security → **Developer Mode** → on (it restarts), and
-   Settings → Apps → Safari → Advanced → **Web Inspector** → on.
-5. **Plug the iPhone in**, choose it at the top of Xcode, press **▶︎ Run**. TCGHaven installs and
-   opens on the phone.
-6. **Then tell Claude** — it'll test on the real phone (Safari's Develop menu can inspect the app in
-   debug builds): the pin book turn, sign-in, haptics, links, offline page, rotating the phone.
-
----
-
-### 📋 Still to do, after Day 1
+### Still to do
 
 | # | What | Who | Notes |
 |---|---|---|---|
-| 1 | **Test on the real iPhone** — pin book smoothness, everything in step 6 | Claude, with your phone | Fix whatever shows up |
-| 2 | **Sign in with Apple** (required by Apple rule 4.8 because Google sign-in is offered) | Code done 2026-12-02 (below). You: the Apple portal + Firebase steps in [Sign in with Apple](#sign-in-with-apple) | Then Claude flips `APPLE_SIGN_IN_READY` and tests it |
-| 3 | **Universal links** — www.tcghaven.org links open the app | ✅ Code done 2026-12-05; works after the next app build | `app/.well-known/apple-app-site-association/route.ts` (Team ID `HCW6466X45`; API, staff portal, `/__/auth`, `/confirm-delete`, login/sign-up, Premium, Creator Studio and privacy stay in Safari), Associated Domains in `App.entitlements` (`applinks:` + `webcredentials:www.tcghaven.org` — the bare domain 308-redirects to www, which Apple won't follow, so it's left out), `onSiteLink()` in `lib/nativeApp.ts` (ClientWrapper; `/scan` → the scanner). Xcode's automatic signing adds the capability to the App ID on the next build |
-| 4 | **Push notifications** — friend requests + accepted (`docs/push-notifications.md`) | ✅ Done 2026-12-06 | APNs key in Firebase (development + production), `FIREBASE_SERVICE_ACCOUNT` in Vercel, `npx cap sync ios` + a build; a friend request buzzed the owner's iPhone. Later maybe: opt-in price alerts, ticket replies |
-| 5 | **Share sheet buttons** — your profile, Pin Display, friend QR | Claude | `shareLink()` is ready |
-| 6 | **More haptics** — badge unlocks, tier changes, toasts | Claude | `haptic()` is ready |
-| 7 | **Test account deletion end-to-end** | ✅ Done 2026-12-05 | In the app on the owner's iPhone with the throwaway `deletetest@tcghaven.org` (an alias into the owner's inbox — reuse it for the next test): username → 6-character code → password → deleted. **Never** delete `review@tcghaven.org` (App Review's demo account, filled with cards) or a real account |
-| 8 | **Full-size app icon** | You | The door artwork at **1024 × 1024 or bigger** — the current icon is the 512 px one scaled up and looks slightly soft |
-| 9 | **App Store Connect listing** — text drafted 2026-12-06: `docs/app-store-listing.md` | You (Claude drafts the text) | App record (name, bundle ID `com.alexhparks.tcghaven`), description, keywords, category, age rating, privacy answers (email, name, collection data, user ID; no tracking, no ads), support URL, privacy URL `https://www.tcghaven.org/privacy`, screenshots |
-| 10 | **Demo account for App Review** | You | Sign-up is open, but give reviewers a ready-made **email + password** account with some cards in it (entered in App Store Connect → App Review Information). In the app, Delete account needs only the password again (no email), so the reviewer can test it — make a fresh demo account if they delete it |
-| 11 | **TestFlight → submit for review** | You (Xcode → Product → Archive → Distribute) | |
+| 1 | **Share sheet buttons** — your profile, Pin Display, friend QR | Claude | `shareLink()` in `lib/nativeApp.ts` is ready, not wired to any button yet |
+| 2 | **More haptics** — badge unlocks, tier changes, toasts | Claude | `haptic()` is ready; used only by the pin book and the 3D pin view today |
+| 3 | **Full-size app icon** | You | The door artwork at **1024 × 1024 or bigger** — the current icon is the 512 px one scaled up and looks slightly soft |
+| 4 | **Home-screen name** | Claude, in the next build | Still "TCGHaven": change `CFBundleDisplayName` in `ios/App/App/Info.plist` to "TCG Haven" (docs/app-store-listing.md) |
+| 5 | **Answer App Review** if it comes back with questions | You + Claude | Never delete `review@tcghaven.org` (App Review's demo account, filled with cards). Test account deletion with the throwaway `deletetest@tcghaven.org` |
 
 ### Sign in with Apple
 
@@ -236,7 +175,8 @@ Firebase and 1Password.
 
 - ~~iPad?~~ **Decided 2026-12-05: iPhone only for v1** (`TARGETED_DEVICE_FAMILY = 1`). iPads can still run the iPhone version. Was: the project allowed iPad too. Keeping it means iPad screenshots for the listing
   and review on an iPad. iPhone-only for v1 is simpler (Xcode → General → Supported Destinations).
-- **Push notifications:** which events notify, and can people turn each one off?
+- **Push notifications:** which further events notify (price alerts, ticket replies), and can people
+  turn each one off?
 - ~~Store category~~ **Decided 2026-12-05: Reference.**
 - **Deleting an account in the app (2026-12-05):** type your username, type back a random 6-character code, sign in once more, deleted — no email (the emailed link opens in Safari, which can't see the app's request, and App Review can't open a demo inbox). The website keeps the email + sign-in (`components/account/DeleteAccount.tsx`).
 
@@ -246,7 +186,7 @@ Firebase and 1Password.
   sign-in, haptics, share and push are our answer — keep the native features real.
 - Capacitor's docs call loading a live URL (`server.url`) "not intended for production". Plenty of
   store apps ship this way; the practical risk is the same rule-4.2 point above.
-- App Review needs a demo account (step 10), even with open sign-up.
+- App Review needs a demo account (`review@tcghaven.org`), even with open sign-up.
 
 ### Cleanup (optional)
 
