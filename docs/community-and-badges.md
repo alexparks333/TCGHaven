@@ -598,7 +598,14 @@ tooltip/zoom prices), view-only zoom, and it never touches the URL (no ?game=&se
   the Haven's Cardex tab tags a tile added in the last 10 days (`isNewCard()` / `NEW_CARD_DAYS` in
   ProfilePage.tsx — the Owner chose time-based over "seen by you", so nothing is tracked per visitor),
   with a "New n" chip after the game chips to show only those. Cards with no `createdAt` (very old)
-  are never New; a friend's copy gains the dates the next time they open the app. Rules (`shared_cardex`, `shared_badges`): readable by the owner, by any signed-in user while
+  are never New; a friend's copy gains the dates the next time they open the app.
+- **"New cards" dot** (2026-12-13): a small green dot on a friend's photo in the Friends lists
+  (`FriendAvatar` — sidebar, popup, /friends; the sidebar puts dotted friends first) while they've
+  added a card in the last 10 days that's newer than your last visit to their Haven. No count. Their
+  app keeps `profiles/{uid}.newestCard` (ms, FriendsProvider; allowed by firestore.rules); your visits
+  are private, `users/{uid}/private/havenVisits = { friendUid: ms }`. Just opening their Haven clears
+  it (ProfilePage → `markHavenVisited`). Friends' profiles are read once a session, so a card they add
+  while your app is open shows its dot after a reopen. Rules (`shared_cardex`, `shared_badges`): readable by the owner, by any signed-in user while
   the profile's setting is true (Everyone), and always by accepted friends (`isFriendOf`). Before
   2026-11-16 switching Cardex off deleted the copy and stopped updating it. One doc (~150 bytes/card, so the
   1MiB limit is ~6k distinct inventory rows — chunk it if someone gets close).

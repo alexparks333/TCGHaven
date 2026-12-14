@@ -55,6 +55,9 @@ export interface Profile {
   /** The Pin Museum's scene (lib/galleryScenes.ts); absent = the Haven Gallery */
   galleryScene?: string
   friendCount?: number  // how many accepted friends — kept by the owner's own app (FriendsProvider), so visitors see the number, never the list
+  /** When their newest card was added (ms) — kept by their own app (FriendsProvider), so a friend's
+   *  Friends list can show a "new cards" dot without loading their cards (2026-12-13) */
+  newestCard?: number
 }
 
 function toSpots(v: unknown, n: number): string[] {
@@ -102,6 +105,7 @@ export function toProfile(uid: string, d: Record<string, unknown> | undefined): 
     bannerPins: toBannerPins(d.bannerPins),
     ...(typeof d.galleryScene === 'string' && d.galleryScene && { galleryScene: d.galleryScene.slice(0, 40) }),
     ...(typeof d.friendCount === 'number' && { friendCount: d.friendCount }),
+    ...(typeof d.newestCard === 'number' && { newestCard: d.newestCard }),
   }
 }
 
@@ -285,6 +289,24 @@ export async function searchProfiles(term: string, me: string): Promise<Profile[
 /** Your number of accepted friends, on your profile for visitors to see (FriendsProvider keeps it current) */
 export async function updateFriendCount(uid: string, friendCount: number): Promise<void> {
   await updateDoc(doc(db, 'profiles', uid), { friendCount, updatedAt: serverTimestamp() })
+}
+
+/** When your newest card was added (ms), on your profile — friends' "new cards" dot reads it. */
+export async function updateNewestCard(uid: string, newestCard: number): Promise<void> {
+  await updateDoc(doc(db, 'profiles', uid), { newestCard, updatedAt: serverTimestamp() })
+}
+
+// "New cards" dots (2026-12-13): when you last opened each friend's Haven — private to you,
+// users/{uid}/private/havenVisits = { [friendUid]: ms }. A friend's dot shows while their newest
+// card (profiles.newestCard) is under 10 days old and newer than your last visit.
+export const NEW_CARD_DAYS = 10
+export function watchHavenVisits(uid: string, onChange: (visits: Record<string, number>) => void): () => void {
+  return onSnapshot(doc(db, 'users', uid, 'private', 'havenVisits'),
+    (snap) => onChange((snap.data() as Record<string, number> | undefined) ?? {}),
+    (e) => console.error('Haven visits listener failed:', e))
+}
+export async function saveHavenVisit(uid: string, friendUid: string, at: number): Promise<void> {
+  await setDoc(doc(db, 'users', uid, 'private', 'havenVisits'), { [friendUid]: at }, { merge: true })
 }
 
 /** Saves what the user curates on their profile: bio, what friends can see, and the pins on display. */

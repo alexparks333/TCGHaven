@@ -13,6 +13,7 @@ import { AuthGuard } from '@/components/auth/AuthGuard'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { useFriends, type FriendEntry } from '@/components/friends/FriendsProvider'
 import { Avatar } from '@/components/friends/Avatar'
+import { FriendAvatar } from '@/components/friends/FriendAvatar'
 import { SentRequestsDialog } from '@/components/friends/SentRequestsDialog'
 import {
   searchProfiles, profilePath, sendFriendRequest, acceptFriendRequest, removeFriendship, changeUsername,
@@ -367,7 +368,7 @@ function FriendCard({ entry: e, highlighted }: { entry: FriendEntry; highlighted
     >
       {/* The whole card opens their profile; the ⋯ menu sits above this link */}
       <Link href={profilePath(e.uid, e.profile?.username)} className="absolute inset-0 rounded-2xl" aria-label={`View ${e.profile?.displayName ?? 'friend'}'s profile`} />
-      <Avatar seed={e.uid} name={e.profile?.displayName ?? ''} photoURL={e.profile?.photoURL} size={52} />
+      <FriendAvatar uid={e.uid} name={e.profile?.displayName ?? ''} photoURL={e.profile?.photoURL} size={52} />
       <div className="min-w-0 flex-1 pointer-events-none">
         <div className="text-sm font-bold text-ink truncate">{e.profile?.displayName ?? <span className="inline-block w-24 h-3 rounded bg-slate-800 animate-pulse" />}</div>
         {e.profile?.username && <div className="text-xs text-slate-500 truncate">@{e.profile.username}</div>}

@@ -5,6 +5,7 @@ import { UserPlus, Users, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useFriends, type FriendsTab } from './FriendsProvider'
 import { Avatar } from './Avatar'
+import { FriendAvatar } from './FriendAvatar'
 import { TitleTag } from '@/components/premium/TitleTag'
 
 const SHOWN = 4
@@ -14,10 +15,11 @@ const SHOWN = 4
 // (FriendsDialog); the card itself — its header or the space around those — goes to the full
 // /friends page.
 export function FriendsSidebarSection() {
-  const { friends, incoming, ready, openFriends } = useFriends()
+  const { friends, incoming, ready, openFriends, hasNewCards } = useFriends()
   const router = useRouter()
   const onPage = usePathname() === '/friends'
-  const shown = friends.slice(0, SHOWN)
+  // Friends with new cards you haven't checked (the dot) first, so they're among the few shown
+  const shown = [...friends].sort((a, b) => Number(hasNewCards(b.uid)) - Number(hasNewCards(a.uid))).slice(0, SHOWN)
 
   // Inner controls open the popup without also triggering the card's own navigation.
   const popup = (tab: FriendsTab, focus?: string) => (e: React.MouseEvent) => {
@@ -98,7 +100,7 @@ export function FriendsSidebarSection() {
               onClick={popup('friends', e.uid)}
               className="w-full flex items-center gap-2.5 px-1.5 py-1 rounded-lg hover:bg-slate-800/60 transition-colors text-left"
             >
-              <Avatar seed={e.uid} name={e.profile?.displayName ?? ''} photoURL={e.profile?.photoURL} size={26} />
+              <FriendAvatar uid={e.uid} name={e.profile?.displayName ?? ''} photoURL={e.profile?.photoURL} size={26} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5 min-w-0">
                   <span className="text-xs font-semibold text-ink truncate">{e.profile?.displayName ?? '…'}</span>

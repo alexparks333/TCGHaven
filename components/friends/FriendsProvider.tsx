@@ -9,6 +9,7 @@ import { useJoinedCreatorBooks, communityOfSet } from '@/lib/creatorShelf'
 import { recordAchievement } from '@/lib/communities'
 import {
   ensureProfile, getProfile, watchFriendships, otherUid, updateFriendCount, DEFAULT_PRIVACY, toPinDisplay, readSharedCardexRaw, writeSharedCardex, toSharedCards,
+  updateNewestCard, watchHavenVisits, saveHavenVisit, NEW_CARD_DAYS,
   type Friendship, type Profile,
 } from '@/lib/firebase/friends'
 import { watchBlocked, blockUser, unblockUser } from '@/lib/firebase/blocks'
@@ -43,6 +44,10 @@ interface FriendsContextValue {
   blocked: Set<string>
   block: (uid: string, username: string) => Promise<void>
   unblock: (uid: string) => Promise<void>
+  // "New cards" dot on a friend in your Friends lists: they've added cards (last 10 days) since you
+  // last opened their Haven. Opening their Haven clears it (ProfilePage → markHavenVisited).
+  hasNewCards: (uid: string) => boolean
+  markHavenVisited: (uid: string) => void
 }
 
 const FriendsContext = createContext<FriendsContextValue | null>(null)
@@ -88,6 +93,20 @@ export function FriendsProvider({ children }: { children: React.ReactNode }) {
       .catch((e) => console.error('Saving your friend count failed:', e))
   }, [user, me, listed, friendTotal])
 
+  // When you last opened each friend's Haven (users/{uid}/private/havenVisits), for the "new cards" dots
+  const [visits, setVisits] = useState<Record<string, number>>({})
+  useEffect(() => {
+    setVisits({})
+    if (!user) return
+    return watchHavenVisits(user.uid, setVisits)
+  }, [user])
+  const markHavenVisited = useCallback((them: string) => {
+    if (!user) return
+    const at = Date.now()
+    setVisits((v) => ({ ...v, [them]: at }))
+    saveHavenVisit(user.uid, them, at).catch((e) => console.error('Saving your Haven visit failed:', e))
+  }, [user])
+
   const cacheProfile = useCallback((p: Profile) => {
     requested.current.add(p.uid)
     setProfiles((prev) => (prev.get(p.uid) === p ? prev : new Map(prev).set(p.uid, p)))
@@ -131,6 +150,16 @@ export function FriendsProvider({ children }: { children: React.ReactNode }) {
     }, 1500)
     return () => { cancelled = true; clearTimeout(t) }
   }, [user, sharing, cards, dataLoading])
+
+  // Your newest card's added time on your profile (profiles/{uid}.newestCard) — your friends' "new
+  // cards" dot reads it. Written only once the inventory has loaded, and only when it changed.
+  const newestCard = useMemo(() => cards.reduce((m, c) => Math.max(m, Date.parse(c.createdAt ?? '') || 0), 0), [cards])
+  useEffect(() => {
+    if (!user || !me || dataLoading || !newestCard || me.newestCard === newestCard) return
+    updateNewestCard(user.uid, newestCard)
+      .then(() => setMe((m) => (m ? { ...m, newestCard } : m)))
+      .catch((e) => console.error('Saving your newest card failed:', e))
+  }, [user, me, dataLoading, newestCard])
 
   // Haven Badges (lib/badges.ts): recomputed whenever the collection changes; anything newly earned
   // is saved to shared_badges/{uid} (earned badges are kept for good). Skips writes when unchanged.
@@ -226,8 +255,13 @@ export function FriendsProvider({ children }: { children: React.ReactNode }) {
       blocked,
       block: async (them, username) => { if (uid) await blockUser(uid, them, username) },
       unblock: async (them) => { if (uid) await unblockUser(uid, them) },
+      hasNewCards: (them) => {
+        const at = profiles.get(them)?.newestCard ?? 0
+        return at > 0 && Date.now() - at < NEW_CARD_DAYS * 86_400_000 && at > (visits[them] ?? 0)
+      },
+      markHavenVisited,
     }
-  }, [user, me, all, blocked, profiles, ready, myBadges, open, tab, focusUid, cacheProfile])
+  }, [user, me, all, blocked, profiles, ready, myBadges, open, tab, focusUid, cacheProfile, visits, markHavenVisited])
 
   return <FriendsContext.Provider value={value}>{children}</FriendsContext.Provider>
 }

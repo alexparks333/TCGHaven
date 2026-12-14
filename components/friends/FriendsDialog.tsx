@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { useFriends, type FriendsTab, type FriendEntry } from './FriendsProvider'
 import { Avatar } from './Avatar'
+import { FriendAvatar } from './FriendAvatar'
 import { VisitHavenButton } from './VisitHavenButton'
 import { ReportDialog } from './ReportBlock'
 import dynamic from 'next/dynamic'
@@ -315,7 +316,7 @@ function FriendBadge({ entry: e, highlighted, run, busy }: {
         highlighted ? 'border-violet-600' : 'border-slate-800',
       )}
     >
-      <Avatar seed={e.uid} name={e.profile?.displayName ?? ''} photoURL={e.profile?.photoURL} size={44} />
+      <FriendAvatar uid={e.uid} name={e.profile?.displayName ?? ''} photoURL={e.profile?.photoURL} size={44} />
       <div className="min-w-0 flex-1">
         <div className="text-sm font-bold text-ink truncate">{e.profile?.displayName ?? <span className="inline-block w-24 h-3 rounded bg-slate-800 animate-pulse" />}</div>
         {e.profile?.username && <div className="text-xs text-slate-500 truncate">@{e.profile.username}</div>}

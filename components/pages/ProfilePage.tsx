@@ -80,7 +80,7 @@ function NotFound() {
 
 function ProfileBody({ uid, viaUsername }: { uid?: string; viaUsername?: string }) {
   const { user } = useAuth()
-  const { me, setMe, byUid, blocked } = useFriends()
+  const { me, setMe, byUid, blocked, markHavenVisited, cacheProfile } = useFriends()
   const isMe = !uid || uid === user?.uid
   const [other, setOther] = useState<Profile | null | undefined>(undefined)
 
@@ -96,6 +96,16 @@ function ProfileBody({ uid, viaUsername }: { uid?: string; viaUsername?: string 
   }, [uid, isMe])
 
   const profile = isMe ? me : other
+
+  // Opening a friend's Haven clears their "new cards" dot in your Friends lists (FriendsProvider) —
+  // just opening it, whether or not you look at the cards. Their fresh profile goes into the
+  // Friends lists too, so the dot reads their latest newest card.
+  const visitedFriend = !isMe && other && byUid.get(other.uid)?.status === 'accepted' ? other : null
+  useEffect(() => {
+    if (!visitedFriend) return
+    cacheProfile(visitedFriend)
+    markHavenVisited(visitedFriend.uid)
+  }, [visitedFriend, cacheProfile, markHavenVisited])
 
   // Opened by a username they've since changed: show their current one in the address bar.
   useEffect(() => {

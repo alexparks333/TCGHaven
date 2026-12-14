@@ -360,7 +360,7 @@ service cloud.firestore {
         && request.resource.data.photoURL == '';
       allow create, update: if signedIn() && request.auth.uid == uid && notBanned()
         && request.resource.data.uid == uid
-        && request.resource.data.keys().hasOnly(['uid', 'username', 'previousUsernames', 'displayName', 'displayNameLower', 'photoURL', 'bio', 'privacy', 'pinDisplay', 'bannerPins', 'galleryScene', 'friendCount', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'username', 'previousUsernames', 'displayName', 'displayNameLower', 'photoURL', 'bio', 'privacy', 'pinDisplay', 'bannerPins', 'galleryScene', 'friendCount', 'newestCard', 'createdAt', 'updatedAt'])
         && (!('previousUsernames' in request.resource.data) || (request.resource.data.previousUsernames is list && request.resource.data.previousUsernames.size() <= 3))
         && (!('bio' in request.resource.data) || (request.resource.data.bio is string && request.resource.data.bio.size() <= 160))
         && (!('privacy' in request.resource.data) || request.resource.data.privacy.keys().hasOnly(['cardex', 'badges', 'friends']))
@@ -369,6 +369,8 @@ service cloud.firestore {
         && (!('galleryScene' in request.resource.data) || (request.resource.data.galleryScene is string && request.resource.data.galleryScene.size() <= 40))
         // how many friends they have — kept by their own app so a visitor sees the number (the friendships themselves stay private)
         && (!('friendCount' in request.resource.data) || (request.resource.data.friendCount is int && request.resource.data.friendCount >= 0 && request.resource.data.friendCount <= 100000))
+        // when their newest card was added (ms) — kept by their own app for friends' "new cards" dot (2026-12-13)
+        && (!('newestCard' in request.resource.data) || (request.resource.data.newestCard is int && request.resource.data.newestCard >= 0))
         && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid
         // Photo-banned by staff: no photo until it's lifted
         && (!photoBanned(uid) || request.resource.data.get('photoURL', '') == '');
