@@ -194,7 +194,7 @@ needed — anything in inventory with an unrecognized set name appears here auto
 ### Per-Game Rarity Toggle Filter
 
 Inside a set, `CardexPage.tsx` renders a row of rarity pills (e.g. "Common", "Illustration Rare",
-"Overnumbered Signature") that hide/show cards of that rarity — **wired up for all 12 games**
+"Overnumbered Signature") that hide/show cards of that rarity — **wired up for every game**
 (`RARITY_TOGGLE_GAMES`). Adding each game was also a live-data check of its rarity list, which found
 real gaps (Lorcana's `Iconic`, One Piece's `TR`, Magic's missing sort weights) — always read the
 rarities from live data, never from memory.

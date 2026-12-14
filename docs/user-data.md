@@ -60,7 +60,7 @@ An abridged view — the real type, with every game and field, is `Card` in `lib
 ```typescript
 {
   id: string           // Firestore document ID (generated client-side)
-  game: Game           // one of the 12 games (lib/types.ts ALL_GAMES)
+  game: Game           // one of lib/types.ts ALL_GAMES
   name: string         // Card name (Lorcana includes version: "Mickey - Bob Cratchit")
   set: string          // Human-readable set name (e.g. "Shimmering Skies")
   setCode: string      // Short set code (e.g. "5" for Lorcana, "OGN" for Riftbound)
