@@ -1,8 +1,5 @@
 # Friends, profiles, Haven Badges, the pin book & the Relief Studio
 
-Moved out of CLAUDE.md (2026-10-30) so it's read only when needed. Section numbers (§N) refer to
-the original CLAUDE.md layout.
-
 ## Friends (2026-10-26)
 
 The first community feature (Creators/Communities come next). `lib/firebase/friends.ts` +
