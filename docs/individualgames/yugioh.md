@@ -170,7 +170,11 @@ the scorecard). They are stored and shown as TCGplayer's full names — Yu-Gi-Oh
 **Fetch** (`fetchTcgplayerYugioh()` in `scripts/lib/catalog-sync.mjs`): `tcgcsv.com/tcgplayer/2/groups`,
 then each group's `ProductsAndPrices.csv`, 16 at a time, 3 attempts each, with an honest User-Agent
 (rule 28). CSVs are parsed by header name (`parseCsv()`), rows grouped into products by
-`productsFromRows()` (one row per product × price sub-type).
+`productsFromRows()` (one row per product × price sub-type). A card product's TCGplayer extended data
+carries `Number`, `Rarity`, `Attribute`, `Card Type`, `Description` (the full card text),
+`MonsterType`, `Attack`, `Defense`, `LinkRating` and `LinkArrows`; sealed products have no `Number`.
+YGOPRODeck's terms ask clients to cache its data and not hotlink its images — the source report reads
+it once per run and no YGOPRODeck image is ever shown.
 
 **Build** (`buildYugiohCatalog()`, pure): for every group that isn't Speed Duel / Rush Duel and didn't
 fail to download, every product with a printed number (sealed products have none) that passes
@@ -275,7 +279,8 @@ Supported (`lib/scan/scanMatch.ts`):
 - `readClues()` reads the set code **anywhere** on the card (`ygoCodes`; pattern `XXXX-EN001`,
   `LOB-001`, `LOB-E001`; O read as 0), because it sits under the art, not along the bottom.
 - The name is along the top (`NAME_ON_TOP`); "ATK/", "DEF/", "[Spell Card]" mark the game
-  (`yugiohWords` → `gameHints`); attribute words (DARK, LIGHT) aren't names.
+  (`yugiohWords` → `gameHints`); attribute words (DARK, LIGHT) and card-type banners aren't names
+  (`NOT_A_NAME`).
 - A code hit offers every card with that code (score 60). **Rarity versions share a code and tie** —
   the picture AI (`lib/scan/decide.ts`) or the person picks. The scan review's Finish row offers the
   editions ("1st Edition" / "Unlimited" / "Limited Edition", `lib/scan/server.ts` `printingsOf()`);

@@ -2,7 +2,7 @@
 
 _Written 2026-11-10 (5 games then); since then Yu-Gi-Oh! and the six shared-engine games were added
 with it. Updated 2026-12-13: every game now starts with its case study in `docs/individualgames/`.
-Appendix A keeps the Yu-Gi-Oh! research as a worked example of Phase 0._
+`docs/individualgames/yugioh.md` is the worked example of Phase 0's research._
 
 > **Every game starts with its own case study (2026-12-13).** Before any code, write
 > `docs/individualgames/{key}.md` from `docs/individualgames/_TEMPLATE.md` — how the game works (its
@@ -48,7 +48,6 @@ log against.
 9. [Docs](#phase-9)
 10. [Release, watch, and roll back](#phase-10)
 
-- [Appendix A — Yu-Gi-Oh! research (2026-11-10)](#appendix-a)
 - [Appendix B — Commands cheat-sheet](#appendix-b)
 
 ---
@@ -94,7 +93,7 @@ Ask these with the AskUserQuestion tool, one screen, recommended option first:
 | D4 | **What's in the catalog** | singles only (recommended); exclude sealed product, accessories, code cards, oversized cards |
 | D5 | **One card per printing?** | yes (recommended, like Magic and One Piece): each set code + rarity + art is its own card |
 | D6 | **Editions / finishes** | which TCGplayer sub-types become printings (e.g. 1st Edition / Unlimited / Limited) — see Phase 6 |
-| D7 | **Secondary (check) source** | a second, independent card list to verify against — for Yu-Gi-Oh!, YGOPRODeck (Appendix A) |
+| D7 | **Secondary (check) source** | a second, independent card list to verify against — for Yu-Gi-Oh!, YGOPRODeck (`docs/individualgames/yugioh.md`) |
 | D8 | **Cardex grouping** | automatic (by set type / series / code prefix — recommended) vs registry-curated (like Lorcana) |
 | D9 | **Firestore cost** | the first sync writes one doc per card (Yu-Gi-Oh!: tens of thousands). Fine on Blaze; check the plan first |
 | D10 | **Sync schedule** | in the twice-daily cron (`sync-prices.yml`) if the run fits the time budget, or its own daily job like Magic (`sync-mtg.yml`) |
@@ -569,42 +568,6 @@ existing games' real-scan scores are unchanged or better.
 - **A bad card:** hide it in the Admin Catalog (`hidden: true`), never delete — someone may have
   logged it.
 - **Deleting catalog data** needs the owner's explicit OK, every time.
-
----
-
-<a id="appendix-a"></a>
-## Appendix A — Yu-Gi-Oh! research (2026-11-10, read-only, from live tcgcsv data)
-
-| | |
-|---|---|
-| tcgcsv category | **2** — "YuGiOh" |
-| Groups (sets) | **659** — from *The Legend of Blue Eyes White Dragon* (LOB, 2002-03-08) to *Glorious Victors* (GLVI, 2026-12-04, pre-release listing) |
-| Card vs sealed | card products carry a `Number` extended-data field; sealed (displays, boxes) don't — e.g. MAMS: 267 cards, 3 sealed |
-| Card fields (`extendedData`) | `Number`, `Rarity`, `Attribute`, `Card Type`, `Description` (**full card text**), `MonsterType`, `Attack`, `Defense`, `LinkRating`, `LinkArrows` |
-| Number format | `SETCODE-REGION###`, e.g. `MAMS-EN001` (regional: EN, also DE/FR/IT/PT/SP… — decide D3) |
-| Variants | separate **products sharing one number**: e.g. `MAMS-EN001` is "…Phantom Beast", "… (Extended Art)", "… (Starlight Rare)" — each its own card (Phase 6, separate product) |
-| Price sub-types | per product, e.g. MAMS: `1st Edition` (249 rows), `Normal` (3, the sealed). Older sets also have `Unlimited` and `Limited` → `variantPrices` editions |
-| Images | TCGplayer CDN (`tcgplayer-cdn.tcgplayer.com`) — already allowed in `next.config.js` |
-
-**Secondary source (D7) — YGOPRODeck API** (`https://db.ygoprodeck.com/api/v7/cardinfo.php`, free;
-read its terms — it asks clients to cache and not hotlink images): every card with its `card_sets`
-(set code, set name, rarity) — a per-set-code list to check our cards against in Phase 3.
-
-**Scanner notes (Phase 7):**
-- The **name** is printed along the top → add to `NAME_ON_TOP`.
-- The **set code** (`MAMS-EN001`) is printed just **below the artwork on the right** — not along the
-  bottom edge; `readClues()` must look for it anywhere, not only in the bottom band.
-- The bottom-left carries an **8-digit passcode** (the card's game id — same for every printing of
-  that card): a strong check that the *card* is right, while the set code picks the *printing*.
-- `ATK/` `DEF/` / `LINK-` and the attribute icon text are Yu-Gi-Oh!-only layout words → `gameHints()`.
-- Card-type banners (`[Spell Card]`, `[Trap Card]`, `[Dragon/Effect]`) are not names → `NOT_A_NAME`.
-- Rarity versions share a set code → ties on text; the picture (and finish) decide.
-- `Description` (card text) from TCGplayer makes the "every word on the card" signal possible: match
-  the OCR'd effect text against each candidate's text.
-
-**Open questions for the owner (Phase 0):** English only first? Include Speed Duel / Rush Duel? OCG
-(Japanese/Asian) cards — separate catalog later? Duel Terminal / promo sets — all in, through Needs
-Review?
 
 ---
 
