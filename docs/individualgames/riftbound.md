@@ -330,9 +330,11 @@ Supported (`lib/scan/scanMatch.ts`, the Riftbound branch; `riftboundParts()` ind
   the spirit of rule 28's "honest User-Agent" (which is written for tcgcsv). An honest UA, plus a
   test fixture of a saved `__NEXT_DATA__`, would make a layout change obvious in CI rather than in
   the cron.
-- **Hardcoded per-set lists.** `SET_ORDER` (sorting), `SET_NAMES_MAP` (the Rune fallback name) and
-  `TCGCSV_GROUPS` still stop at RAD. Legacy (2027-01-29) will sort last (99) until someone edits
-  them. The effect is cosmetic, but it can be moved to the registry's `releaseDate`.
+- **Per-set lists in code (mostly harmless now).** Sorting: since 2026-12-14 a set `SET_ORDER` doesn't
+  know (Legacy, 2027-01-29) sorts after the known ones by the registry's `releaseDate` — no code
+  change needed. `TCGCSV_GROUPS` is only a bootstrap: the registry's `tcgcsvGroupId` values override
+  and extend it. `SET_NAMES_MAP` is only the Rune name fallback when the gallery has no card of that
+  set yet.
 - **Key collisions drop the product id.** When two TCGplayer products share one key
   (`entry.productId = null`), the card loses graded prices and the stagnant check's live link.
   Logging these would show how many of the 17.8% without an id are collisions rather than true

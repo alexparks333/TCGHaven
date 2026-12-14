@@ -2153,8 +2153,15 @@ export async function downloadRiftbound() {
   useGalleryArtForPhotoless(tcgplayerOnlyCards, all)
   all.push(...tcgplayerOnlyCards)
 
+  // Set order: the sets SET_ORDER knows first, as listed; any newer set (Legacy, Jan 2027) after
+  // them by the registry's release date — so a new set needs no code change (2026-12-14). Undated
+  // unknown codes last.
+  const newerSets = (registry?.riftbound?.sets ?? []).filter((s) => s.setCode && s.releaseDate && SET_ORDER[s.setCode] === undefined)
+    .sort((x, y) => String(x.releaseDate).localeCompare(String(y.releaseDate)))
+  const newerRank = new Map(newerSets.map((s, i) => [s.setCode, 100 + i]))
+  const rankOf = (code) => SET_ORDER[code] ?? newerRank.get(code) ?? 999
   all.sort((a, b) => {
-    const setDiff = (SET_ORDER[a.setCode] ?? 99) - (SET_ORDER[b.setCode] ?? 99)
+    const setDiff = rankOf(a.setCode) - rankOf(b.setCode)
     if (setDiff !== 0) return setDiff
     const aNum = parseInt(a.number, 10)
     const bNum = parseInt(b.number, 10)

@@ -79,8 +79,8 @@ fixed yet — each is a decision or a small project of its own.
   still on a GitHub schedule while the main sync moved to Vercel Cron.
 - **Lorcana:** ~~duplicates~~ fixed 2026-12-14 (exact product-id dedup, main-set hold, 43 hidden);
   still no source report or planner test.
-- **Riftbound:** no source report; the gallery scrape has no saved-page test; the hard-coded set lists
-  stop at Radiance (Legacy is out 2027-01-29); 65 rarity overrides hint at a sync pattern to fix.
+- **Riftbound:** no source report; the gallery scrape has no saved-page test; 65 rarity overrides
+  hint at a sync pattern to fix. (New sets now sort by the registry's release date — 2026-12-14.)
 - **Gundam:** 7 cards over $2,000 from single sales — consider a sanity cap or median.
 - **Flesh and Blood:** the headline price is Unlimited; price history keeps only Rainbow for 119 cards.
 - **Palworld:** the 162 BP01 2nd Edition cards are all unpriced.
