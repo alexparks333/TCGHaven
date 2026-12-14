@@ -2560,7 +2560,9 @@ export async function planMlp() {
   }
   const snap = await getDocs(collection(db, 'catalog', 'mlp', 'cards'))
   const existing = new Map(snap.docs.map((d) => [d.id, d.data()]))
-  const built = buildMlpCatalog(pages, { existing })
+  // PriceCharting's names for the cards Kayou leaves nameless (written by pricecharting-sync.mjs)
+  const names = await getDoc(doc(db, 'graded_prices', 'mlp')).then((d) => JSON.parse(d.data()?.mlpNames ?? '{}')).catch(() => ({}))
+  const built = buildMlpCatalog(pages, { existing, names })
   const r = built.report
   console.log(`   Kayou: ${r.pages} MLP sets · ${built.cards.length} cards · ${r.newCards} new · ${r.existingCards} existing (kept as they are)` +
     `${r.noName.length ? ` · ${r.noName.length} without a name on Kayou's site (shown by code)` : ''}${failed.length ? ` · ${failed.length} known sets failed: ${failed.join(', ')}` : ''}`)

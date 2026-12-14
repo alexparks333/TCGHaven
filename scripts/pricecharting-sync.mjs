@@ -44,6 +44,7 @@ const { ensureSignedIn, getCatalogDb } = await import('./lib/catalog-sync.mjs')
 const { readCompressedSnapshot } = await import('./lib/snapshot-codec.mjs')
 const { parsePcCsv, pickByTcgId, matchCatalog, applyManualLinks, suggestLinks, backupMatch, validateBackup, backupAllowed, ungradedPrices } = await import('./lib/pricecharting.mjs')
 const { wantsPriceChartingPrice } = await import('./lib/stagnant.mjs')
+const { matchPriceCharting } = await import('./lib/kayou-mlp.mjs')
 const { buildGradedHistory, GRADED_HISTORY_COLLECTION } = await import('./lib/graded-history.mjs')
 const { encodePriceMap, dayDocId } = await import('./lib/price-history.mjs')
 const { doc, getDoc, setDoc, writeBatch, serverTimestamp, Bytes } = await import('firebase/firestore')
@@ -73,7 +74,7 @@ if (only?.some((k) => !CATALOGS.includes(k))) {
 // lorcana-cards / star-wars-cards / digimon-cards: not on the download page either, but real lists
 // (probed 2026-11-18). An unknown slug returns the video-game list — rejected below.
 const CATEGORIES = ['pokemon-cards', 'magic-cards', 'yugioh-cards', 'one-piece-cards', 'other-tcg-cards',
-  'lorcana-cards', 'star-wars-cards', 'digimon-cards']
+  'lorcana-cards', 'star-wars-cards', 'digimon-cards', 'other-cards']
 const csvUrl = (token, category) =>
   `https://www.pricecharting.com/price-guide/download-custom?t=${encodeURIComponent(token)}&category=${encodeURIComponent(category)}`
 
@@ -180,7 +181,9 @@ async function main() {
         imageUrl: c.imageUrl, tcgProductId: c.tcgProductId, hidden: c.hidden,
         // for ungradedPrices(): which cards nothing else prices (stagnant.mjs)
         marketPrice: c.marketPrice, marketPriceFoil: c.marketPriceFoil, lowPriceNM: c.lowPriceNM, lowPriceNMFoil: c.lowPriceNMFoil,
-        variantPrices: c.variantPrices, priceSource: c.priceSource, source: c.source }))
+        variantPrices: c.variantPrices, priceSource: c.priceSource, source: c.source,
+        // Kayou My Little Pony's matcher (kayou-mlp.mjs matchPriceCharting) tells Shining / parallel cards apart
+        variant: c.variant, needsName: c.needsName }))
       matchedBy[key] = matchCatalog(snap.cards, byTcg)
       for (const e of matchedBy[key].entries) pricedById.add(`${key}:${e.id}`)
       linksBy[key] = d
@@ -221,7 +224,18 @@ async function main() {
       const entries = applyManualLinks([...matchedBy[key].entries, ...(backupBy[key] ?? [])], rows, linksBy[key].links, linksBy[key].blocked)
       // Stagnant cards' raw price from PriceCharting's ungraded price — the catalog sync applies it
       // (stagnant.mjs livePriceFromPriceCharting). docs/catalog.md "Stagnant prices".
-      const raw = ungradedPrices(slimCards[key], rows, entries, linksBy[key].links, linksBy[key].blocked, wantsPriceChartingPrice)
+      // Kayou My Little Pony: its PriceCharting rows have no TCGplayer id, so its own matcher pairs them
+      // (console + printed number — kayou-mlp.mjs matchPriceCharting); staff links still win
+      let links = linksBy[key].links
+      let mlpNames = null
+      if (key === 'mlp') {
+        const m = matchPriceCharting(slimCards[key], rows)
+        links = { ...Object.fromEntries(Object.entries(m.links).map(([id, pc]) => [id, { _: pc }])), ...(links ?? {}) }
+        mlpNames = m.names
+        console.log(`   mlp: ${m.report.matched} cards matched to PriceCharting rows (${m.report.rows} MLP rows; ${m.report.ambiguous} ambiguous, ${m.report.noCard} with no card of ours)` +
+          `${m.report.unknownConsole.length ? `; unmapped sets: ${m.report.unknownConsole.join(', ')}` : ''}`)
+      }
+      const raw = ungradedPrices(slimCards[key], rows, entries, links, linksBy[key].blocked, wantsPriceChartingPrice)
       const rawCount = Object.keys(raw).length
       const auto = entries.filter((e) => e.via === 'match').length
       const manual = entries.filter((e) => e.via === 'staff').length
@@ -257,6 +271,8 @@ async function main() {
       await setDoc(metaRef, {
         chunkCount: chunks.length, slot, matched: entries.length, source: 'pricecharting', asOf: serverTimestamp(),
         raw: JSON.stringify(raw), rawCount,
+        // PriceCharting's names for MLP cards Kayou left nameless — downloadMlp() uses them
+        ...(mlpNames ? { mlpNames: JSON.stringify(mlpNames) } : {}),
       })
       console.log(`${line} — written`)
       // Today's graded prices into the kept history (graded-history.mjs). After the prices: a

@@ -1,7 +1,8 @@
 // npm run test:kayou-mlp — the Kayou My Little Pony catalog planner (kayou-mlp.mjs), on small
 // hand-made pages shaped like Kayou's (no copies of Kayou's pages in the repo).
 import assert from 'node:assert/strict'
-import { cleanCode, cardIdOf, numberOf, cleanRarity, monthToDate, setCodeOf, setInfoOf, parseSeriesPage, seriesIdsOf, buildMlpCatalog, MLP_IP_ID } from './kayou-mlp.mjs'
+import { cleanCode, cardIdOf, numberOf, cleanRarity, monthToDate, setCodeOf, setInfoOf, parseSeriesPage, seriesIdsOf, buildMlpCatalog, MLP_IP_ID,
+  tcgKey, feKey, pcCardOf, pcNameOf, matchPriceCharting } from './kayou-mlp.mjs'
 
 // ── Codes ──
 assert.deepEqual(cleanCode('BP01-RR02'), { code: 'BP01-RR02', shining: false, parallel: false })
@@ -93,5 +94,70 @@ assert.equal(again.get('mlp-bp01-c01').imageUrl, 'https://img/old.png')
 assert.equal(again.get('mlp-bp01-rr02').name, 'Fluttershy', 'the real name replaces the placeholder')
 assert.equal(again.get('mlp-bp01-rr02').needsName, false)
 assert.equal(again.get('mlp-bp01-rr02').imageUrl, 'https://img/series-aaaaaaaa/0.png', 'a missing picture is filled in')
+
+// ── PriceCharting ──
+assert.equal(tcgKey('SD01D-SPR03'), 'SD01D-SPR3')
+assert.equal(tcgKey('*BP04-RR04'), 'BP4-RR4', 'zeros dropped on both sides alike')
+assert.equal(tcgKey('TK-07'), 'TK-7')
+assert.equal(tcgKey('SD01-ER09', 'day'), 'SD1-ER9-DAY')
+assert.equal(tcgKey('SD01-ER09-DAY'), 'SD1-ER9-DAY', 'our Day/Night numbers carry the version already')
+assert.equal(feKey('LSR-9'), 'LSR-9')
+assert.equal(feKey('MLPME02-LSR-009'), 'LSR-9')
+assert.equal(feKey('MLPME04-◇ZR-001L5'), '◇ZR-1')
+assert.deepEqual(pcCardOf('Applejack #*BP04-RR04'), { number: 'BP04-RR04', shining: true, version: '', tag: '' })
+assert.equal(pcCardOf('Applejack [Shining] #BP02-CR10').shining, true)
+assert.equal(pcCardOf('Found Scroll [Full Art] #BP01-SPR21').shining, true, 'Fantasy Wonderland calls its Shining events Full Art')
+assert.equal(pcCardOf('Ponyville Street [Day] #SD01-ER09').version, 'day')
+assert.equal(pcNameOf('Rainbow Dash Fan Club [Shining Sapphire Rare] #BP02-SPR16'), 'Rainbow Dash Fan Club')
+{
+  const ours = [
+    { id: 'mlp-bp04-rr04', set: 'BP04', number: 'BP04-RR04', name: 'Applejack' },
+    { id: 'mlp-bp04-rr04-s', set: 'BP04', number: 'BP04-RR04', name: 'Applejack', variant: 'Shining' },
+    { id: 'mlp-sd01-er09', set: 'SD01', number: 'SD01-ER09', name: 'Ponyville Street' },
+    { id: 'mlp-sd01-er09-day-s', set: 'SD01', number: 'SD01-ER09-DAY', name: 'Ponyville Street', variant: 'Shining' },
+    { id: 'mlp-tk-07', set: 'BP04', number: 'TK-07', name: "Rarity's Present" },
+    { id: 'mlp-bp02-cr10-s', set: 'BP02', number: 'BP02-CR10', name: 'BP02-CR10', variant: 'Shining', needsName: true },
+    { id: 'mlp-sd01-er03', set: 'SD01', number: 'SD01-ER03', name: 'Sugarcube Corner' },
+    { id: 'mlp-sd01e-sd01-er03', set: 'SD01E', number: 'SD01-ER03', name: 'Cloudominium' },
+    { id: 'mlp-mlpme02-lsr-009l4', set: 'MLPME02', number: 'MLPME02-LSR-009', name: 'Apple Bloom' },
+    { id: 'mlp-mlpme04-zr-001l5', set: 'MLPME04', number: 'MLPME04-ZR-001', name: 'Pinkie Pie' },
+    { id: 'mlp-mlpme04-zr-001l5-p', set: 'MLPME04', number: 'MLPME04-ZR-001', name: 'Pinkie Pie', variant: 'Parallel' },
+    { id: 'mlp-fme04-mlpme04-sr-001l2', set: 'FME04', number: 'MLPME04-SR-001', name: 'Twilight Sparkle' },
+  ]
+  const row = (id, con, name, price = '$5.00') => ({ id, 'console-name': con, 'product-name': name, 'loose-price': price })
+  const rows = [
+    row('1', 'My Little Pony: Warm Hearth', 'Applejack #BP04-RR04'),
+    row('2', 'My Little Pony: Warm Hearth', 'Applejack #*BP04-RR04', '$120.00'),
+    row('3', 'My Little Pony: Friendships Begin', 'Ponyville Street [Day] #SD01-ER09'),
+    row('4', 'My Little Pony: Warm Hearth', "Rarity's Present #TK-07"),
+    row('5', 'My Little Pony: Token Cards', "Rarity's Gift #TK-07"),
+    row('6', 'My Little Pony: Discord Edition', 'Applejack [Shining] #BP02-CR10', '$41.00'),
+    row('7', 'My Little Pony: Rainbow Dash Deck', 'Cloudominium #SD01-ER03'),
+    row('8', '2025 Kayou My Little Pony Friendship Eternal Moon Edition Series 2', 'Apple Bloom #LSR-9'),
+    row('9', '2026 Kayou My Little Pony Friendship Eternal Moon Edition Series 4', 'Pinkie Pie #MLPME04-ZR-001L5'),
+    row('10', '2026 Kayou My Little Pony Friendship Eternal Moon Edition Series 4', 'Pinkie Pie #MLPME04-◇ZR-001L5', '$124.60'),
+    row('11', 'My Little Pony: Nightmare Night', 'Unknown Card #BP03-C99'),
+    row('12', 'One Piece: Romance Dawn', 'Luffy #OP01-001'),
+    row('13', 'My Little Pony: Warm Hearth', 'Applejack (second listing) #BP04-RR04'),
+  ]
+  const { links, names, report } = matchPriceCharting(ours, rows)
+  assert.equal(links['mlp-bp04-rr04-s'], '2', 'the * row is the Shining card')
+  assert.equal(links['mlp-bp04-rr04'], undefined, 'a card two rows claim is left out')
+  assert.equal(links['mlp-sd01-er09-day-s'], '3', 'a Day version matches our only Day card')
+  assert.equal(links['mlp-tk-07'], '4', 'PriceCharting’s Gift tokens never claim our Present')
+  assert.equal(links['mlp-bp02-cr10-s'], '6')
+  assert.equal(names['mlp-bp02-cr10-s'], 'Applejack', 'PriceCharting names a card Kayou left nameless')
+  assert.equal(links['mlp-sd01e-sd01-er03'], '7', 'a clashing code: the card from PriceCharting’s own set')
+  assert.equal(links['mlp-mlpme02-lsr-009l4'], '8')
+  assert.equal(links['mlp-mlpme04-zr-001l5'], '9')
+  assert.equal(links['mlp-mlpme04-zr-001l5-p'], '10', 'the ◇ parallel')
+  assert.equal(Object.values(links).includes('12'), false, 'other games ignored')
+  assert.equal(links['mlp-fme04-mlpme04-sr-001l2'], undefined)
+  assert.ok(report.noCard >= 1)
+  // …and a nameless card takes PriceCharting's name in the catalog build
+  const named = buildMlpCatalog([bp02], { names: { 'mlp-bp02-c01': 'Party Cannon' } }).cards.find((c) => c.id === 'mlp-bp02-c01')
+  assert.equal(named.name, 'Party Cannon')
+  assert.equal(named.needsName, true, 'still waiting for Kayou’s own name')
+}
 
 console.log('kayou-mlp: all tests passed')
