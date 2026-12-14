@@ -602,7 +602,7 @@ tooltip/zoom prices), view-only zoom, and it never touches the URL (no ?game=&se
 - **"New cards" dot** (2026-12-13): a small green dot on a friend's photo in the Friends lists
   (`FriendAvatar` — sidebar, popup, /friends; the sidebar puts dotted friends first) while they've
   added a card in the last 10 days that's newer than your last visit to their Haven. No count. Their
-  app keeps `profiles/{uid}.newestCard` (ms, FriendsProvider; allowed by firestore.rules); your visits
+  app keeps `profiles/{uid}.newestCard` (ms, FriendsProvider; allowed by firestore.rules, deployed 2026-12-13); your visits
   are private, `users/{uid}/private/havenVisits = { friendUid: ms }`. Just opening their Haven clears
   it (ProfilePage → `markHavenVisited`). Friends' profiles are read once a session, so a card they add
   while your app is open shows its dot after a reopen. Rules (`shared_cardex`, `shared_badges`): readable by the owner, by any signed-in user while
