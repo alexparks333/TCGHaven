@@ -166,8 +166,10 @@ Labels and order:
      Tournament, Demo Deck, Revision Pack, Collection Sets) are marked `_review`.
      `promoEvent()` reads the event from the name's round brackets ("(Treasure Cup 2024)"). It is
      matched to a known set at ≥ 75% word overlap.
-5. **Needs Review.** `reviewTcgplayerPromos('onepiece', …)` (stored in `registry/onepiece-review`) holds
-   promo-pool cards until staff accept, ignore, deny or move them.
+5. **Needs Review.** `reviewTcgplayerPromos('onepiece', …)` (stored in `registry/onepiece-review`, its
+   own doc like Pokémon's; the first run accepted the existing backlog as `baseline`) holds promo-pool
+   cards until staff accept, ignore, deny or move them — the same board as Riftbound's
+   ([riftbound.md §5 "Needs Review placements"](./riftbound.md#needs-review-placements)).
 
 **What apitcg is today:** a text source for the cards it has (it stops around OP12 / EB02 / ST28) and
 the **secondary check**. `report.mismatches` lists existing apitcg versions whose description names a
@@ -213,7 +215,10 @@ lot, so big moves are normal here.
 - Cards created before 2026-11-08 keep their `_200w.jpg` URL: changing it would change what they show.
   `sharpImageUrl()` / `cardImage()` upgrade the size when displayed (rules 31–32).
 - **Why not Bandai's gallery:** `en.onepiece-cardgame.com` sends `Cross-Origin-Resource-Policy:
-  same-site`, so its images never render in a browser `<img>`, even though curl gets a 200.
+  same-site`, so its images never render in a browser `<img>`, even though curl gets a 200. Using
+  them would need an image proxy, and they only exist for released base cards anyway, not for event
+  or promo versions. A base card's art is never shown for a promo version either: the promo's art
+  may differ, so a photoless promo stays on "No Image" until TCGplayer photographs it.
 - **Missing:** 166 cards (2.2%, 2026-12-14), mostly where TCGplayer has no photo:
   - 75 OP18 Release Event cards
   - 31 *One Piece Card The Best*

@@ -184,9 +184,37 @@ Reverse Holo as their own Inventory rows. Cardex ownership ignores edition.
   `POKEMON_RARITY_LABELS` (`lib/utils.ts`) only relabels `MEGA_ATTACK_RARE`. Japanese-only values
   (Art Rare, Super Rare, Special Art Rare, Triple Rare…) are **not** in the order map, so they sort
   at the fallback weight (§11).
+  - **Why this order:** the English values are weighted by *first real-world appearance* (Common 0
+    … Rare Holo 10 … Rare Holo ex 49). There is no single value ranking that makes sense across 25+
+    years of different rarity systems, so the order is objective and reproducible rather than a
+    guess at value.
+  - **Unknown rarities sort last:** there is no fixed rarity enum upstream and new sets add tiers
+    regularly. A value not in the map still shows (the Cardex's rarity toggle lists whatever a set
+    actually has) and sorts at the fallback weight 50, after every known Pokémon value, instead of
+    disappearing from sorting and filtering.
 - **Staff:** Admin Catalog edits, hand overrides (`rarityOverride` / `setOverride`, rule 43, 0 in use
   in either catalog), Needs Review for English promo groups (`registry/pokemon-review`: baseline 6,540
   ids, 23 placements, 7 completed reviews), stagnant hand prices (rule 42).
+
+### In the app: Add Card, tags and eBay
+
+- **Search** (`searchPokemonCards()`, `lib/api/pokemon.ts`) is catalog-first: it reads
+  `loadVisibleCatalog('pokemon' | 'pokemon-jp')` like every other game and only falls back to a live
+  `api.pokemontcg.io` call when the catalog is empty (before any sync has run).
+- **Add Card** (`components/inventory/AddCardDialog.tsx`): an **English | Japanese** toggle above the
+  search switches catalogs. A card with per-printing prices is **one** dropdown row (only
+  backup-priced cards without `variantPrices` still get a separate "✦ Holo" row). Picking it shows the
+  **Edition** picker (only when TCGplayer prices more than one edition) and the **Finish** picker (only
+  the finishes that card comes in), each button showing that printing's price; the copy saves its
+  `edition` / `finish`. The stored `apiId` is the catalog id (`sv7-1`); prices are laid over from the
+  catalog (rule 19).
+- **Printing tags:** `components/PrintingTags.tsx` shows 1st Ed / Shadowless / Reverse Holo /
+  Japanese beside the name in Inventory, Portfolio and card detail.
+- **eBay ⌘/Ctrl-click** (`ebaySearchUrl()`, `lib/utils.ts`) appends `1st Edition`,
+  `Shadowless -1st`, `-1st -shadowless` (an Unlimited vintage copy, so pricier printings' sales
+  don't crowd out its own), `Reverse Holo` and `Japanese`.
+- **Add Missing Card** (Admin Catalog) adds a single card by hand, e.g. to a custom set made with
+  "New Set" or a card no source has yet.
 
 ## 5. Card data source
 
@@ -234,6 +262,23 @@ Reverse Holo as their own Inventory rows. Cardex ownership ignores edition.
 
 **Why TCGplayer leads:** GitHub is days behind on new sets and never has whole kinds of cards. It had
 180 Prismatic Evolutions cards to TCGplayer's 347, and lacks Prize Pack, Jumbo, League and WCD.
+
+### English promo review (`registry/pokemon-review`)
+
+Promo and special groups go through the same Needs Review board as Riftbound's placements
+(see [riftbound.md §5 "Needs Review placements"](./riftbound.md#needs-review-placements)), via
+`reviewTcgplayerPromos('pokemon', …)`. Pokémon's review lives in its **own doc**,
+`registry/pokemon-review` (`{ placements, completedReviews, baseline }`), not in `registry/main`:
+that is one Firestore doc with a 1 MiB cap (~311 bytes per placement) and Pokémon has ~6.5k promo
+products.
+- The first run recorded the existing promos as accepted by id only (`baseline`); only promos
+  TCGplayer adds after that are reviewed.
+- `lib/api/review.ts` says where each game's review lives (`REVIEW_DOCS`, mirrored in
+  `catalog-sync.mjs`: Pokémon and One Piece have their own docs; Lorcana and Riftbound use
+  `registry/main`).
+- `GET /api/set-registry/placements?game=pokemon` returns the review with Pokémon's sets
+  (the `catalog_meta` set list plus custom sets).
+- Review cards carry `fromReview: true`, so Admin Catalog edits them through their review record.
 
 ### Japanese: `downloadPokemonJapanese()` + `scripts/lib/pokemon-jp.mjs`
 
@@ -295,9 +340,15 @@ Reverse Holo as their own Inventory rows. Cardex ownership ignores edition.
 
 `price_history/pokemon` and `price_history/pokemon-jp`. A day's tuple gains a fifth element (the
 card's `variantPrices`) only when `[m, mf]` can't express a printing: another edition, or holo + reverse
-(`historyNeedsVariants()`). Known upstream oddity: Base Set 1st Edition Charizard's
-`1st:holofoil` is a $100,000 listing, used because TCGplayer reports no market price and the
-mid-price fallback picks the listing. Graded history: `graded_history/{catalog}`.
+(`historyNeedsVariants()`). Graded history: `graded_history/{catalog}`.
+
+- `scripts/fix-vintage-history.mjs` is a one-off from the editions fix (2026-10-26): it removes the
+  inflated pre-fix history entries of the affected vintage cards (whose regular price had been the
+  1st Edition one). Dry run by default, `--apply` to write; idempotent.
+- **Known upstream oddities, left as TCGplayer reports them:** Base Set 1st Edition Charizard's
+  `1st:holofoil` is a $100,000 listing (TCGplayer reports no market price and the mid-price fallback
+  picks the listing); Team Rocket Dark Charizard's 1st Edition "market" price is stale (~$75 while
+  listings start near $1,000).
 
 ## 7. Images
 

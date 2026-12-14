@@ -40,7 +40,7 @@ Oceania — English plus German, French, Italian, Spanish, Portuguese). Release 
 
 **We cover:** English TCG singles only (owner, 2026-11-10). Speed Duel, Rush Duel, sealed product and
 non-English prints are left out. Japanese / OCG is on hold: TCGplayer sells no Japanese Yu-Gi-Oh! (0
-`-JP` numbers in category 2) and no free, permitted feed has OCG prices (docs/games.md, Yu-Gi-Oh!).
+`-JP` numbers in category 2) and no free, permitted feed has OCG prices (§11 has the options).
 
 ## 3. How the cards are structured
 
@@ -315,7 +315,11 @@ Supported (`lib/scan/scanMatch.ts`):
    photo. The scorecard should count `brokenImageIds`, not URLs.
 10. **Asian-English (`AE`) prints are excluded** with the foreign languages. TCGplayer lists few, so
    low impact — but the comment in `isEnglishCard()` should say it's deliberate.
-11. **Japanese / OCG** remains on hold (no TCGplayer category, no permitted price feed).
+11. **Japanese / OCG** remains on hold (owner, 2026-11-10). Unlike Japanese Pokémon (tcgcsv 85),
+   TCGplayer sells no Japanese Yu-Gi-Oh! and no free, permitted feed has OCG prices. Options if it is
+   picked up: a card list from Yugipedia-derived community data (YGOJSON, yaml-yugi); prices would
+   mean scraping a Japanese shop (Yuyu-tei, bigweb — terms risk) or a paid API (Japanese coverage
+   unconfirmed). Model it on `catalog/pokemon-jp` (`catalogKeyFor()`, `language: 'ja'`).
 12. **Speed Duel** cards can't be logged; collectors of that format have nowhere to put them.
 
 ## 12. Decision log

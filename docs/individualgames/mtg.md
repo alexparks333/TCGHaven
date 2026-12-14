@@ -117,7 +117,9 @@ stored on cards.
   `marketPriceFoil || marketPrice`, non-foil → `marketPrice || marketPriceFoil`, then the condition
   discount (rule 40).
 - **Sets and the Cardex:** no registry curation. `getMtgSets()` (`lib/api/mtg.ts`) reads Scryfall's
-  live `/sets` (non-digital, minus `MTG_EXCLUDED_SET_TYPES`), cached an hour, and merges in custom
+  live `/sets` (non-digital, minus `MTG_EXCLUDED_SET_TYPES`), cached in-process for an hour
+  (`STALE_MS` — Scryfall adds sets only a few times a year, far less often than the catalog's
+  2-minute window), and merges in custom
   sets staff made with Admin Catalog "New Set" (`registry/main` `mtg.sets`, `source: 'manual'`).
   `buildMtgGroups()` in `components/pages/CardexPage.tsx` groups by `set_type` (rule 9):
   Expansions, Core Sets, Masters & Reprint Sets, Commander, Draft Innovation, Un-Sets, Promos; every
@@ -132,7 +134,11 @@ stored on cards.
 ## 5. Card data source
 
 1. `GET https://api.scryfall.com/bulk-data` → the `default_cards` entry's **`jsonl_download_uri`**
-   (not `download_uri`): a ~75–77 MB gzipped JSON-lines file.
+   (not `download_uri`): a ~75–77 MB gzipped JSON-lines file. **Why `default_cards`:** it has one
+   object per paper printing, which is the "one catalog row per physical card" model every game
+   uses. `oracle_cards` has one row per unique card (no reprints, so per-printing prices and images
+   would be lost) and `all_cards` adds every language (far bigger, for nothing we use). Scryfall has
+   changed the bulk-data shape before, so re-check `GET /bulk-data` if this code is touched.
 2. Streamed — `Readable.fromWeb` → gunzip → `readline`, one card per line — because decompressed it
    is larger than a V8 string can hold. A malformed line is counted and skipped; a stream error fails
    the run.

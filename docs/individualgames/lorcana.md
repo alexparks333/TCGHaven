@@ -162,7 +162,9 @@ Notes on the model:
 
 Rows in a kept group then go through **Needs Review** (`reviewTcgplayerPromos('lorcana', …)`), which
 records a `registry.lorcana.placements` entry for each. Staff Accept, Ignore (hidden until offered
-again) or Deny (hidden for good), and can move, rename or set a picture. **New rows are visible
+again) or Deny (hidden for good), and can move, rename or set a picture — the same board as
+Riftbound's ([riftbound.md §5 "Needs Review placements"](./riftbound.md#needs-review-placements)),
+without the "Riot art" picture and keeping TCGplayer's name as-is. **New rows are visible
 before anyone reviews them.** This phase is skipped entirely when lorcast returned fewer than
 `LORCAST_HEALTHY_MIN` (2,500) cards, so an outage can't make real sets look "unknown".
 
@@ -240,6 +242,31 @@ Lorcana-specific. The tcgcsv archive backfill uses category 71 (`scripts/backfil
 - **When it fails:** a lorcast outage leaves the cards as they were. One lorcast query failing
   quietly only shrinks `seen`, but a *rarity* query failing would leave that rarity's new cards out
   for the run. Check the sync status panel, and re-run `npm run download-cards` locally.
+
+### Adding a set by hand
+A real new set needs nothing: lorcast adds it within days of release, the next sync pulls its cards,
+and `sync.ts` auto-registers its name for review. The registry entry is what makes a set show up in
+the Cardex, and it is a plain Firestore write (no rebuild). Three routes, from least to most manual:
+1. **Admin Catalog → "New Set"** — for a set that isn't synced yet, or a curated/custom one. A set
+   made this way (`source: "manual"`) doesn't exist on lorcast at all; `getLorcanaSets()` merges it
+   into lorcast's live `/sets` list.
+2. **Sync** — does the steps below for real, newly detected sets, with review-required defaults
+   (`cardexGroup: 'Special Sets', needsReview: true`).
+3. **By hand** — add an entry to `registry/main` `lorcana.sets` (`LorcanaRegistrySet`,
+   `lib/api/registry.ts`):
+
+```json
+{ "setName": "New Set Name", "code": "XYZ", "lorcastId": "14", "releaseDate": "2026-08-01",
+  "cardexGroup": "Booster Sets", "needsReview": false, "source": "manual" }
+```
+
+- `setName` must exactly match the cards' `setName` (rule 12) — check in Admin Catalog or
+  `GET /api/sets?game=lorcana`.
+- `lorcastId` is lorcast's set id, from `api.lorcast.com/v0/sets`.
+- `cardexGroup` must be one of the registry's `lorcana.groupOrder` labels ("Booster Sets",
+  "Special Sets", "Promos & Other" today), or the Cardex set picker won't show it.
+- Save through `updateSetRegistry()` (rule 33). `lib/api/lorcana.ts` and the Cardex read the
+  registry at run time, so no code change is needed.
 
 ## 9. Accuracy and tests
 
@@ -324,7 +351,7 @@ Supported (`lib/scan/scanMatch.ts`):
 | 2026-11-18 | Save lorcast `tcgplayer_id` as `tcgProductId`; PriceCharting `lorcana-cards` | Graded prices match by TCGplayer id |
 | 2026-11-19 | 3,141 duplicate placements removed from Needs Review | They took ~650 KB of `registry/main`'s 1 MiB |
 | 2026-11-21 | Backup set + name + number matching on for Lorcana | Self-check 0 wrong of 372 |
-| 2026-11-24 | The 2,942 hidden duplicates deleted (Owner's OK, backup kept) | No collector held one |
+| 2026-11-24 | The 2,942 hidden duplicates deleted (Owner's OK; a JSON backup of them is in `~/Developer/TCGHaven-backups/` on the Mac) | No collector held one |
 | 2026-11-25 | Unpriced lorcast cards linked to the matching TCGplayer product | Illumineer's Quest cards had no price |
 | 2026-12-14 | Exact product-id dedup, main-set hold, `Super Rare` → `Super_rare`; 43 duplicates hidden by the sync | The Owner asked to clean up duplicates for good (Hunny Rescue, Palace Heist, promos) |
 

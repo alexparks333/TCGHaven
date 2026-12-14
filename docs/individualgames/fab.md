@@ -260,7 +260,8 @@ FaB scans are in `scripts/scanner-realscans.json`.
 | `scripts/lib/tcgplayer-games.test.mjs` | `npm run test:tcgplayer-games` |
 | `scripts/tcgplayer-games-report.mjs` | Read-only check (`-- --only fab`) |
 | `.github/workflows/sync-tcgplayer-games.yml` | Daily sync |
-| `lib/types.ts` | `PRINTING_GAMES`, `TCGPLAYER_SOURCED_GAMES` |
+| `lib/types.ts` | `PRINTING_GAMES`, `TCGPLAYER_SOURCED_GAMES` / `isTcgplayerSourced()` (the six engine games: "Foil" not "Holo" in eBay terms, shared sets/search/routes) |
+| `components/PrintingTags.tsx` | The "Rainbow Foil" / "Cold Foil" (and 1st Ed) tags beside a copy's name; labels from `FINISH_LABELS` in `pokemon-variants.mjs` |
 | `lib/pricing.ts` | `nearMintPrice()` / `copyPrice()`: printing-exact pricing |
 | `lib/api/search.ts` · `components/inventory/AddCardDialog.tsx` | One search row; the printing picker |
 | `lib/utils.ts` | `printingText()`, eBay "Rainbow Foil" / "Cold Foil" / "1st Edition" terms |

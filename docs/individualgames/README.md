@@ -91,6 +91,12 @@ fixed yet — each is a decision or a small project of its own.
 
 
 How a game's cards and prices reach us decides most of how it's built. Every case study names one.
+In code, the type A games are `TCGPLAYER_SOURCED_GAMES` / `isTcgplayerSourced()` (`lib/types.ts`):
+they share `lib/api/tcgplayerGames.ts` (sets, search, display name), `lib/api/tcgplayerGameRoutes.ts`
+(the price and sync handlers behind `app/api/prices/{game}` and `app/api/sync/{game}`) and the
+Cardex's `META_SET_GAMES` grouping (with Yu-Gi-Oh!), and call foil "Foil" rather than "Holo" (eBay terms). Flesh and
+Blood's extra finishes `rainbow` / `cold` are labelled "Rainbow Foil" / "Cold Foil" by
+`components/PrintingTags.tsx`.
 
 | Type | Cards from | Prices from | Games | Building one |
 |---|---|---|---|---|

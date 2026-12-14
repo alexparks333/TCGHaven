@@ -195,6 +195,87 @@ Then, in order:
   Signatures and hand-added cards.
 - **New sets:** the gallery creates them with no code change. `runRiftboundSync()` (`app/api/sync/riftbound/sync.ts`) registers new set names and matches a tcgcsv group conservatively (`matchSetName()`, ≥90%). Anything uncertain goes to Needs Review. Admin Catalog → "Check Raw Source" diffs the raw gallery and CSV against the catalog, independent of `tcgKey()`.
 
+### TCGplayer-only promo sets
+Some real Riftbound products never appear on Riot's gallery, so the scrape can't create them. A
+registry set with `tcgplayerOnly: true` + `tcgcsvGroupId` is built straight from that TCGplayer group
+by `fetchTcgplayerOnlyRiftboundSets()` on every sync:
+- One card per TCGplayer product (sealed products and "(Oversized)" display cards skipped), id
+  `{setCode}-{productId}`, rarity `"Event Promo"` (or the set's `tcgplayerRarity`).
+- Name = TCGplayer's base name plus the distinguishing part of its parentheticals ("Galio,
+  Indefatigable (Signature Edition Bundle, Serial Numbered)"); parentheticals that only repeat the set
+  name ("(Metal)") are dropped.
+- Price = market price only (no lowest-listing fallback).
+- Optional registry fields: `tcgplayerNameFilter` (only products whose name contains it),
+  `tcgplayerProductIds` (exactly these products — a hand-picked set), `tcgplayerRarity`.
+- These groups are kept out of the gallery price merge (`getTcgcsvGroups()` skips them), and their
+  CSV is parsed as a whole with `parseCSVText()` because some product descriptions contain line
+  breaks (rule 28).
+
+What the current ones hold:
+
+| Set | Code | Group | Contents |
+|---|---|---|---|
+| T1 Worlds Champion 2025 ("Promos") | `T1` | 24861 | 5 cards × Player Bundle / Signature Edition / Serial Numbered |
+| Worlds Bundle 2025 ("Promos") | `RWB` | 24502 | 4 foil promos |
+| Metal Cards ("Special") | `MTL` | 24528, filter "(Metal)", rarity "Metal" | 86: Best Of foil + Prize Wall non-foil printings |
+| Nexus Night Grails ("Special") | `NXG` | 24528, picked by productId | The Nexus Night chase cards: GG EZ Teemo 197b/298, Lee Sin, Centered 151b/298, Mel, Newly Awakened 069b/166 |
+| Regional Promos ("Special") | `RGP` | picked by productId | Boneshiver 118a/221 (Regional Qualifier), Poppy alt art 178a/219 (Unleashed Regionals) |
+
+### Extra products placed in a main set
+A main set's registry entry can list `extraTcgplayerProducts: [{ groupId, productIds, nameSuffix }]`
+— TCGplayer products filed under another group that really belong to that set. `placedExtraCard()`
+makes each one: id `{set}-{extNumber}` (lower-case), rarity "Promo", photo → the set's own alt-art
+copy of the same card when TCGplayer has none. Used for the **Nexus Night Runes** (only in Nexus
+Night packs), named "X Rune (Nexus Night)":
+- Origins: `007b/298`-style (the "b" of the alt rune).
+- Spiritforged: `R01c`–`R06c` (that set's "b" was already a different promo rune).
+- Vendetta: `R01b`–`R06b`.
+
+They are not in Nexus Night Grails on purpose. To add another, add a registry entry like those and
+sync.
+
+### Needs Review placements
+`discoverRiftboundProducts()` runs on every Riftbound sync. It reads TCGplayer's whole group list
+and skips the main sets' groups and any group a `tcgplayerOnly` set takes whole.
+- **Promo "pool" groups** (already referenced by a set, or named promo / organized play / judge /
+  prize): every numbered product nothing covers yet is placed into the main set its collector-number
+  denominator belongs to (learned from the gallery's `publicCode`s), rarity "Promo", named
+  `Base (parentheticals)` or `Base (Promo)` (`placementDefaultName()`). Tokens and unparseable
+  numbers are recorded but left out.
+- **Any other new group** with fewer than 60 numbered cards (a bundle) becomes a new `tcgplayerOnly`
+  set in "Promos", `needsReview`, `source: 'auto-detected'`. Bigger groups are main sets the gallery
+  will create; sealed-only groups are rechecked next sync.
+- **Saved** to `registry/main` as `riftbound.placements` (`RiftboundPlacement`: `productId`,
+  `groupId`, `setName | null`, `auto`, `reviewed`, plus the review fields below) and new
+  `riftbound.sets`. The sync module writes these itself, so `sync.ts` reads the registry *after*
+  `downloadRiftbound()`. A placed card's id is `tcg-{productId}` whatever set it's in; left-out
+  ones are passed to `hideIds`.
+- **Dry run:** `discoverRiftboundProducts(registry, gallery, undefined, { save: false })`.
+- First run (2026-11-02) placed 172 backlog products (Organized Play, Promotional Cards, Judge
+  groups).
+
+Staff review them under Needs Review → "New Riftbound cards from TCGplayer"
+(`components/admin/PlacementsReview.tsx`, `POST /api/set-registry/placements`). Pokémon, Lorcana
+and One Piece reuse this same board for their promos (their case studies link here).
+- **Per sync:** one node per sync that found cards (placements sharing `addedAt`); opening one shows
+  its board.
+- **Accept** marks it reviewed. **Ignore** (`ignored`) hides it; the next sync's discovery offers it
+  again with a new `addedAt` (so in that sync's node), and `syncToFirestore({ unhideIds })` shows it
+  again despite the staff-edit protection. **Deny** (`denied`) hides it and keeps it in
+  `placements`, so discovery never offers it again; it can be recovered into `previousSetName` or
+  any set. A placement with no set that's already reviewed (old "Leave out") counts as denied; an
+  unreviewed one is "Couldn't place".
+- **Move / rename:** move to any set or start a new one. `displayName` is the name the website
+  shows (`placementCard()` applies it every sync; default = `placementDefaultName()`, duplicated in
+  the route and the board).
+- **Picture choice:** a placement's `image` (`'tcgplayer' | 'riot' | 'none'`; unset = TCGplayer's
+  photo, else the same card's gallery art). `placementCard()` sets `keepImage` so no fallback
+  overrides it. Only Riftbound offers "Riot art".
+- **How edits land:** the placements route applies each edit to the catalog card directly and only
+  drops its own server's catalog cache (`invalidateCatalogCache()`, no snapshot rebuild); every other
+  server picks the change up through the `updatedAt` delta pull (rule 11). The board applies each
+  change locally first (`applyLocal()`).
+
 ## 6. Prices
 
 ### Raw (ungraded)
@@ -252,7 +333,9 @@ Riftbound, except that a card whose key collided keeps its own history under its
   4. Photoless Metal cards and placed promos use the original card's gallery art
      (`useGalleryArtForPhotoless()`).
   5. Staff can pin a placement's picture.
-  6. Anything else shows `NO_CARD_IMAGE`.
+  6. Anything else shows the app-wide "No Image" card, `NO_CARD_IMAGE` (`lib/cardImage.ts`). Cardex
+     tiles use it directly, and `components/layout/ClientWrapper.tsx`'s image error listener swaps
+     it in for any card-CDN image that fails to load.
 - **Coverage:** 99.3% have an image (12 missing, 2026-12-14). `catalog_meta/riftbound.brokenImageIds`
   tracks bad links (`npm run check-images -- riftbound`).
 
@@ -278,6 +361,36 @@ Riftbound, except that a card whose key collided keeps its own history under its
   Fix `findCardsInNextData()` and the field paths (`cardImage.url`, `set.value.id`,
   `rarity.value.label`, `cardType.type[0].label`, `tags.tags`). A tcgcsv failure is safe to leave
   for the next run.
+
+### Adding a new set
+Card data needs no code change: the gallery scrape picks up every card in `__NEXT_DATA__` whatever
+its set, as soon as Riot adds it. The only piece that can need a hand is the set's TCGplayer group
+id, for prices. Four routes in, from least to most manual:
+1. **Admin Catalog → "New Set"** — fastest for a set with no tcgcsv group yet, or a curated/custom
+   one; created with `tcgcsvGroupId: null`.
+2. **Admin Catalog → "Check Raw Source"** — once a set exists, catches individual cards the scrape
+   skipped, independent of whether the set-level sync worked.
+3. **Sync** (staff portal or cron) — `runRiftboundSync()` registers the new set name and tries to
+   match its tcgcsv group (`matchSetName()` in `scripts/lib/text-norm.mjs`, confident matches only).
+   Anything uncertain goes to the staff portal's Needs Review instead of guessing.
+4. **By hand** — find the group id at `https://tcgcsv.com/tcgplayer/89/` (a number like `24344`),
+   then add or edit the set in the registry (`registry/main` `riftbound.sets`):
+
+```json
+{ "setName": "Vendetta", "setCode": "VEN", "releaseDate": "2026-07-31", "cardCount": 228,
+  "cardexGroup": "Main Sets", "tcgcsvGroupId": 12345, "groupMatchConfidence": null,
+  "needsReview": false, "source": "manual" }
+```
+
+- `setName` must exactly match the cards' `setName` (check in Admin Catalog, or
+  `GET /api/sets?game=riftbound`).
+- `tcgcsvGroupId` is merged over the `TCGCSV_GROUPS` bootstrap in `scripts/lib/catalog-sync.mjs`
+  at run time by `getTcgcsvGroups()`, so no script edit is needed. `groupMatchConfidence` is what an
+  automatic match scored (shown on Needs Review); `null` for a hand entry.
+- `cardexGroup` must be one of the Cardex's labels ("Main Sets", "Promos", "Special"); a set in the
+  registry is automatically "known".
+- Then sync (`npm run download-cards` or the Sync button). No rebuild is needed: catalog data is live
+  in Firestore.
 
 ## 9. Accuracy and tests
 
@@ -342,7 +455,11 @@ Supported (`lib/scan/scanMatch.ts`, the Riftbound branch; `riftboundParts()` ind
 - **Chinese copies.** `reports/Chinese Riftbound card data.md` found that Chinese Riftbound shares
   Riot's card ids and numbering with English, so it needs a language flag on the copy, not a second
   catalog. It also found that no legal price source exists for Chinese-only cards, so they would be
-  "priced as English" with a label. Not built. Only the hand-added `CKX` exclusives exist.
+  "priced as English" with a label. Not built. Only the hand-added **Chinese/Korean Exclusives**
+  (`CKX`, "Promos" group, added 2026-11-23) exist: cards printed only in Chinese or Korean, with no
+  TCGplayer or PriceCharting listing (so no price) and not on Riot's per-language galleries either.
+  It holds the Korean Ahri "Gumiho" OGN-303a and the Chinese Lunar Revel Irelia SFD-195a (moved from
+  "Lunar Revel 2026").
 - **The legacy `nexus` flag.** It still splits inventory identity, but users can no longer set it.
   Old flagged copies may sit apart from the real Nexus Night catalog card. A one-time review
   (relinking to the Nexus Night card) would tidy this. Read-only first, per the never-change-logged-cards rule.
