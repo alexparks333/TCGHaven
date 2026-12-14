@@ -3,7 +3,7 @@
  * Catalog checks for the TCGplayer-sourced games — read-only, writes nothing.
  *   npm run tcgplayer-games-report                       (all five)
  *   npm run tcgplayer-games-report -- --only fab,swu --sample 30
- * docs/adding-a-game.md Phase 3; docs/games.md ("TCGplayer-sourced games").
+ * docs/adding-a-game.md Phase 3; docs/individualgames/README.md ("Source types") and each game's case study.
  *
  * Plans each catalog exactly as a sync would (catalog-sync.mjs planTcgplayerGame) and checks:
  *   1. Every card's fields — name, number, set, rarity, photo; no duplicate ids.

@@ -1,7 +1,7 @@
 // Yu-Gi-Oh! catalog from TCGplayer (tcgcsv category 2) — pure: data in, catalog out, no network
 // or Firestore. catalog-sync.mjs (planYugiohCatalog / downloadYugioh) fetches and writes;
 // scripts/yugioh-source-report.mjs checks it; tests: `npm run test:yugioh-source`.
-// Design and decisions: docs/games.md (Yu-Gi-Oh!) and docs/adding-a-game.md.
+// Design and decisions: docs/individualgames/yugioh.md and docs/adding-a-game.md.
 //
 // One TCGplayer product = one catalog card, id `tcg-{productId}` — set once, never changes.
 // A product's edition rows (1st Edition / Unlimited / Limited) are printings of that one card:

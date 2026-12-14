@@ -509,4 +509,4 @@ Supported (`lib/scan/scanMatch.ts`, the Riftbound branch; `riftboundParts()` ind
 | `lib/cardImage.ts` | `cmsassets.rgpub.io` WebP resizing |
 | `lib/scan/scanMatch.ts` | Riftbound scan matching |
 | `scripts/pricecharting-sync.mjs`, `scripts/lib/pricecharting.mjs` | Graded and ungraded prices |
-| `docs/games.md` (Riftbound section), `docs/quirks.md` #5, `reports/Chinese Riftbound card data.md` | Deep detail and history |
+| `docs/quirks.md` #5, #16, #18, `reports/Chinese Riftbound card data.md` | Gotchas and the Chinese-copies research |

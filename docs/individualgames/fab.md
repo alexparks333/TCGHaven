@@ -187,7 +187,7 @@ Double-sided cards show TCGplayer's front photo only.
 
 - Daily at **21:45 UTC** with the other Type A games (`sync-tcgplayer-games.yml`, 30-minute job limit).
 - Manual: **`npm run download-cards -- --only fab`** is the reliable path. The staff portal Sync button
-  (`app/api/sync/fab`) has to download 111 CSVs and may outrun Vercel's function limit (`docs/games.md`).
+  (`app/api/sync/fab`) has to download 111 CSVs and may outrun Vercel's function limit (the CLI is the reliable path).
 - Guards: refuses if fewer than **80** groups come back or more than 10% of downloads fail (failed groups keep
   their set entry). `syncToFirestore()` writes existing docs with `update()`, so a printing TCGplayer stops
   pricing is removed rather than lingering in a deep-merged map (rule 29). It never deletes cards and
@@ -267,4 +267,3 @@ FaB scans are in `scripts/scanner-realscans.json`.
 | `lib/utils.ts` | `printingText()`, eBay "Rainbow Foil" / "Cold Foil" / "1st Edition" terms |
 | `scripts/lib/price-history.mjs` | `priceTuple()`: what history keeps |
 | `lib/scan/scanMatch.ts` | `fabCodes` / `byFabCode` |
-| `docs/games.md` | "TCGplayer-sourced games": long-form history |

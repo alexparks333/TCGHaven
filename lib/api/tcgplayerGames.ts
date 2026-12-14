@@ -1,6 +1,6 @@
 // The TCGplayer-sourced games — Star Wars: Unlimited, Gundam, Flesh and Blood, Digimon, Palworld, Cyberpunk:
 // their catalogs (catalog/{game}, built by scripts/lib/tcgplayer-games.mjs) and set lists
-// (catalog_meta/{game}.sets, written by the sync). Docs: docs/games.md ("TCGplayer-sourced games").
+// (catalog_meta/{game}.sets, written by the sync). Docs: docs/individualgames/README.md ("Source types").
 import { doc, getDoc } from 'firebase/firestore'
 import { db } from '../firebase/config'
 import { loadVisibleCatalog } from './catalog'

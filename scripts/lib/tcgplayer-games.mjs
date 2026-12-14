@@ -2,7 +2,7 @@
 // Star Wars: Unlimited, Gundam, Flesh and Blood, Digimon, Palworld, Cyberpunk. Pure — data in, catalog out,
 // no network or Firestore. catalog-sync.mjs (planTcgplayerGame / downloadTcgplayerGame) fetches
 // and writes; scripts/tcgplayer-games-report.mjs checks; tests: `npm run test:tcgplayer-games`.
-// Design and decisions: docs/games.md ("TCGplayer-sourced games").
+// Design and decisions: docs/individualgames/README.md ("Source types") and each game's case study.
 //
 // The same shape as Yu-Gi-Oh! (yugioh-tcgplayer.mjs), with one settings block per game:
 //  - One TCGplayer product = one catalog card, id `tcg-{productId}` — set once, never changes.

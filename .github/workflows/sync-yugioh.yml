@@ -4,7 +4,7 @@ name: Sync Yu-Gi-Oh! prices
 # day, as its own job like Magic (sync-mtg.yml): ~660 per-set downloads plus comparing every card
 # is too long to add to the twice-daily sync-prices run. Runs the same command an admin runs locally
 # (`npm run download-cards -- --only yugioh`); only cards whose prices changed are written.
-# Details: docs/games.md (Yu-Gi-Oh!).
+# Details: docs/individualgames/yugioh.md (§8).
 #
 # Setup (one-time): repository secrets ADMIN_EMAIL and ADMIN_PASSWORD (Settings → Secrets and
 # variables → Actions → Secrets) — the staff sync account in .env.local. Store the password as it

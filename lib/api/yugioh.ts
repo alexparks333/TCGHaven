@@ -1,5 +1,5 @@
 // Yu-Gi-Oh! — the catalog (catalog/yugioh, from TCGplayer: scripts/lib/yugioh-tcgplayer.mjs) and
-// its set list (catalog_meta/yugioh.sets, written by the sync). Docs: docs/games.md (Yu-Gi-Oh!).
+// its set list (catalog_meta/yugioh.sets, written by the sync). Docs: docs/individualgames/yugioh.md.
 import { doc, getDoc } from 'firebase/firestore'
 import { db } from '../firebase/config'
 import { loadVisibleCatalog } from './catalog'

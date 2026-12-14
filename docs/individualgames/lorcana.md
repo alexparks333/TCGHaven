@@ -372,4 +372,4 @@ Supported (`lib/scan/scanMatch.ts`):
 | `lib/scan/scanMatch.ts` | Lorcana scan clues and matching |
 | `scripts/pricecharting-sync.mjs`, `scripts/lib/pricecharting.mjs` | Graded prices (`lorcana-cards`) |
 | `scripts/hide-lorcana-duplicates.mjs` | One-off 2026-11-16 cleanup (history) |
-| `docs/games.md` (Lorcana), `docs/quirks.md` #4, #6, #12 | Older long-form notes |
+| `docs/quirks.md` #4, #6, #12 | The gotchas' full story |

@@ -52,17 +52,17 @@ TCGHaven/
 │       │                             lib/pricing.ts; tests: `npm run test:variants`
 │       ├── pokemon-jp.mjs         ← Japanese catalog building blocks (§7 Japanese Pokémon)
 │       ├── onepiece-tcgplayer.mjs ← One Piece: every card = a TCGplayer product (`tcgProductId`),
-│       │                             apitcg secondary; existing cards never change (games.md One
-│       │                             Piece) — tests: `npm run test:onepiece-source`
+│       │                             apitcg secondary; existing cards never change (individualgames/
+│       │                             onepiece.md) — tests: `npm run test:onepiece-source`
 │       ├── tcgplayer-games.mjs    ← Star Wars: Unlimited / Gundam / Flesh and Blood / Digimon /
-│       │                             Palworld: one engine, a settings block per game (games.md
-│       │                             "TCGplayer-sourced games") — tests: `npm run test:tcgplayer-games`
+│       │                             Palworld / Cyberpunk: one engine, a settings block per game
+│       │                             (individualgames/README.md "Source types") — tests: `npm run test:tcgplayer-games`
 │       ├── yugioh-tcgplayer.mjs   ← Yu-Gi-Oh!: every English single = a TCGplayer product
 │       │                             (`tcg-{productId}`), editions in variantPrices, set types
-│       │                             (games.md Yu-Gi-Oh!) — tests: `npm run test:yugioh-source`
+│       │                             (individualgames/yugioh.md) — tests: `npm run test:yugioh-source`
 │       ├── pokemon-tcgplayer.mjs  ← English catalog: TCGplayer primary + GitHub secondary — linking,
-│       │                             variants, new sets, claimed sets, id collisions (games.md
-│       │                             Pokémon) — tests: `npm run test:pokemon-source`
+│       │                             variants, new sets, claimed sets, id collisions (individualgames/
+│       │                             pokemon.md) — tests: `npm run test:pokemon-source`
 │       ├── snapshot-codec.mjs     ← gzipped catalog snapshots (§4) — `npm run test:snapshot`
 │       └── price-fallback.mjs     ← fillPokemonPriceGaps() — gap-only backup prices from
 │                                     pokemontcg.io / tcgdex (§13 Pokémon)

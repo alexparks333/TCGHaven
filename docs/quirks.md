@@ -554,7 +554,7 @@ Card edits were already safe — `updateDoc` with only the changed fields.
 ### 34. Pokémon (English): TCGplayer decides which cards exist — and a card's id never changes
 
 Since 2026-11-06 the English catalog is built from TCGplayer (primary) with GitHub's
-pokemon-tcg-data as the secondary check (`scripts/lib/pokemon-tcgplayer.mjs`, games.md Pokémon).
+pokemon-tcg-data as the secondary check (`scripts/lib/pokemon-tcgplayer.mjs`, docs/individualgames/pokemon.md).
 Cards GitHub has keep GitHub's id; everything else is `tcg-{productId}`, and a set built from
 TCGplayer (`tcg-{groupId}`) stays TCGplayer's when GitHub catches up. Never "switch" a card to the
 other source's id — inventory links by id. Linking needs the same *card*, not just the same number:

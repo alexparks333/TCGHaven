@@ -32,7 +32,7 @@ log against.
 > `app/api/prices/{game}` and `app/api/sync/{game}` routes, add it to the `--only` list in
 > `sync-tcgplayer-games.yml`, then do Phase 5's hand-written lists (grep `'cyberpunk'` — every list
 > naming the last game added), the scanner's code pattern, and Phase 3's checks with
-> `npm run tcgplayer-games-report -- --only {game}`. See docs/games.md "TCGplayer-sourced games".
+> `npm run tcgplayer-games-report -- --only {game}`. See docs/individualgames/README.md "Source types" and `swu.md` (the first of them).
 
 ## Contents
 
@@ -63,7 +63,6 @@ log against.
 | `CLAUDE.md` | the short core; rules 20 (game lists by hand), 24 (route exports), 25 (merge writes), 28 (tcgcsv CSV), 29 (map fields), 33 (shared docs), 34–35 (catalog sources) |
 | `docs/catalog.md` | how the shared catalog, snapshots, cache, staff portal and syncs work |
 | `docs/individualgames/` | **one case study per live game** (same headings each) + `README.md` (source types, ratings), `rarity-glossary.md`, and `scorecard.md` (live numbers) — read the README and the closest game's study |
-| `docs/games.md` | the older long-form notes per game — **One Piece** is the closest model for a type B game (TCGplayer-first, one product = one card) |
 | `docs/quirks.md` | the gotchas each game hit |
 | `card-scanner.md` | how the scanner reads, matches and decides |
 | `training-ai.md` | how the scanner's picture AI is trained |
@@ -123,7 +122,7 @@ Research to cover (for TCGplayer games):
 - The card number format, and whether the number repeats across products (rarity / art variants).
 - The price sub-types (`subTypeName`) and what each means.
 - Image hosting (TCGplayer CDN works in browsers — the official site may not: see One Piece's
-  CORP gotcha in `docs/games.md`).
+  CORP gotcha in `docs/individualgames/onepiece.md` §7).
 - The secondary source's coverage (which sets it has / lacks) and terms of use.
 - Rarities (full list, from live data — not memory; Lorcana's "Iconic" and One Piece's "TR" were both
   found only by aggregating real data). The case study's section 3 explains the whole ladder and
@@ -540,8 +539,6 @@ existing games' real-scan scores are unchanged or better.
   status **Live**, real numbers. Add the catalog key to `scripts/game-scorecard.mjs` `CATALOGS`, run
   `npm run game-scorecard -- --write`, and quote the numbers with the date. Add the game to the
   README's file list and overview table.
-- `docs/games.md` — optional now: deep detail that doesn't fit the case study (long investigations,
-  matching edge cases); the case study links to it.
 - `CLAUDE.md` — the game in the intro line; a "rules that bite" line if it has a sharp edge; any new
   `npm run` command.
 - `docs/catalog.md` — sync details; `docs/file-map.md` — new files; `card-scanner.md` — the game's

@@ -225,4 +225,3 @@ different art, which helps the picture. Same-art promos (winner packs) don't.
 | `lib/pricing.ts` | `nearMintPrice()` / `copyPrice()` |
 | `lib/scan/scanMatch.ts` | `DASH_CODE_GAMES` code matching |
 | `scripts/pricecharting-sync.mjs` · `scripts/lib/pricecharting.mjs` | Graded prices, `backupMatch()` / `validateBackup()` |
-| `docs/games.md` | "TCGplayer-sourced games": long-form history |

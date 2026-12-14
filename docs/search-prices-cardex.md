@@ -194,11 +194,9 @@ freshness as everywhere else (at most ~6 hours stale, per the cron above).
 - **Source:** `api.scryfall.com`, prices included directly on each card object — no separate
   price-matching/merge pass at all, unlike the TCGCSV-based games (see
   [§11](#magic-the-gathering--data-source-schema-add-a-set-guide) for why).
-- **When fetched:** **Not yet on the cron sync** — MTG is deliberately excluded from
-  `app/api/cron/sync-prices/route.ts` until its Firestore write-quota impact is confirmed
-  acceptable (its first sync alone is ~99,000 document writes). Only a manual Admin Catalog
-  "Sync Card Data" click, or `npm run download-cards -- --include-mtg`, actually syncs it right
-  now. See docs/games.md (Magic section) for the full writeup and how to turn it on.
+- **When fetched:** once a day by its own GitHub Actions job, `.github/workflows/sync-mtg.yml`
+  (09:00 UTC, `npm run download-cards -- --only mtg`), not the twice-daily cron. See
+  docs/individualgames/mtg.md §8.
 - **Fields in catalog:** `marketPrice` (usd) and `marketPriceFoil` (usd_foil, falling back to
   usd_etched) — same shape as Lorcana/Riftbound's foil handling, not One Piece's separate-id
   Parallels.

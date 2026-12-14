@@ -237,4 +237,3 @@ the right card first 96% of the time (fake phone shots, 2026-11-10). There are n
 | `lib/api/catalog.ts` | `CARDEX_RARITY_ORDER` (rarity sort) |
 | `lib/scan/scanMatch.ts` | Set code + number matching for SWU |
 | `scripts/pricecharting-sync.mjs` | Graded prices (`star-wars-cards`) |
-| `docs/games.md` | "TCGplayer-sourced games": the long-form history |

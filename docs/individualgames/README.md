@@ -141,5 +141,5 @@ Every "At a glance" table rates the game on two scales, so games can be compared
 
 - Re-run `npm run game-scorecard -- --write` whenever you want fresh numbers (it only reads; cheap).
 - When a sync, source or price rule changes, update that game's sections and add a Decision log row.
-- The older long-form notes in `docs/games.md` stay as history and deep detail; the case studies are
-  the current truth and point into it where useful.
+- The case studies are the current truth for each game (`docs/games.md` was retired 2026-12-13 and its
+  remaining detail moved into them). The gotchas' full stories stay in `docs/quirks.md`.

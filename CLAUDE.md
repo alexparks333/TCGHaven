@@ -13,7 +13,6 @@ in that area:**
 |---|---|
 | The card catalog, caching, staff portal / Admin Catalog, syncs, the price cron | `docs/catalog.md` |
 | **Anything about one game** — how it works (sets, rarities, variants), where its cards, prices and images come from, how accurate, its sync, tests and gaps — one case study per game, same headings | `docs/individualgames/{game}.md` (start at its `README.md`; live numbers: `npm run game-scorecard`) |
-| A game's older long-form notes: deep matching detail, adding a set | `docs/games.md` |
 | **Adding a whole new game** — every game is its own case: write its case study first (`docs/individualgames/_TEMPLATE.md`), then every phase and file, step by step | `docs/adding-a-game.md` |
 | Card search ranking, prices / price history, the Cardex | `docs/search-prices-cardex.md` |
 | Graded card prices from PriceCharting (licensed; pre-built, switched off with GRADED_PRICES) | `docs/PriceCharting.md` |

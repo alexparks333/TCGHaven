@@ -26,22 +26,13 @@ export const dynamic = 'force-dynamic'
 // fresh as its last successful run, same as if the cron hadn't fired for it at all.
 export const maxDuration = 300
 
-// MTG's daily price sync runs in its own GitHub Actions job (.github/workflows/sync-mtg.yml, since
-// 2026-11-08 — a full run takes ~4.5 minutes, too close to this route's 5-minute budget). History:
-// MTG's full catalog sync is deliberately NOT wired into this automatic cron — its first sync
-// alone writes ~99,000 Firestore documents (its "default_cards" catalog is far bigger than any
-// other game here), which can blow through a Firebase Spark (free) plan's 20k writes/day quota
-// in one run and starve every other write that day, including this cron's own remaining games.
-// Once the Firebase plan/quota is confirmed to handle it, wire it in the same way the others are
-// below (`import { runMtgSync as syncMtg } from '../../sync/mtg/sync'`, add to the Promise.allSettled
-// array and the summarize() calls) — see docs/games.md (Magic section) for the full
-// writeup. Until then, the actual card/price sync only ever runs when an admin manually clicks
-// Admin Catalog → "Sync Card Data" → Magic: The Gathering.
+// Magic isn't synced here: its daily sync runs in its own GitHub Actions job
+// (.github/workflows/sync-mtg.yml, `npm run download-cards -- --only mtg`, since 2026-11-08), because
+// a full run (~102k printings from Scryfall's bulk file) takes ~4.5 minutes — too close to this
+// route's 5-minute budget. See docs/individualgames/mtg.md §8.
 //
-// What DOES run automatically below is checkForNewMtgSets() — a read-only, zero-catalog-write
-// check (see lib/api/mtg.ts) that just flags when Scryfall has a set this app hasn't seen before,
-// so a new MTG set doesn't sit completely unnoticed between manual syncs. It costs nothing
-// against the write quota that keeps the real sync off this cron in the first place.
+// What does run below is checkForNewMtgSets() — a read-only, zero-catalog-write check (see
+// lib/api/mtg.ts) that flags when Scryfall has a set this app hasn't seen before.
 
 const isAuthorized = (req: NextRequest) => cronAuthorized(req) // lib/cronAuth.ts
 

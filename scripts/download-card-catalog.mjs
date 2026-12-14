@@ -14,12 +14,9 @@
  * the Admin Catalog "Sync Card Data" Next.js API routes (app/api/sync/[game]/route.ts) — this
  * file is just the CLI entry point.
  *
- * MTG is deliberately NOT included in the default run below — its first sync alone writes
- * ~99,000 Firestore documents (far more than any other game here), which can blow through a
- * Firebase Spark (free) plan's 20k writes/day quota in one shot. Pass --include-mtg once you've
- * confirmed your plan/quota can take it (or just use Admin Catalog -> "Sync Card Data" -> Magic:
- * The Gathering for a one-off, no-code-change way to do the same thing). See docs/games.md (Magic section)
- * at the repo root for the full writeup.
+ * MTG is left out of the default run below: it syncs once a day in its own GitHub Actions job
+ * (.github/workflows/sync-mtg.yml, `--only mtg`), because a full run takes ~4.5 minutes. Pass
+ * --include-mtg (or --only mtg) to run it here too. See docs/individualgames/mtg.md §8.
  */
 
 import fs from 'node:fs'
@@ -84,7 +81,7 @@ const OWN_JOB = new Set(['yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld'
 const selected = Object.keys(JOBS).filter((g) => (only ? only.has(g) : !OWN_JOB.has(g) && (g !== 'mtg' || includeMtg)))
 
 console.log(`📦 Downloading card catalogs: ${selected.join(', ')}`)
-if (!only && !includeMtg) console.log('   (skipping MTG — pass --include-mtg to include it; see docs/games.md (Magic section))')
+if (!only && !includeMtg) console.log('   (skipping MTG — it syncs daily in .github/workflows/sync-mtg.yml; pass --include-mtg to include it)')
 await ensureSignedIn()
 // Each game's result (or error) is recorded on its sync_status doc; any failure fails the run
 const results = await Promise.allSettled(selected.map(async (g) => {

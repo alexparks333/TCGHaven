@@ -26,13 +26,12 @@ cache, not a live Firestore read per keystroke) and returns matches. No external
 API call happens during a normal search.
 
 `npm run download-cards` (`scripts/download-card-catalog.mjs`) is what keeps this catalog in
-sync with the five upstream sources (Pokémon TCG data, lorcast, the Riftbound gallery/TCGCSV,
-apitcg's One Piece dataset, Scryfall) — it scrapes fresh data and **writes it into Firestore**,
-never clobbering an admin edit made since the last sync (see
-[§4](#card-catalog-system--deep-dive-firestore-backed)). It's for picking up new upstream
-cards/sets, not a prerequisite for the catalog to work at all. **MTG is the one exception** —
-its first sync is deliberately not yet run; see [§11](#magic-the-gathering--data-source-schema-add-a-set-guide)
-and docs/games.md (Magic section).
+sync with each game's upstream sources (TCGplayer via tcgcsv, the pokemontcg GitHub data, lorcast,
+the Riftbound gallery, apitcg, Scryfall — each game's case study in `docs/individualgames/` has the
+detail) — it fetches fresh data and **writes it into Firestore**, never clobbering an admin edit
+made since the last sync. It's for picking up new upstream cards/sets, not a prerequisite for the
+catalog to work at all. Magic, Yu-Gi-Oh! and the six TCGplayer-engine games sync in their own daily
+GitHub Actions jobs (`sync-mtg.yml`, `sync-yugioh.yml`, `sync-tcgplayer-games.yml`).
 
 ### 2. User Collection (Inventory)
 When Alex adds a card, the card data is written to **Firestore** under
@@ -104,8 +103,8 @@ cold instance loads the catalog + search index while the user types.
 (one-off; any sync also writes them). Tests: `npm run test:snapshot`.
 
 **Pokémon set list:** `downloadPokemon()` saves the set list (GitHub's sets plus the ones built
-from TCGplayer — `source: 'tcgplayer'`, `tcgplayerGroupId`, `kind` 'set' | 'special'; see games.md
-Pokémon) to `catalog_meta/pokemon.sets`; `getPokemonSets()` reads
+from TCGplayer — `source: 'tcgplayer'`, `tcgplayerGroupId`, `kind` 'set' | 'special'; see
+docs/individualgames/pokemon.md) to `catalog_meta/pokemon.sets`; `getPokemonSets()` reads
 that first and only calls the live API if it's missing. That API failed 2 of 3 calls while this was
 diagnosed, and its retry loop made a cold "Loading sets…" take ~9s.
 
@@ -428,13 +427,10 @@ backfills the registry with `{ setName, code, releaseDate: null, cardCount, sour
 Settings' "Needs Review" editor to ever show for this game (same as Pokémon).
 
 **MTG** has no registry involvement at all either, exactly like Pokémon (its set list comes live
-from `api.scryfall.com/sets`) — but it's by far the biggest sync here (~99,000 cards vs.
-Pokémon's ~20k), and unlike every other game, it isn't wired into the automatic twice a day cron at
-all yet (see [§18](#cron-driven-price-sync)). Clicking this button IS still the one live way to
-sync it — a deliberate one-off admin action rather than a recurring background one — but read
-docs/games.md (Magic section) before clicking it for the first time: that first click
-writes ~99,000 Firestore documents in one run, which can exceed a Firebase Spark (free) plan's
-daily write quota.
+from `api.scryfall.com/sets`). It's by far the biggest sync (~102k printings) and runs daily in its
+own GitHub Actions job, `.github/workflows/sync-mtg.yml` (09:00 UTC, `npm run download-cards --
+--only mtg`), not in the twice-daily cron; the button runs the same sync on demand. See
+docs/individualgames/mtg.md §8.
 
 ### Price-stall alarm (2026-12-06)
 
@@ -677,23 +673,13 @@ bulk endpoint exists), 8-way concurrency, making it the slowest game to refresh 
   auth-checked HTTP entry point; `sync.ts`'s function is the unauthenticated internal one the
   already-CRON_SECRET-checked cron route calls). `maxDuration = 300`, same headroom as the
   standalone Pokémon sync route, for the same reason (170+ sets, 20k+ cards).
-- **MTG's full catalog sync is deliberately NOT included here.** Its first sync alone writes
-  ~99,000 Firestore documents — far more than this cron route's other four games combined — which
-  risks exceeding a Firebase Spark (free) plan's daily write quota in one automatic run. It only
-  syncs via a manual Admin Catalog button click today. What *does* run automatically is
-  `checkForNewMtgSets()` (`lib/api/mtg.ts`) — a read-only, zero-catalog-write check that fetches
-  Scryfall's live set list and diffs it against a baseline stored in `sync_status/mtg-new-set-check`,
-  so a new MTG set doesn't sit unnoticed between manual syncs, without the write-quota risk of a
-  real sync. Both this check's own baseline write and `recordSyncStatus()`'s status write
-  (`lib/api/syncStatus.ts`) target that same document — they use disjoint field sets and both pass
-  `{ merge: true }`, which matters: an earlier version of this feature used a plain (non-merged)
-  `setDoc` in both places, so each write silently wiped the other's fields and the check
-  permanently reported zero new sets on every run after the first, with no error anywhere to
-  surface it. `checkForNewMtgSets()` also explicitly calls `ensureAdminAuth()` itself now rather
-  than relying on one of the other games' `ensureSignedIn()` calls happening to win the race
-  inside the same `Promise.allSettled` — see [§11](#magic-the-gathering--data-source-schema-add-a-set-guide)
-  and docs/games.md (Magic section) for how to wire the real sync in once the write-quota
-  concern is resolved.
+- **Magic syncs elsewhere:** its daily sync is `.github/workflows/sync-mtg.yml` (a full run takes
+  ~4.5 minutes, too close to this route's 5-minute budget; docs/individualgames/mtg.md §8). What
+  runs here is `checkForNewMtgSets()` (`lib/api/mtg.ts`), a read-only check that diffs Scryfall's
+  live set list against a baseline in `sync_status/mtg-new-set-check`. That baseline write and
+  `recordSyncStatus()`'s status write share the doc with disjoint fields, so both use
+  `{ merge: true }` (rule 25 — without it each wiped the other). It calls `ensureAdminAuth()` itself
+  rather than relying on another game's sign-in winning the race.
 - **Two schedulers, same route** (since 2026-12-01). **Vercel Cron** (`vercel.json`) is the main one:
   `/api/cron/sync-prices` at 16:00 UTC (8 AM Pacific in winter, 9 AM in summer — Vercel runs in UTC:
   a sure morning refresh) and 21:15 UTC (just after tcgcsv publishes, ~20:05 UTC: the day's new
