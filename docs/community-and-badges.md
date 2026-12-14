@@ -593,8 +593,12 @@ tooltip/zoom prices), view-only zoom, and it never touches the URL (no ?game=&se
 
 - **Shared Cardex:** `FriendsProvider` always keeps `shared_cardex/{uid}` =
   `{ cards: JSON }` in step with the inventory (debounced, skips unchanged writes) — only the fields
-  ownership needs (`toSharedCards()`: apiId, set, number, quantity, foil, grade… no prices, dates or
-  groups). Rules (`shared_cardex`, `shared_badges`): readable by the owner, by any signed-in user while
+  ownership needs (`toSharedCards()`: apiId, set, number, quantity, foil, grade… no prices, purchase
+  info or groups; since 2026-12-13 the *day* each card was added, `createdAt` cut to YYYY-MM-DD). **"New" tag:**
+  the Haven's Cardex tab tags a tile added in the last 10 days (`isNewCard()` / `NEW_CARD_DAYS` in
+  ProfilePage.tsx — the Owner chose time-based over "seen by you", so nothing is tracked per visitor),
+  with a "New n" chip after the game chips to show only those. Cards with no `createdAt` (very old)
+  are never New; a friend's copy gains the dates the next time they open the app. Rules (`shared_cardex`, `shared_badges`): readable by the owner, by any signed-in user while
   the profile's setting is true (Everyone), and always by accepted friends (`isFriendOf`). Before
   2026-11-16 switching Cardex off deleted the copy and stopped updating it. One doc (~150 bytes/card, so the
   1MiB limit is ~6k distinct inventory rows — chunk it if someone gets close).

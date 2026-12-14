@@ -568,7 +568,16 @@ function Locked({ children }: { children: React.ReactNode }) {
 const FIRST_PAGE = 18
 const PAGE = 24
 
-type ShowcaseCard = Card & { copies: number; slab?: SlabInfo; printing: string }
+type ShowcaseCard = Card & { copies: number; slab?: SlabInfo; printing: string; isNew: boolean }
+
+/** "New" on a Haven (the Owner's call 2026-12-13): a card added in the last 10 days — by time, not
+ *  by who has seen it, so nothing is tracked per visitor. A friend's shared copy carries only the
+ *  day it was added (toSharedCards); your own cards the full timestamp. No date (older cards) = not new. */
+const NEW_CARD_DAYS = 10
+function isNewCard(createdAt: string | undefined, now = Date.now()): boolean {
+  const t = Date.parse(createdAt ?? '')
+  return Number.isFinite(t) && now - t < NEW_CARD_DAYS * 86_400_000
+}
 
 // A special printing's short label on its tile ("Reverse Holo", "1st Edition"); '' for the plain one — never a bare "Foil"
 function printingOf(c: Card): string {
@@ -592,6 +601,7 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
   const [game, setGame] = useState<Game | 'all'>('all')
   const [set, setSet] = useState('')
   const [limit, setLimit] = useState(FIRST_PAGE)
+  const [onlyNew, setOnlyNew] = useState(false)
   const [zoom, setZoom] = useState<ZoomCardData | null>(null)
   useScrollLock(zoom !== null)
   // A friend's shared Cardex has no prices: the zoom asks the price routes for the one card opened
@@ -619,7 +629,7 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
     return () => { live = false }
   }, [isMe, canView, profile.uid])
 
-  useEffect(() => { setLimit(FIRST_PAGE) }, [game, set])
+  useEffect(() => { setLimit(FIRST_PAGE) }, [game, set, onlyNew])
 
   // A friend's copies with today's prices on them (the full Cardex view reads currentPrice)
   const friendPriced = useMemo(
@@ -650,6 +660,7 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
       copies: copies.reduce((n, c) => n + (c.quantity || 1), 0),
       slab: bestSlab(copies),
       printing: printingOf(copies[0]),
+      isNew: copies.some((c) => isNewCard(c.createdAt)),
     }))
   }, [isMe, ownCards, friendPriced])
 
@@ -686,7 +697,9 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
   const sets = game === 'all' ? [] : Array.from(
     inGame.reduce((m, c) => m.set(c.set, (m.get(c.set) ?? 0) + 1), new Map<string, number>()).entries(),
   ).sort((a, b) => b[1] - a[1])
-  const shown = set ? inGame.filter((c) => c.set === set) : inGame
+  const inSet = set ? inGame.filter((c) => c.set === set) : inGame
+  const newCount = inSet.filter((c) => c.isNew).length
+  const shown = onlyNew && newCount > 0 ? inSet.filter((c) => c.isNew) : inSet
 
   function open(el: HTMLElement, c: ShowcaseCard) {
     const color = GAME_COLORS[c.game]
@@ -751,6 +764,16 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
                 </button>
               )
             })}
+            {/* Just the cards added in the last 10 days */}
+            {newCount > 0 && (
+              <button
+                onClick={() => setOnlyNew((v) => !v)}
+                className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-all', onlyNew ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-900 border-slate-800 text-emerald-700 hover:border-emerald-600/60')}
+              >
+                New
+                <span className="opacity-70">{newCount}</span>
+              </button>
+            )}
           </div>
           {sets.length > 1 && (
             <div className="relative sm:ml-auto">
@@ -785,6 +808,10 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
               <div className="w-full h-full flex items-center justify-center p-2 text-center text-[0.6875rem] font-semibold text-slate-400"><CardName name={c.name} /></div>
             )}
             {c.slab && <SlabTileOverlay slab={c.slab} />}
+            {/* Added in the last 10 days — top left (a slab's label runs across the top: bottom left there) */}
+            {c.isNew && (
+              <span className={cn('absolute left-1 text-[0.5625rem] font-black uppercase tracking-wide text-white bg-emerald-600 px-1.5 py-0.5 rounded-full leading-none', c.slab ? 'bottom-1' : 'top-1')}>New</span>
+            )}
             {c.copies > 1 && (
               <span className="absolute top-1 right-1 text-[0.625rem] font-bold text-white bg-black/65 px-1.5 py-0.5 rounded-full leading-none">×{c.copies}</span>
             )}
