@@ -1,17 +1,19 @@
-# Kayou My Little Pony — case study (design study, not built)
+# Kayou My Little Pony — case study
 
-**Catalog key(s):** proposed `mlptcg` (the My Little Pony TCG) and `mlpfe` (Friendship Eternal collectible cards) — two games · **Status:** Research
+**Catalog key(s):** `mlp` — one game, two lines (the TCG and Friendship Eternal) as Cardex groups · **Status:** Live on the dev server since 2026-12-14; hidden on the live site (`lib/comingSoon.ts` `mlp`) until Kayou US OKs showing its images
 **Source type:** C — no TCGplayer (the first; see README "Source types")
-**Last reviewed:** 2026-12-14 (no catalog yet — numbers below are from research, 2026-12-13)
+**Last reviewed:** 2026-12-14 (scorecard 2026-12-14)
 
-Full research, with every source: `reports/Kayou My Little Pony card data.md` and its notes in
-`research_notes/Kayou My Little Pony card data/` (not committed — local to the Mac). This page is the
-build plan in the case-study shape; when it's built, rewrite it in the present tense with real numbers.
+Research behind it, with every source: `reports/Kayou My Little Pony card data.md` and its notes in
+`research_notes/Kayou My Little Pony card data/` (local to the Mac, not committed).
 
-**Owner decisions still open** (docs/adding-a-game.md Phase 0.3):
-1. Both lines, or one? (Recommended: both — two catalogs.)
-2. PriceCharting's ungraded price as the main raw price for these games? (Recommended: yes, through a per-game raw-price setting — §6.)
-3. Who emails Kayou US for permission to show names and images, and is launch gated on the answer? (§11.)
+**Built 2026-12-14 (the Owner: "get the My Little Pony cards in here so I can see them working"):**
+cards, sets and pictures from Kayou's site — 2,905 cards in 22 sets, daily. **Not yet:** prices
+(PriceCharting rows for these cards carry no TCGplayer id, so they need their own matcher — §6) and
+the scanner (§10). **Decided:** one game `mlp` rather than two (simpler for collectors — one "My
+Little Pony" in the game picker; the TCG and Friendship Eternal are separate Cardex groups; rarity
+codes that mean different things in each line show as their codes). **Still open:** who emails Kayou US
+for permission to show images, and launching (set `mlp: false`).
 
 ## 1. At a glance
 
@@ -22,10 +24,10 @@ build plan in the case-study shape; when it's built, rewrite it in the present t
 | **Printing prices** | One price per card; ※ Shining versions are separate cards | One price per card; ◇ parallels are separate cards |
 | **Graded prices** | PriceCharting has graded columns but no recorded sales yet | Same |
 | **Images from** | Kayou's CDN `static-sg.kayouofficial.com`, ~745×1040 WebP/PNG, hotlinked through `cardImage()` | Same; some landscape cards ~1039×744 |
-| **Card id** | Proposed: `{set}-{cleaned idCode}` (e.g. `BP01-RR02`, Shining → `BP01-RR02-S`) — decided once | Proposed: `{region}-{cleaned idCode}` (e.g. `na-MLPME01-R-008L1`, parallel ◇ → `-P`) |
-| **Sync** | A new Kayou sync from a hand-kept list of Kayou series ids; weekly is enough (sets change rarely) | Same sync |
+| **Card id** | `mlp-{cleaned printed code}` — `mlp-bp01-rr02`; Shining `-s` (`mlp-bp01-rr02-s`); a code that clashes with another card carries the set it came in (`mlp-sd01e-sd01-er03`) | `mlp-{code}` — `mlp-mlpme04-sr-001l2`; parallel `-p`; another edition's code printed in this set carries the set (`mlp-fme04-mlpme04-sr-001l2`) |
+| **Sync** | `downloadMlp()` daily in `sync-tcgplayer-games.yml` (21:45 UTC) and `npm run download-cards -- --only mlp`; ~70 Kayou pages read one at a time (~1 min); new sets picked up from Kayou's IP & Collections page by themselves | Same sync |
 | **Scanner** | Not at first. The printed code (`BP01-RR02`) is a strong candidate for the scanner's code reading later | Not at first |
-| **Numbers** (research, 2026-12-13) | 963 English cards in 11 card sets (6 starter decks + Bonus Pack + BP01–BP04) | 1,946 English cards in 11 card sets (Moon 1–4, Star 1, Rainbow 1–2, Fun Moments 1–4) |
+| **Numbers** (scorecard 2026-12-14) | 2,905 cards in 22 sets (both lines together) · 0% priced · 100% with a picture · 191 cards (all of Discord!!!) without a name on Kayou's site, shown by code | — |
 | **Accuracy** (expected) | ★★★☆☆ — cards complete and official; prices patchy (~55–75% of cards priced per set, many from 1–5 sales) | ★★☆☆☆ — cards complete and official; about 800 cards have no price source at all |
 | **Ease of data** (expected) | ★★★☆☆ — one official source to parse (no API, page data), plus PriceCharting matched by hand-kept console map | ★★☆☆☆ — same parsing; messier codes; no price source for two editions |
 | **Biggest risk** | Licensing: no written permission to show Hasbro/Kayou images in a paid app | Same, plus collectors seeing lots of "no price yet" |
@@ -124,17 +126,34 @@ See [`rarity-glossary.md`](./rarity-glossary.md) for the shared terms and the co
 
 ## 4. How our catalog models it
 
-Proposed:
-- Two catalogs, `catalog/mlptcg/cards/{id}` and `catalog/mlpfe/cards/{id}`, two `Game` values — every
-  `GAMES` array and per-game branch updated by grep (rule 20, docs/adding-a-game.md Phase 5).
-- Fields as every game (name, set, setName, number, rarity, imageUrl, `updatedAt`), plus
-  `kayouId` (the cleaned printed code), `kayouSeries` (Kayou's series page id), `variant: 'shining' |
-  'parallel'` where it applies, and `pcProductId` once PriceCharting matches.
-- **Ids from the cleaned printed code**, not Kayou's internal `merch-…` ids (not known to be stable).
-- Sets from Kayou's set pages; Cardex groups: TCG by "Starter decks / Boosters / Promos", Friendship
-  Eternal by edition (Moon / Star / Rainbow / Fun Moments).
-- Rarity labels and colours per game in `RARITY_LABELS_BY_GAME` — two entries, never shared.
-- Hand overrides (rule 43) work as for every game.
+- **One game, `mlp`** ("My Little Pony"), catalog `catalog/mlp/cards/{id}`, set list `catalog_meta/mlp.sets`.
+  It's served by the shared catalog engine the TCGplayer-sourced games use (`TCGPLAYER_SOURCED_GAMES`
+  in `lib/types.ts` includes it; `TCGPLAYER_GAMES.mlp` in `scripts/lib/tcgplayer-games.mjs` holds only its
+  Cardex labels and `source: 'kayou'`, so the TCGplayer sync and report skip it) — search, the Cardex,
+  Add Card and the prices route (`/api/prices/mlp`) work with no game-specific code.
+- **Card fields:** `id`, `name`, `number` (the printed code without Friendship Eternal's `L1`–`L5`
+  suffix: `BP01-RR02`, `MLPME03-R-060`), `set` (set code), `setName`, `rarity` (Kayou's, Shining
+  spelled one way: `RR※`), `variant` (`Shining` / `Parallel` — shown as "Fluttershy (Shining)"),
+  `imageUrl` (Kayou's CDN), `line` (`tcg` / `fe`), `kayouId` (the raw printed code), `kayouSeries`
+  (Kayou's set page id), `needsName` (Kayou left the name blank — shown by code), price fields at 0.
+- **Ids** (`cardIdOf()`): from the cleaned printed code, decided once. Kayou's own data reuses codes,
+  so (`buildMlpCatalog()`):
+  - a **TCG** card listed in two products with the same name is one card, in the set its code names
+    (the four starter-deck locations also in the Bonus Pack);
+  - the **same code on a different card** gets the set it came in added (the Rainbow Dash deck's
+    Cloudominium is printed `SD01-ER03`, Sugarcube Corner's code; Discord!!!'s own Shining Gold Rares
+    are listed under Fantasy Wonderland's codes — checked by eye);
+  - a **Friendship Eternal** card printed with another edition's code is a different printing (Fun
+    Moments S4 reprints Moon cards in a new treatment, same code) and carries its own set.
+- **Sets and Cardex groups** (`MLP_SET_TYPE_LABELS`): TCG — Booster Sets (BP01–BP04), TCG — Starter
+  Decks (SD01A–F + the Bonus Pack), Friendship Eternal — Moon / Star / Rainbow / Fun Moments. Release
+  months come from each set page ("Release Date"); Discord!!! has none, so `RELEASE_FALLBACK` gives an
+  approximate month for ordering.
+- **An existing card keeps what collectors see** (name, set, number, rarity as first written); only a
+  missing picture is filled in, and a `needsName` placeholder gives way to Kayou's real name. A name
+  staff set in Admin Catalog is kept.
+- **Not offered on the live site** while `lib/comingSoon.ts` has `mlp: true` (`isGameComingSoon()` —
+  Inventory's "+" and the Cardex game bubbles); everything works on the dev server.
 
 ## 5. Card data source
 
@@ -194,16 +213,22 @@ changes but is a step further into redistribution — only after Kayou agrees.
 
 ## 8. Sync and operations
 
-Planned: `scripts/lib/kayou-mlp.mjs` (a pure, tested planner: page records → catalog cards, id
-cleaning, the typo table) + a download step in `scripts/lib/catalog-sync.mjs`; weekly cron (prices come
-from the daily PriceCharting job). Guards: refuse a run if a set returns fewer records than last time
-(the collapse check other games use); never change an existing card's id (rule 34's spirit).
+`downloadMlp()` / `planMlp()` in `scripts/lib/catalog-sync.mjs`: reads Kayou's IP & Collections page,
+then every set page in `KNOWN_MLP_SERIES` plus any other listed set (~70 pages, one at a time, 400 ms
+apart, `User-Agent: TCGHaven-catalog-sync/1.0`), keeps the pages whose brand is My Little Pony
+(`MLP_IP_ID`), builds the catalog and writes it with `syncToFirestore('mlp', …, { checkImages: false })`
+plus the set list. Guards: refuses a run with fewer than 2,500 cards (`MLP_MIN_CARDS`); a known set
+whose page fails keeps its cards and its set entry. Runs daily with the TCGplayer-sourced games
+(`.github/workflows/sync-tcgplayer-games.yml`), by hand with `npm run download-cards -- --only mlp`, or
+from the staff portal's Sync page. First run 2026-12-14: 22 sets, 2,905 cards.
 
 ## 9. Accuracy and tests
 
-Planned: `npm run test:kayou-mlp` (planner on saved page fixtures, id cleaning, Shining/parallel
-handling); a source report comparing Kayou counts per set and rarity with the sync's output; the
-PriceCharting console map checked against every console's rows.
+`npm run test:kayou-mlp` (in the CI deploy gate): code cleaning, ids, Shining/parallel, set names and
+groups, page parsing, shared and clashing codes, nameless records, existing cards kept. Measured on the
+real pages 2026-12-14: 2,909 Kayou records → 2,905 cards (4 shared starter-deck locations), 0 ids
+left out, 1 code clash on a named card, 191 nameless (all of Discord!!!). Accuracy today: cards and
+pictures official and complete; **no prices** until the PriceCharting matcher exists.
 
 ## 10. Scanner
 
@@ -231,15 +256,19 @@ Eternal's long codes are printed small. Revisit after launch (docs/adding-a-game
 |---|---|---|
 | 2026-12-13 | Kayou's line, not Enterplay's old MLP CCG | The Owner's call — Kayou is what collectors buy now; Enterplay has no singles data |
 | 2026-12-13 | Deep research done (`reports/Kayou My Little Pony card data.md`) | Before any code |
+| 2026-12-14 | Built: one game `mlp`, from Kayou's site, ids from cleaned printed codes | The Owner asked to see the cards working; one game is simpler for collectors |
+| 2026-12-14 | Hidden on the live site (`comingSoon` `mlp`) | No written permission yet to show Kayou/Hasbro images in a paid app |
+| 2026-12-14 | Nameless records shown by code (`needsName`), not dropped | All 191 Discord!!! cards have blank names on Kayou's site |
 
 ## 13. Where the code lives
 
-Nothing built yet. Planned:
-
-| File | What it will do |
+| File | What it does |
 |---|---|
-| `scripts/lib/kayou-mlp.mjs` (+ `.test.mjs`) | Kayou page records → catalog cards; id cleaning; typo table |
-| `scripts/lib/catalog-sync.mjs` | The download + `syncToFirestore` step for `mlptcg` / `mlpfe` |
-| `scripts/pricecharting-sync.mjs`, `scripts/lib/pricecharting.mjs` | Add `other-cards`; console → set map; match by console + number |
-| `lib/types.ts`, `lib/utils.ts` and every `GAMES` list | The two new games (rule 20) |
-| `scripts/game-scorecard.mjs` | Add `mlptcg`, `mlpfe` to `CATALOGS` |
+| `scripts/lib/kayou-mlp.mjs` (+ `.test.mjs`) | Pure planner: page parsing, code cleaning, ids, sets, the catalog |
+| `scripts/lib/catalog-sync.mjs` `planMlp()` / `downloadMlp()` | The polite fetch and the write |
+| `scripts/lib/tcgplayer-games.mjs` `TCGPLAYER_GAMES.mlp` | Cardex group labels; `source: 'kayou'` keeps the TCGplayer sync off it |
+| `lib/types.ts` | `mlp` in `Game`, `ALL_GAMES`, labels, colour, `TCGPLAYER_SOURCED_GAMES` |
+| `lib/comingSoon.ts` `isGameComingSoon()` | Hidden on the live site |
+| `app/api/prices/mlp`, `app/api/sync/mlp` | Prices route, staff Sync button (`lib/api/tcgplayerGameRoutes.ts` calls `downloadMlp`) |
+| `scripts/download-card-catalog.mjs`, `.github/workflows/sync-tcgplayer-games.yml` | CLI and daily job |
+| Still to build | PriceCharting matcher (console + number, `other-cards` list) — §6; scanner — §10 |

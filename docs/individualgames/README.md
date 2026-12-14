@@ -29,7 +29,7 @@ the case study.
 | [`digimon.md`](./digimon.md) | Digimon Card Game |
 | [`palworld.md`](./palworld.md) | Palworld |
 | [`cyberpunk.md`](./cyberpunk.md) | Cyberpunk |
-| [`mlp-kayou.md`](./mlp-kayou.md) | **Planned** — Kayou My Little Pony (Friendship Eternal + the MLP TCG): the design study |
+| [`mlp-kayou.md`](./mlp-kayou.md) | Kayou My Little Pony (the TCG + Friendship Eternal) — built 2026-12-14, dev server only until launch |
 
 ## Every game at a glance
 
@@ -51,7 +51,7 @@ Numbers: `scorecard.md`, measured 2026-12-14. Ratings: the scales under "Ratings
 | [Digimon](./digimon.md) | A | TCGplayer | TCGplayer | 9,660 | 97.3% | 280 | ★★★★☆ | ★★★★★ | TCGplayer rarity mislabels frozen on first sync |
 | [Palworld](./palworld.md) | A | TCGplayer | TCGplayer | 744 | 64% | 0 | ★★☆☆☆ | ★★★★★ | 2nd Edition copies show $0 with no fallback |
 | [Cyberpunk](./cyberpunk.md) | A | TCGplayer | TCGplayer | 528 | 94% | 13 | ★★★★☆ | ★★★★★ | Beta and Retail look alike but price differently |
-| [Kayou My Little Pony](./mlp-kayou.md) | C (planned) | Kayou's US site | PriceCharting ungraded + staff | ~2,909 | ~55–75% (TCG) | 0 | ★★★☆☆ / ★★☆☆☆ expected | ★★★☆☆ / ★★☆☆☆ expected | Licensing — no written permission for images |
+| [Kayou My Little Pony](./mlp-kayou.md) | C (dev only) | Kayou's US site | none yet (PriceCharting matcher to build) + staff | 2,905 | 0% | 0 | ★★☆☆☆ (no prices yet) | ★★★☆☆ | Licensing — no written permission for images (hidden on the live site) |
 <!-- /OVERVIEW-TABLE -->
 
 ## What the study found (2026-12-14) — worth fixing

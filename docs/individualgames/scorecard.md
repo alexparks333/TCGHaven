@@ -25,6 +25,7 @@ Read-only counts from the live catalog snapshots and `graded_prices/{catalog}`. 
 | Digimon | 9,660 | 106 | 97.3% | 95.1% | 100.0% | 280 | unpriced 260 |
 | Palworld | 744 | 9 | 64% | 100% | 100% | 0 | unpriced 267 |
 | Cyberpunk | 528 | 14 | 94% | 100% | 100% | 13 | unpriced 33 |
+| My Little Pony (Kayou) | 2,905 | 22 | 0.0% | 100.0% | 0.0% | — | unpriced 2905 |
 
 ## Detail
 
@@ -157,3 +158,13 @@ Read-only counts from the live catalog snapshots and `graded_prices/{catalog}`. 
 - Hand overrides: rarity 0 · set 0
 - PriceCharting graded prices: 13 cards
 - Rarities (9): C 158 · UC 90 · R 86 · NR 84 · E 40 · IL 36 · IO 18 · S 8 · IS 8
+
+### My Little Pony (Kayou) (`mlp`)
+
+- Cards 2,905 shown, 0 hidden · 22 sets · snapshot 2026-12-14T07:35 · last full sync 2026-12-14T07:35
+- Live price 0 (0.0%) · foil price 0 · printing prices (variantPrices) 0
+- Image URL 2,905 (100.0%), known broken 0 · TCGplayer product id 0 (0.0%)
+- Price source: unpriced 2,905
+- Hand overrides: rarity 0 · set 0
+- PriceCharting graded prices: none (no graded_prices doc)
+- Rarities (40): R 370 · SSR 299 · SR 278 · C 255 · UR 174 · HR 156 · SPR 146 · CR 115 · U 103 · N 100 · ◇N 100 · LSR 79 …
