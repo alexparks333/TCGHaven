@@ -42,6 +42,8 @@ import {
 import { cardImage } from '@/lib/cardImage'
 import { EDITION_LABELS, FINISH_LABELS } from '@/scripts/lib/pokemon-variants.mjs'
 import { CardName } from '@/components/CardName'
+import { NewCardTag } from '@/components/NewCardTag'
+import { anyNewCard } from '@/lib/newCards'
 
 // /profile — your profile, the page your friends see. You curate it: a short bio and what friends
 // may look at (Cardex, Badges). The Portfolio is never shown to anyone else.
@@ -580,14 +582,6 @@ const PAGE = 24
 
 type ShowcaseCard = Card & { copies: number; slab?: SlabInfo; printing: string; isNew: boolean }
 
-/** "New" on a Haven (the Owner's call 2026-12-13): a card added in the last 10 days — by time, not
- *  by who has seen it, so nothing is tracked per visitor. A friend's shared copy carries only the
- *  day it was added (toSharedCards); your own cards the full timestamp. No date (older cards) = not new. */
-const NEW_CARD_DAYS = 10
-function isNewCard(createdAt: string | undefined, now = Date.now()): boolean {
-  const t = Date.parse(createdAt ?? '')
-  return Number.isFinite(t) && now - t < NEW_CARD_DAYS * 86_400_000
-}
 
 // A special printing's short label on its tile ("Reverse Holo", "1st Edition"); '' for the plain one — never a bare "Foil"
 function printingOf(c: Card): string {
@@ -670,7 +664,7 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
       copies: copies.reduce((n, c) => n + (c.quantity || 1), 0),
       slab: bestSlab(copies),
       printing: printingOf(copies[0]),
-      isNew: copies.some((c) => isNewCard(c.createdAt)),
+      isNew: anyNewCard(copies),
     }))
   }, [isMe, ownCards, friendPriced])
 
@@ -774,7 +768,7 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
                 </button>
               )
             })}
-            {/* Just the cards added in the last 10 days */}
+            {/* Just the cards added in the last week */}
             {newCount > 0 && (
               <button
                 onClick={() => setOnlyNew((v) => !v)}
@@ -826,11 +820,8 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
               <span className="absolute bottom-1 left-1 max-w-[calc(100%-0.5rem)] truncate text-[0.5625rem] font-bold text-white bg-black/65 px-1.5 py-0.5 rounded-full leading-none">{c.printing}</span>
             )}
           </button>
-          {/* Added in the last 10 days: a parchment tag hanging off the top-left corner (the Owner's
-              call 2026-12-13) — outside the button, which clips to the card */}
-          {c.isNew && (
-            <span className="absolute -top-2 -left-2 z-[1] pointer-events-none -rotate-6 rounded-md border border-slate-600 bg-slate-900 px-1.5 py-[3px] text-[0.5625rem] font-black uppercase tracking-wider leading-none text-ink shadow-[0_2px_4px_-1px_rgba(60,35,15,0.35)]">New</span>
-          )}
+          {/* Added in the last week (lib/newCards.ts) — outside the button, which clips to the card */}
+          {c.isNew && <NewCardTag />}
           </div>
         ))}
       </div>

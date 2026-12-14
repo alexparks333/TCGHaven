@@ -10,7 +10,7 @@
 //                                                     (old list backed up to $BACKUP_DIR or the current folder)
 //   node scripts/test-friend.mjs who <uid,uid>       the @username behind uids
 //   node scripts/test-friend.mjs add-cards [n]       Tess adds n (default 3) new cheap Pokémon cards today —
-//                                                     tags them "New" on her Haven and lights her
+//                                                     tags them "New" (a week) and lights her
 //                                                     "new cards" dot in her friends' lists
 import fs from 'node:fs'
 import { createHmac } from 'node:crypto'
@@ -128,8 +128,8 @@ async function status(uid, profile) {
   console.log(`Tess Tester — @${profile.username}  (${cards.length} cards shared)`)
   const newest = profile.newestCard ? new Date(profile.newestCard).toLocaleString() : 'none recorded'
   console.log(`Newest card: ${newest}`)
-  const recent = cards.filter((c) => c.createdAt && Date.now() - Date.parse(c.createdAt) < 10 * 86_400_000)
-  if (recent.length) console.log(`New (last 10 days): ${recent.map((c) => c.name).join(', ')}`)
+  const recent = cards.filter((c) => c.createdAt && Date.now() - Date.parse(c.createdAt) < 7 * 86_400_000)
+  if (recent.length) console.log(`New (last week): ${recent.map((c) => c.name).join(', ')}`)
   const lists = await Promise.all(['requester', 'addressee'].map((f) => getDocs(query(collection(db, 'friendships'), where(f, '==', uid)))))
   const all = lists.flatMap((s) => s.docs.map((d) => d.data()))
   if (!all.length) console.log('Friendships: none')

@@ -25,6 +25,8 @@ import { TCGPLAYER_GAMES } from '@/scripts/lib/tcgplayer-games.mjs'
 import { FullSlab, slabStyle, type SlabInfo } from '@/components/SlabCase'
 import { PriceChartingCredit, gradedLabel, slabName, useUngradedUrl } from '@/components/GradedPriceTag'
 import type { GradedSource } from '@/lib/api/gradedPrices'
+import { NewCardTag } from '@/components/NewCardTag'
+import { anyNewCard, isNewCard } from '@/lib/newCards'
 
 // The Collections tab (and its drag-and-drop library) loads only when it's opened
 const PersonalCollectionsView = dynamic(() => import('./PersonalCollectionsView').then((m) => m.PersonalCollectionsView), {
@@ -1845,6 +1847,8 @@ function CardTile({ card, gameColor, game, language, onZoom, onAdd, eagerArt, on
           #{card.number}
         </div>
       </div>
+      {/* Added in the last week (lib/newCards.ts) — hangs off the corner, outside the clipped card */}
+      {card.owned && !pick && anyNewCard(card.copies) && <NewCardTag />}
 
       {isHovered && (
         // Web-only: on a phone (no real hover) the card's info lives in the tap-to-zoom view
@@ -1970,6 +1974,8 @@ function InventoryCardTile({ card, gameColor, onZoom }: {
         )}
       </div>
 
+      {/* Added in the last week (lib/newCards.ts) — hangs off the corner, outside the clipped card */}
+      {isNewCard(card.createdAt) && <NewCardTag />}
       {isHovered && (
         // Web-only: on a phone (no real hover) the card's info lives in the tap-to-zoom view
         // instead, so this never renders there — even if a touch somehow sets the hover state.

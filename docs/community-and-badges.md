@@ -598,13 +598,17 @@ tooltip/zoom prices), view-only zoom, and it never touches the URL (no ?game=&se
   `{ cards: JSON }` in step with the inventory (debounced, skips unchanged writes) — only the fields
   ownership needs (`toSharedCards()`: apiId, set, number, quantity, foil, grade… no prices, purchase
   info or groups; since 2026-12-13 the *day* each card was added, `createdAt` cut to YYYY-MM-DD). **"New" tag:**
-  the Haven's Cardex tab tags a tile added in the last 10 days (`isNewCard()` / `NEW_CARD_DAYS` in
-  ProfilePage.tsx — the Owner chose time-based over "seen by you", so nothing is tracked per visitor),
-  with a "New n" chip after the game chips to show only those. Cards with no `createdAt` (very old)
-  are never New; a friend's copy gains the dates the next time they open the app.
+  a card added in the **last week** gets a parchment NEW tag hanging off its top-left corner — the
+  one rule `lib/newCards.ts` (`isNewCard()` / `anyNewCard()`, `NEW_CARD_DAYS = 7`; was 10 days until
+  later on 2026-12-13) and the one tag `components/NewCardTag.tsx`, used everywhere cards show: your
+  Cardex and a friend's Full Cardex (`CardTile` / `InventoryCardTile` in CardexPage.tsx) and every
+  Haven's Top cards (ProfilePage.tsx, plus a "New n" chip to show only those). Time-based, not "seen by
+  you" — the Owner's call, so nothing is tracked per viewer. Cards with no `createdAt` (very old) are
+  never New; a friend's copy gains the dates the next time they open the app. The tag must sit outside
+  the tile's overflow-hidden box or its corner is clipped.
 - **"New cards" dot** (2026-12-13): a small green dot on a friend's photo in the Friends lists
   (`FriendAvatar` — sidebar, popup, /friends; the sidebar puts dotted friends first) while they've
-  added a card in the last 10 days that's newer than your last visit to their Haven. No count. Their
+  added a card in the last week that's newer than your last visit to their Haven. No count. Their
   app keeps `profiles/{uid}.newestCard` (ms, FriendsProvider; allowed by firestore.rules, deployed 2026-12-13); your visits
   are private, `users/{uid}/private/havenVisits = { friendUid: ms }`. Just opening their Haven clears
   it (ProfilePage → `markHavenVisited`). Friends' profiles are read once a session, so a card they add

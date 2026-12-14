@@ -9,10 +9,11 @@ import { useJoinedCreatorBooks, communityOfSet } from '@/lib/creatorShelf'
 import { recordAchievement } from '@/lib/communities'
 import {
   ensureProfile, getProfile, watchFriendships, otherUid, updateFriendCount, DEFAULT_PRIVACY, toPinDisplay, readSharedCardexRaw, writeSharedCardex, toSharedCards,
-  updateNewestCard, watchHavenVisits, saveHavenVisit, NEW_CARD_DAYS,
+  updateNewestCard, watchHavenVisits, saveHavenVisit,
   type Friendship, type Profile,
 } from '@/lib/firebase/friends'
 import { watchBlocked, blockUser, unblockUser } from '@/lib/firebase/blocks'
+import { isNewCard } from '@/lib/newCards'
 
 export type FriendsTab = 'friends' | 'requests' | 'add'
 
@@ -44,7 +45,7 @@ interface FriendsContextValue {
   blocked: Set<string>
   block: (uid: string, username: string) => Promise<void>
   unblock: (uid: string) => Promise<void>
-  // "New cards" dot on a friend in your Friends lists: they've added cards (last 10 days) since you
+  // "New cards" dot on a friend in your Friends lists: they've added cards (last week) since you
   // last opened their Haven. Opening their Haven clears it (ProfilePage → markHavenVisited).
   hasNewCards: (uid: string) => boolean
   markHavenVisited: (uid: string) => void
@@ -257,7 +258,7 @@ export function FriendsProvider({ children }: { children: React.ReactNode }) {
       unblock: async (them) => { if (uid) await unblockUser(uid, them) },
       hasNewCards: (them) => {
         const at = profiles.get(them)?.newestCard ?? 0
-        return at > 0 && Date.now() - at < NEW_CARD_DAYS * 86_400_000 && at > (visits[them] ?? 0)
+        return isNewCard(at) && at > (visits[them] ?? 0)
       },
       markHavenVisited,
     }

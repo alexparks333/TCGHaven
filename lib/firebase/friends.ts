@@ -298,8 +298,7 @@ export async function updateNewestCard(uid: string, newestCard: number): Promise
 
 // "New cards" dots (2026-12-13): when you last opened each friend's Haven — private to you,
 // users/{uid}/private/havenVisits = { [friendUid]: ms }. A friend's dot shows while their newest
-// card (profiles.newestCard) is under 10 days old and newer than your last visit.
-export const NEW_CARD_DAYS = 10
+// card (profiles.newestCard) is under a week old (lib/newCards.ts) and newer than your last visit.
 export function watchHavenVisits(uid: string, onChange: (visits: Record<string, number>) => void): () => void {
   return onSnapshot(doc(db, 'users', uid, 'private', 'havenVisits'),
     (snap) => onChange((snap.data() as Record<string, number> | undefined) ?? {}),

@@ -4,7 +4,7 @@ import { Avatar } from './Avatar'
 import { useFriends } from './FriendsProvider'
 
 /** A friend's photo in your Friends lists, with a small dot while they've added cards you haven't
- *  checked yet (last 10 days, since you last opened their Haven — FriendsProvider hasNewCards).
+ *  checked yet (last week, since you last opened their Haven — FriendsProvider hasNewCards).
  *  No count, like an unread-message dot. Outside the Avatar: that one clips to its circle. */
 export function FriendAvatar({ uid, name, photoURL, size }: { uid: string; name: string; photoURL?: string; size: number }) {
   const { hasNewCards } = useFriends()
