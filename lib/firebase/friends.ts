@@ -335,7 +335,7 @@ export function toSharedCards(cards: Card[]): Record<string, unknown>[] {
   return cards.map((c) => {
     const out: Record<string, unknown> = {}
     for (const k of SHARED_FIELDS) if (c[k] !== undefined && c[k] !== '') out[k] = c[k]
-    // The day it was added (no time) — a friend's Haven tags cards added in the last 10 days "New"
+    // The day it was added (no time) — every Cardex and Haven tags cards added in the last week "New"
     // (ProfilePage isNewCard, 2026-12-13). Never the purchase date: no purchase info is shared.
     if (c.createdAt) out.createdAt = c.createdAt.slice(0, 10)
     return out
