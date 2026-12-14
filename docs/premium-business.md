@@ -1,21 +1,15 @@
 # Haven Premium — the business side
 
 Plain-English notes on how Premium money works and the setup it needs outside the code. The code
-side is in `docs/insights.md` (Statistics, Finances, the Haven Premium page) and
-`docs/community-and-badges.md` (account titles).
+side is under "How it's built" below; Finances and Statistics are in `docs/insights.md`, account
+titles in `docs/community-and-badges.md`.
 
-## The plan (2026-11-09)
+## Prices
 
-- **Haven Premium** — monthly **$3.99**, yearly **$34.99** ($2.92 a month, 27% cheaper than paying
-  monthly). Set on the staff portal's **Haven Premium** page (`premium/config`); every change is logged.
-- **What it unlocks** (still being decided): the current idea is Free = Inventory + Cardex; Premium =
-  Friends, Portfolio, Badges. Suggested instead (keeps the app spreading and people coming back):
-  keep **Friends** and **earning Badges** free, a **basic Portfolio** free (value + today's change), and
-  make Premium the depth — Portfolio P&L history and time windows, Analytics, price history, Pin
-  Display / the badges' 3D looks, unlimited scans, following creators.
-- **Free Premium:** Creators and Staff get it free; **Permanent Premium** (for people the Owner picks,
-  never removed unless the Owner removes it) and **promo codes** (1, 3, 6, 12… free months) are planned.
-  When Premium is removed or someone stops paying, it lasts to the end of the month they paid for.
+**Haven Premium** — monthly **$3.99**, yearly **$34.99** ($2.92 a month, 27% cheaper than paying
+monthly). Set on the staff portal's **Haven Premium** page (`premium/config`); every change is logged.
+Creators and Staff get it free; Permanent Premium (people the Owner picks) and promo codes give it
+free too. When Premium is removed or someone stops paying, it lasts to the end of the period paid for.
 
 ## Decided 2026-11-19 — what Premium unlocks and how it's paid for
 
@@ -83,9 +77,13 @@ everything open on a server (CI's real-scan check uses it, and it doubles as an 
   the collector's own daily snapshots (`users/{uid}/value_months`, `docs/user-data.md`) straight from
   Firestore, so that lock is app-side only — it's their own data. Snapshots are saved for every
   account, so the history is already there the day someone upgrades.
-- **Not locked yet:** the badges' Full look, 3D pins, Pin Display and CSV export.
-  - Open question: a friend's profile has to know whether *its owner* has Premium. Entitlements
-    are private, so that needs a public "has Premium" flag the server writes.
+- **The Pin Museum** (the profile's Pin Display) is locked in the app only: `ProfilePage`'s
+  `useOwnerPremium` reads the profile owner's Premium (their title, or paid / promo Premium through
+  `premium_public/{uid}`), so a free profile shows no museum to visitors and its owner sees
+  `MuseumLocked`. Saved pins are kept.
+- **Free on purpose, not locks:** the badges' Full look and 3D pins (since 2026-11-27).
+- **Not built yet:** "Export your collection" is listed as Premium on `/premium`
+  (`components/pages/PremiumPage.tsx`), but there is no export feature in the app yet.
 
 **The title tag** (`components/premium/TitleTag.tsx`): "Premium" / "Creator" / "Staff" / "Owner"
 beside the name on profiles, in the sidebar's friends list and on your own card. Someone with
