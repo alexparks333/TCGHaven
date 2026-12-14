@@ -1,26 +1,21 @@
 # Card catalog, staff portal & syncing
 
-Moved out of CLAUDE.md (2026-10-30) so it's read only when needed. Section numbers (§N) refer to
-the original CLAUDE.md layout.
-
 ## How Card Data Works (The Big Picture)
 
 There are **two completely separate data concerns**:
 
 ### 1. Card Catalog (Search & Display) — shared, admin-owned, Firestore-backed
 
-As of the "Migrate card catalog to Firestore as shared source of truth" migration, this is
-**no longer static JSON files**. All card names, images, set names, prices, and collector
-numbers live in **Firestore**, under `catalog/{game}/cards/{cardId}` — one document per card,
+All card names, images, set names, prices, and collector numbers live in **Firestore**, under `catalog/{game}/cards/{cardId}` — one document per card,
 readable by anyone, writable only by the admin account (see `firestore.rules`). This is what
 makes it a genuinely *shared* catalog: every user's copy of the app reads the same live data,
 and an admin edit (hide a card, fix a name, add a missing card, register a whole new set)
 applies to everyone immediately, no rebuild/redeploy required. See
-[§4](#card-catalog-system--deep-dive-firestore-backed) for the caching mechanics and
-[§5](#admin-catalog-page--architecture-caching--diagnostics) for the admin-facing page that
+[the Deep Dive](#card-catalog-system--deep-dive-firestore-backed) for the caching mechanics and
+[Admin Catalog Page](#admin-catalog-page--architecture-caching--diagnostics) for the admin-facing page that
 edits it.
 
-When Alex (or the admin) types in the AddCardDialog search box, the app hits a Next.js server
+When a collector types in the AddCardDialog search box, the app hits a Next.js server
 route (`/api/cards/search`) which searches this Firestore-backed catalog (via an in-memory
 cache, not a live Firestore read per keystroke) and returns matches. No external card-database
 API call happens during a normal search.
@@ -63,7 +58,7 @@ catalog_meta/{game}                    — { lastBulkSyncAt, brokenImageIds } �
                                           download-card-catalog.mjs know whether an admin edit
                                           happened since its last run, so it never clobbers one;
                                           brokenImageIds is the image-health check's own bookkeeping
-                                          (§16) — card ids whose imageUrl doesn't actually resolve,
+                                          (Image Health Check) — card ids whose imageUrl doesn't actually resolve,
                                           re-verified every sync.
 ```
 
@@ -135,7 +130,7 @@ inventing a new write path — otherwise the same silent-staleness bug reappears
 
 The exact same class of bug exists for `getSetsForGame()`'s `setsCache` in `lib/api/search.ts`
 (a separate, never-expiring cache of the set picker's contents) — see
-[§5](#admin-catalog-page--architecture-caching--diagnostics)'s New Set section for how that one
+[Admin Catalog Page](#admin-catalog-page--architecture-caching--diagnostics)'s New Set section for how that one
 gets invalidated (it's simpler, because that write path is server-side already).
 
 ---
@@ -145,9 +140,9 @@ gets invalidated (it's simpler, because that write path is server-side already).
 ## Admin Catalog Page — Architecture, Caching & Diagnostics
 
 `/admin` (`components/pages/AdminCatalogPage.tsx`) is the UI for the shared, Firestore-backed
-catalog described in [§4](#card-catalog-system--deep-dive-firestore-backed). It is **the**
+catalog described in [the Deep Dive](#card-catalog-system--deep-dive-firestore-backed). It is **the**
 source of truth every user's search, inventory-add, and Cardex read from — not a personal
-per-user thing (see [§6](#personal-collections-vs-the-admin-catalog) for the feature that
+per-user thing (see [Personal Collections](#personal-collections-vs-the-admin-catalog) for the feature that
 actually is per-user and easy to confuse this with). Gated by `isAdmin` (`user.uid ===
 NEXT_PUBLIC_ADMIN_UID`, enforced for real by `firestore.rules`, not just hidden in the UI) —
 anyone can browse the table read-only; only the admin sees the write controls.
@@ -170,21 +165,21 @@ anyone can browse the table read-only; only the admin sees the write controls.
   all?"). Accepts an optional `prefill` prop so other tools (Raw Source Check) can hand it a
   ready-made candidate.
 - **New Set** (`NewSetForm`, `POST /api/set-registry`) — registers a brand new set in
-  the registry (Firestore `registry/main`), Lorcana or Riftbound only (Pokémon's set list comes live from
-  `api.pokemontcg.io`, a different mechanism entirely — see [§7](#pokemon--data-source-schema-add-a-set-guide)).
+  the registry (Firestore `registry/main`), for any game (Lorcana and Riftbound also need a
+  `cardexGroup`; for the others a custom set lands in a custom/special Cardex group).
   Two real use cases: (a) a real upstream set the sync hasn't auto-detected/matched yet, or (b)
   a fully custom/curated set that will never come from any scraper. Either way it's created with
   `tcgcsvGroupId`/`lorcastId` left `null` and `source: "manual"`, so a future sync never mistakes
   it for something it should be overwriting or re-scraping — cards get added to it one at a time
   via "Add Missing Card" afterward. Requires picking an existing `cardexGroup` label from that
-  game's `groupOrder` (see [§14](#cardex-feature--how-sets-register)) so the new set actually
+  game's `groupOrder` (see docs/search-prices-cardex.md, the Cardex) so the new set actually
   shows up in the Cardex set picker once it has cards.
-  - **Cache gotcha, same shape as the one in §4:** `getSetsForGame()` (`lib/api/search.ts`)
+  - **Cache gotcha, same shape as the one in the Deep Dive:** `getSetsForGame()` (`lib/api/search.ts`)
     caches the set picker's contents in a module-level `setsCache` that, unlike the catalog
     cache, **never expires on its own** — "only cache non-empty results so a transient API
     failure doesn't stick" means once populated it's permanent until server restart. The `POST
     /api/set-registry` route calls `invalidateSetsCache(game)` directly after writing — this one
-    doesn't need the client-fetch dance §4 describes, because set creation is *already* a
+    doesn't need the client-fetch dance the Deep Dive describes, because set creation is *already* a
     server-side round trip (unlike `regenerateSnapshot()`, which runs client-side).
   - Lorcana has its own extra wrinkle: `getLorcanaSets()` normally prefers the **live** lorcast
     `/sets` API over the registry, so a manually-created Lorcana set (which lorcast has never
@@ -205,7 +200,7 @@ anyone can browse the table read-only; only the admin sees the write controls.
     both a card's bare `number` *and* the number+suffix embedded in its `publicCode`,
     not `number` alone. Alt Art/Overnumbered/Signature variants share their base card's bare
     `number` (the `a`/`*` suffix only ever lives in `publicCode` — see
-    [§9](#riftbound--data-source-schema-add-a-set-guide)'s variant table), while TCGCSV's
+    docs/individualgames/riftbound.md §3's variant table), while TCGCSV's
     `extNumber` column always carries that suffix (e.g. `"007a/298"`). Matching only against
     `number` produces a wall of false-positive "unmatched" Alt Art rows — this was caught and
     fixed the same session this tool was built; if you touch this matching logic again, test it
@@ -228,13 +223,13 @@ anyone can browse the table read-only; only the admin sees the write controls.
   of `CatalogBrowser` that finds a card across every set for the active game at once (unlike the
   set-scoped table below it), capped at `MAX_RESULTS = 300` with a `truncated` flag the UI can
   check. Uses the same matching as every other search (`searchCatalog()` in
-  `lib/api/cardSearch.ts`, see [§12](#card-search-flow)) minus its "fewer words" fallback, and a
+  `lib/api/cardSearch.ts`, see docs/search-prices-cardex.md) minus its "fewer words" fallback, and a
   collector number in the query narrows to that number instead of just ranking it first — no
   writes.
 
 ### Key files
 
-- `components/pages/AdminCatalogPage.tsx` — the whole page: `SyncPanel` (§17), `CatalogBrowser`,
+- `components/pages/AdminCatalogPage.tsx` — the whole page: `SyncPanel` (Automated Sync), `CatalogBrowser`,
   `CardTable`, `AddCardForm`, `EditCardForm`, `NewSetForm`, `RawSourceCheckPanel`, `ImageUploadField`.
 - `app/api/admin/catalog/route.ts` — `GET`, read-only listing (includes hidden cards, unlike
   every other catalog consumer — the admin table needs to show and un-hide them). No auth check
@@ -246,7 +241,7 @@ anyone can browse the table read-only; only the admin sees the write controls.
   requests to TCGCSV/lorcast/pokemontcg.io/Scryfall on the caller's behalf, so it's admin-gated
   (`verifyAdminRequest()`, see below) to avoid becoming a free abuse vector against those quotas.
 - `app/api/admin/catalog/invalidate/route.ts` — `POST { game }`, drops the **server's** catalog
-  cache for a game. See the cache-invalidation gotcha in [§4](#card-catalog-system--deep-dive-firestore-backed).
+  cache for a game. See the cache-invalidation gotcha in [the Deep Dive](#card-catalog-system--deep-dive-firestore-backed).
 - `app/api/admin/catalog/raw-source/route.ts` — the Raw Source Check diff, Riftbound-only today.
 - `app/api/set-registry/route.ts` — `GET` full registry (public, no auth); `PUT` a structured
   patch to one existing set entry (Settings "Needs Review" editor, itself gated behind `isAdmin`
@@ -256,13 +251,13 @@ anyone can browse the table read-only; only the admin sees the write controls.
   never TypeScript source.
 - `lib/api/catalog.ts` — `loadCatalog`/`loadVisibleCatalog`/`regenerateSnapshot`/
   `invalidateCatalogCache`, plus `sortCatalogCards`. Search ranking itself lives in
-  `lib/api/cardSearch.ts` ([§12](#card-search-flow)).
+  `lib/api/cardSearch.ts` (docs/search-prices-cardex.md).
 - `lib/firebase/config.ts` — exports `ADMIN_UID` (from `NEXT_PUBLIC_ADMIN_UID`), used by both
   this page's `isAdmin` check and (independently, for real enforcement) `firestore.rules`.
 - `lib/firebase/verifyAdminRequest.ts` / `lib/firebase/authFetch.ts` — the server-side check and
   client-side fetch wrapper behind every admin-only write route's real auth gate (see the next
   paragraph). Any route that writes shared/admin data — not just this page's own routes, but also
-  the 5 `sync/{game}` routes (§17) — goes through these.
+  every `sync/{game}` route (Automated Sync) — goes through these.
 
 ### Staff portal — `/admin` is its own app with its own sign-in
 
@@ -312,7 +307,7 @@ the collector shell/session for `/admin/*`, and `app/admin/layout.tsx` renders `
 SDK directly (hide/edit/add card, image upload) — this part was always correctly gated. What
 wasn't, until a later audit pass caught it: every write that instead goes through a **Next.js API
 route** (`set-registry`'s PUT/POST/DELETE, `admin/catalog/invalidate`, `admin/catalog/lookup`,
-and all 5 `sync/{game}` routes in §17) used to have no check of *who* was calling it — the route
+and every `sync/{game}` route) used to have no check of *who* was calling it — the route
 itself signs in as the admin bot account (`ensureAdminAuth()`/`ensureSignedIn()`) purely so the
 Firestore *write* is allowed, which is a completely different thing from verifying the *request*
 came from the admin. Any anonymous caller who found one of these URLs could already trigger it.
@@ -351,7 +346,7 @@ keywords — e.g. `(Nexus Promo)` → purple, slightly italic — stored in Fire
 fundamentally different feature** — worth stating plainly since a past conversation conflated
 them before landing on the right design:
 
-| | Admin Catalog (§5) | Personal Collections |
+| | Admin Catalog | Personal Collections |
 |---|---|---|
 | Scope | Shared — every user reads the same data | Private — `users/{uid}/collections/{id}`, one user's own |
 | Who can write | Admin only (`isAdmin`, enforced by `firestore.rules`) | Any signed-in user, their own collections only |
@@ -361,7 +356,7 @@ them before landing on the right design:
 
 If a request is "I want to track a themed group of cards I already own or want" → Personal
 Collections. If a request is "the catalog is missing/wrong about a real card, or I want a whole
-new *set* other users would see too" → Admin Catalog (§5).
+new *set* other users would see too" → Admin Catalog.
 
 **Currently limited to Lorcana and Riftbound only** — `PersonalCollection['game']` is typed
 `Extract<Game, 'lorcana' | 'riftbound'>`, and the game picker/create form hardcode the same two.
@@ -388,13 +383,8 @@ button per game — Pokémon, Lorcana, Riftbound, One Piece, Magic: The Gatherin
 route that runs the download/diff/registry-update logic directly against Firestore and returns a
 JSON result when done; there's no build, no server restart, and no local file writes, so this
 works identically whether you're on `npm run dev`, `npm run start`, or the deployed Vercel app.
-This used to live on the Settings page as a single button that also ran `next build` and
-kill-and-restarted whatever was on port 3000 — that model predated the Firestore migration (it
-was a leftover from when the catalog was baked into the build) and couldn't work at all once
-Vercel hosting was added: a Vercel function has a read-only filesystem and no persistent process
-to restart, so the old `/api/sync` route just threw on every call once the site was hosted there.
-The manual per-game instructions elsewhere in this doc remain accurate as a fallback and as an
-explanation of what each sync does under the hood.
+Each game's case study (`docs/individualgames/{game}.md` §8) has its sync, guards and how to add a
+set by hand.
 
 ### What it does, per game
 
@@ -412,19 +402,17 @@ explanation of what each sync does under the hood.
    Lorcana `cardexGroup: "Special Sets"`, Riftbound `cardexGroup: "Main Sets"`) and saves the
    updated registry back to Firestore.
 
-Pokémon has no registry involvement at all (steps 2–4 don't apply) — its set list comes live from
-`api.pokemontcg.io`, so syncing it is just the download/Firestore-sync step. It's also by far the
-slowest of the three (170+ sets, 20k+ cards, a full existing-catalog read to diff against) — it
-can take several minutes and may exceed a Vercel function's time limit depending on your plan;
-`npm run download-cards` locally has no such limit and remains the reliable way to sync Pokémon.
+**Pokémon** has no registry involvement (steps 2–4 don't apply): the sync writes its own set list to
+`catalog_meta/pokemon.sets` (docs/individualgames/pokemon.md §8). It reads every TCGplayer group
+and the whole existing catalog, so the button can outrun a Vercel function limit;
+`npm run download-cards -- --only pokemon` locally is the reliable way.
 
 **One Piece** does steps 1–2 (download + diff) but skips step 3 entirely — there's no group
-matching to do, since `downloadOnePiece()` prices every card by exact code match against *every*
-tcgcsv group up front, not by knowing which group belongs to which set (see
-[§10](#one-piece--data-source-schema-add-a-set-guide)). `app/api/sync/onepiece/route.ts` just
-backfills the registry with `{ setName, code, releaseDate: null, cardCount, source:
-'auto-detected' }` for any newly-discovered `setName` — no `needsReview` flag, nothing for
-Settings' "Needs Review" editor to ever show for this game (same as Pokémon).
+matching to do, since every One Piece card is one TCGplayer product, linked once by `tcgProductId`
+(rule 35, docs/individualgames/onepiece.md). `runOnePieceSync()` backfills the
+registry with `{ setName, code, releaseDate: null, cardCount, source: 'auto-detected' }` for any
+newly-discovered `setName`, with no `needsReview` flag. Its promos go through Needs Review like
+Pokémon's.
 
 **MTG** has no registry involvement at all either, exactly like Pokémon (its set list comes live
 from `api.scryfall.com/sets`). It's by far the biggest sync (~102k printings) and runs daily in its
@@ -451,7 +439,7 @@ visible even from the "last known status" view, not just right after clicking Sy
 
 - **New rarity detection** (`findNewRarities()`, `lib/api/syncHealth.ts`) — diffs the sync's
   distinct `rarity` values against `CARDEX_RARITY_ORDER` (`lib/api/catalog.ts`). The Cardex's
-  per-game rarity toggle ([§14](#cardex-feature--how-sets-register)) already derives its button
+  per-game rarity toggle (docs/search-prices-cardex.md) already derives its button
   list dynamically, so a brand-new rarity value works as a toggle immediately with zero code
   changes — this check exists purely to tell the admin "hey, go add a color/label for it" rather
   than leaving it a flat-gray, un-relabeled pill forever. This is exactly the kind of gap that
@@ -532,7 +520,7 @@ visible even from the "last known status" view, not just right after clicking Sy
 - A confident name match that nonetheless yields zero priced cards after the repricing pass gets
   flagged `needsReview` anyway, as a second safety net against a coincidentally-plausible but wrong
   group ID.
-- `syncToFirestore()`'s existing admin-edit-wins-over-resync protection (see [§4](#card-catalog-system--deep-dive-firestore-backed))
+- `syncToFirestore()`'s existing admin-edit-wins-over-resync protection (see [the Deep Dive](#card-catalog-system--deep-dive-firestore-backed))
   is the only safety net now — there's no more pre-sync backup snapshot (`data/backups/<runId>/`
   doesn't exist anymore; it only made sense next to a local-file registry and local catalog JSON,
   both gone). Nothing is ever deleted by a sync, same as before, just no separate backup copy.
@@ -648,70 +636,38 @@ market). On 2026-11-23: 98 (Lorcana 46, Riftbound 39, Pokémon 13).
 
 ## Cron-Driven Price Sync
 
-Before this, live price fetches happened on-demand, per user, every time anyone hit "Refresh
-Prices" on Portfolio, plus a 30-minute auto-refresh that fired on every Portfolio page load. For
-Riftbound that meant re-downloading and re-parsing every set's full `ProductsAndPrices.csv` live
-on every single one of those calls (the single biggest external-API cost in the app, scaling with
-every set ever added); for Lorcana it meant a live `api.lorcast.com` request per unique card (no
-bulk endpoint exists), 8-way concurrency, making it the slowest game to refresh by far.
-
-**The redesign:** live price fetches now happen in exactly one place — a scheduled sync, twice a day
-(intended as roughly 6am/12pm/6pm/12am) — instead of on every user's every page visit/click.
+Live price fetches happen in one place — a scheduled sync — never on a collector's page visit or
+click. Every price a collector sees is laid over from the shared catalog (rule 19).
 
 - **`app/api/cron/sync-prices/route.ts`** — `GET`/`POST`, protected by a shared secret
-  (`CRON_SECRET` env var, checked against the `x-cron-secret` header only, in constant time (`lib/cronAuth.ts`; the `?secret=` query param was dropped 2026-11-21) —
-  the query-param form exists because some free external schedulers can't set custom headers).
-  Calls `runPokemonSync`/`runLorcanaSync`/`runRiftboundSync`/`runOnePieceSync` — plain functions
-  exported from a sibling `sync.ts` module next to each game's `route.ts` (e.g.
-  `app/api/sync/pokemon/sync.ts`), imported and invoked directly in-process (not over HTTP, no
-  arguments) via `Promise.allSettled`, so one game failing/timing out doesn't block the others.
-  The logic lives in `sync.ts` rather than being exported from `route.ts` itself for a build-level
-  reason: Next.js's route-file export validator only allows a fixed allowlist of names
-  (`GET`/`POST`/`dynamic`/`maxDuration`/...) from a `route.ts`, so a route.ts can't also export an
-  arbitrary function the cron route could import — see [Firestore / User Data](#firestore--user-data)'s
-  admin-auth paragraph for why this split exists at all (route.ts's own `POST` is now the
-  auth-checked HTTP entry point; `sync.ts`'s function is the unauthenticated internal one the
-  already-CRON_SECRET-checked cron route calls). `maxDuration = 300`, same headroom as the
-  standalone Pokémon sync route, for the same reason (170+ sets, 20k+ cards).
+  (`CRON_SECRET`, checked in constant time by `lib/cronAuth.ts`: the `x-cron-secret` header or
+  Vercel's `Authorization: Bearer`). It calls `runPokemonSync` / `runLorcanaSync` /
+  `runRiftboundSync` / `runOnePieceSync` / `runPokemonJapaneseSync({ minIntervalHours: 20 })` —
+  plain functions in a sibling `sync.ts` next to each game's `route.ts` — in-process via
+  `Promise.allSettled`, so one game failing doesn't block the others. The logic lives in `sync.ts`
+  because a `route.ts` may only export Next's allowed names (rule 24); `route.ts`'s own `POST` is the
+  admin-checked HTTP entry point (`verifyAdminRequest()`), `sync.ts`'s function the internal one the
+  already-secret-checked cron calls. `maxDuration = 300`.
 - **Magic syncs elsewhere:** its daily sync is `.github/workflows/sync-mtg.yml` (a full run takes
   ~4.5 minutes, too close to this route's 5-minute budget; docs/individualgames/mtg.md §8). What
   runs here is `checkForNewMtgSets()` (`lib/api/mtg.ts`), a read-only check that diffs Scryfall's
   live set list against a baseline in `sync_status/mtg-new-set-check`. That baseline write and
   `recordSyncStatus()`'s status write share the doc with disjoint fields, so both use
   `{ merge: true }` (rule 25 — without it each wiped the other). It calls `ensureAdminAuth()` itself
-  rather than relying on another game's sign-in winning the race.
+  rather than relying on another game's sign-in winning the race. Yu-Gi-Oh! (`sync-yugioh.yml`,
+  21:30 UTC) and the six TCGplayer-engine games (`sync-tcgplayer-games.yml`, 21:45 UTC) also have
+  their own daily jobs.
 - **Two schedulers, same route** (since 2026-12-01). **Vercel Cron** (`vercel.json`) is the main one:
-  `/api/cron/sync-prices` at 16:00 UTC (8 AM Pacific in winter, 9 AM in summer — Vercel runs in UTC:
-  a sure morning refresh) and 21:15 UTC (just after tcgcsv publishes, ~20:05 UTC: the day's new
-  prices), and `/api/cron/stats` at 21:45 UTC. The `?run=` on each path only tells the two runs apart
-  in Vercel's list; the route ignores it. On the Hobby plan each Vercel cron runs once a day, somewhere within its hour. Vercel
-  sends `Authorization: Bearer <CRON_SECRET>`, and `lib/cronAuth.ts` accepts that as well as
-  `x-cron-secret`. **`.github/workflows/sync-prices.yml`** stays as the backup (09:00 + 21:00 UTC,
-  `x-cron-secret` from the `CRON_SECRET` repository secret, plus a manual "Run workflow" button).
-  GitHub's scheduled runs are best effort: in late November 2026 they ran 4–13 hours late and
-  sometimes not at all, which is why Vercel Cron took over. A repeat run is harmless — it rewrites
-  the same prices.
-- **Portfolio's "Refresh Prices" button** (`components/pages/PortfolioPage.tsx`) no longer
-  triggers any live external fetch, and the 30-minute auto-refresh-on-page-load is gone entirely
-  — refresh only ever happens on an explicit click (or a price-mode toggle, which reuses the same
-  function). It reads prices for just the apiIds already in Alex's own inventory from the catalog
-  (`app/api/prices/{pokemon,lorcana,riftbound,onepiece,mtg}/route.ts`, all now plain in-memory
-  `loadCatalog()` lookups, no network calls) and writes them into `currentPrice` + `priceHistory` exactly as
-  before — this part (record a history point on every refresh) didn't change, see
-  `applyPriceUpdatesBatch` in [Firestore / User Data](#firestore--user-data) below. Practically:
-  price *history* granularity is now driven by how often Alex clicks Refresh, not a fixed timer —
-  the catalog's own price data updates twice a day regardless of whether anyone visits Portfolio at all.
-- **Previously-known gap, now fixed:** `app/api/sync/{pokemon,lorcana,riftbound,onepiece,mtg}/route.ts`
-  used to have no request-level auth check of their own — they only signed *themselves* in as the
-  Firestore admin account internally, so anyone who knew the URL could POST to them directly and
-  trigger a full resync (for MTG, that meant anyone who knew the URL could trigger the
-  ~99,000-write sync this doc keeps warning about, entirely outside the deliberate manual-only
-  gate described above). Every one of these routes' `POST` handlers now calls
-  `verifyAdminRequest()` before doing anything — see [Firestore / User Data](#firestore--user-data)'s
-  admin-auth paragraph for the mechanism. The cron route's own in-process calls (via each game's
-  `sync.ts`) are unaffected, since they never go through `route.ts`'s `POST` at all. The same fix
-  was applied to `/api/set-registry` (all three of PUT/POST/DELETE) and
-  `/api/admin/catalog/invalidate`/`lookup`, which had the identical gap and weren't even
-  documented as sharing it — see [§5](#admin-catalog-page--architecture-caching--diagnostics).
+  `/api/cron/sync-prices` at 16:00 UTC (a sure morning refresh in the US) and 21:15 UTC (just after
+  tcgcsv publishes, ~20:05 UTC: the day's new prices), `/api/cron/stats` at 21:45 UTC and
+  `/api/cron/price-alarm` at 23:30 UTC (the Price-stall alarm above). The `?run=` on each path only
+  tells the two runs apart in Vercel's list; the route ignores it. On the Hobby plan each Vercel cron
+  runs once a day, somewhere within its hour. **`.github/workflows/sync-prices.yml`** is the backup
+  (09:00 + 21:00 UTC, `x-cron-secret` from the `CRON_SECRET` repository secret, plus a manual "Run
+  workflow" button). GitHub's scheduled runs are best effort (in late November 2026 they ran 4–13
+  hours late, sometimes not at all). A repeat run is harmless — it rewrites the same prices.
+- **Every `sync/{game}` route's `POST`** calls `verifyAdminRequest()` first, as do
+  `/api/set-registry` (PUT/POST/DELETE) and `/api/admin/catalog/invalidate` / `lookup` — see
+  [Auth model](#auth-model--isadmin-is-ux-but-every-write-route-now-checks-the-caller-too).
 
 ---
