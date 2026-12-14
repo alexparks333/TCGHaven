@@ -778,7 +778,7 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
             {newCount > 0 && (
               <button
                 onClick={() => setOnlyNew((v) => !v)}
-                className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-all', onlyNew ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-slate-900 border-slate-800 text-emerald-700 hover:border-emerald-600/60')}
+                className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-all', onlyNew ? 'bg-slate-800 border-slate-600 text-ink shadow-sm' : 'bg-slate-900 border-slate-800 text-slate-500 hover:text-ink')}
               >
                 New
                 <span className="opacity-70">{newCount}</span>
@@ -804,11 +804,12 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
       {/* The binder page — a sideways phone gets the Cardex's 4 big cards a row, not the desktop's 6 */}
       <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 phoneland:grid-cols-4 gap-3 md:gap-4 phoneland:gap-4">
         {shown.slice(0, limit).map((c) => (
+          // The hover lift is on this wrapper, so the "New" tag outside the clipped tile lifts with it
+          <div key={c.id} className="showcase-card relative rounded-lg">
           <button
-            key={c.id}
             onClick={(e) => open(e.currentTarget, c)}
             title={c.name}
-            className="showcase-card relative block rounded-lg overflow-hidden bg-slate-800 cursor-pointer"
+            className="relative block w-full rounded-lg overflow-hidden bg-slate-800 cursor-pointer"
             style={{ aspectRatio: '5/7', outline: c.slab ? '1px solid #9aa4b1' : `2px solid ${GAME_COLORS[c.game]}55`, outlineOffset: 1 }}
           >
             {c.imageUrl ? (
@@ -818,10 +819,6 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
               <div className="w-full h-full flex items-center justify-center p-2 text-center text-[0.6875rem] font-semibold text-slate-400"><CardName name={c.name} /></div>
             )}
             {c.slab && <SlabTileOverlay slab={c.slab} />}
-            {/* Added in the last 10 days — top left (a slab's label runs across the top: bottom left there) */}
-            {c.isNew && (
-              <span className={cn('absolute left-1 text-[0.5625rem] font-black uppercase tracking-wide text-white bg-emerald-600 px-1.5 py-0.5 rounded-full leading-none', c.slab ? 'bottom-1' : 'top-1')}>New</span>
-            )}
             {c.copies > 1 && (
               <span className="absolute top-1 right-1 text-[0.625rem] font-bold text-white bg-black/65 px-1.5 py-0.5 rounded-full leading-none">×{c.copies}</span>
             )}
@@ -829,6 +826,12 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
               <span className="absolute bottom-1 left-1 max-w-[calc(100%-0.5rem)] truncate text-[0.5625rem] font-bold text-white bg-black/65 px-1.5 py-0.5 rounded-full leading-none">{c.printing}</span>
             )}
           </button>
+          {/* Added in the last 10 days: a parchment tag hanging off the top-left corner (the Owner's
+              call 2026-12-13) — outside the button, which clips to the card */}
+          {c.isNew && (
+            <span className="absolute -top-2 -left-2 z-[1] pointer-events-none -rotate-6 rounded-md border border-slate-600 bg-slate-900 px-1.5 py-[3px] text-[0.5625rem] font-black uppercase tracking-wider leading-none text-ink shadow-[0_2px_4px_-1px_rgba(60,35,15,0.35)]">New</span>
+          )}
+          </div>
         ))}
       </div>
       {shown.length > limit && (
