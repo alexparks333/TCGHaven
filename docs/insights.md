@@ -71,20 +71,15 @@ palette validator on the portal surface `#efe4cc` — `GAME_COLORS` itself reads
 - **Haven Premium**'s price comes from `premium/config` (the Haven Premium page). Paying users today = Premium titles in Accounts
   (Creators and Staff get it free, counted separately); revenue is an estimate (× price, minus
   `APPLE_CUT` 15% — the Small Business Program rate).
-- **Not built yet** (shown as "Connects with payments"): real revenue by month, how long people stay
-  subscribed, why they cancel — they come from Apple in-app purchase (required on iPhone) and Stripe
-  (web) when Premium payments are built.
+- **Real numbers:** after the first real (non-sandbox) payment event in `premium_events`, the page
+  switches from estimates to actual figures from `lib/premiumRevenue.ts` — revenue kept by month,
+  subscribers by store, new subscribers, trials, cancellations and refunds
+  (docs/premium-business.md "Finances").
 - **Cost tracker** (working): `finance/costs` = `{ items: CostItem[] }` — name, category, amount,
   monthly / yearly / one-off, first and last month, note. Totals by month (yearly bills spread over 12
   months, or in the month charged), by category, year to date, per account, and estimated profit.
 
-## Haven Premium (`components/admin/insights/PremiumPage.tsx`, `lib/premium.ts`)
+## Haven Premium page
 
-- **Pricing:** `premium/config` = `{ monthly, yearly, yearlyOn, history[] }` (public read — the app's
-  upgrade screen shows it; Owner write). Every save is logged in `history` (who, when, the prices).
-  These are the website's prices; Apple charges iPhone subscribers the App Store Connect price — keep
-  them in step by hand. Finances' revenue estimate uses the monthly price.
-- **Promo codes:** `promo_codes/{CODE}` = `{ months, maxUses|null, uses, expires 'YYYY-MM-DD'|null,
-  active, note, createdBy, createdAt }` — free months of Premium. Owner only; status = active / off /
-  expired / used up (`promoStatus()`). Not redeemable yet: redemption must be checked and counted on
-  the server when Premium entitlements are built (with Permanent Premium).
+Prices, promo codes and the launch switch (`components/admin/insights/PremiumPage.tsx`,
+`lib/premium.ts`) are written up in docs/premium-business.md "How it's built".

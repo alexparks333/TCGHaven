@@ -46,6 +46,18 @@ Haven Premium page → **Launch**. While it's off, nothing is locked for anyone.
 once Premium can be bought on the website and in the apps. The env var `PREMIUM_GATES=off` forces
 everything open on a server (CI's real-scan check uses it, and it doubles as an emergency switch).
 
+**Prices and promo codes (the staff portal's Haven Premium page,
+`components/admin/insights/PremiumPage.tsx`, `lib/premium.ts`).**
+- **Pricing:** `premium/config` = `{ monthly, yearly, yearlyOn, history[], updatedAt }` (public
+  read — the upgrade screen shows it; Owner write). Every save is logged in `history` (who, when, the
+  prices; newest first, last 50 kept). These are the website's prices; Apple charges iPhone
+  subscribers the App Store Connect price — keep them in step by hand. Finances' revenue estimate
+  uses the monthly price.
+- **Promo codes:** `promo_codes/{CODE}` = `{ kind: 'starter' | 'gift', months, maxUses | null, uses,
+  expires 'YYYY-MM-DD' | null, active, note, createdBy, createdAt }` — free months of Premium. Owner
+  only; status = active / off / expired / used up (`promoStatus()`). How they're redeemed is under
+  "Promo codes" below.
+
 **Who has Premium.**
 - The record is `entitlements/{uid}`: `{ active, source: apple|google|stripe|promo|permanent, plan,
   expiresAt, willRenew, trial, stripeCustomerId?, redeemed[] }`.
