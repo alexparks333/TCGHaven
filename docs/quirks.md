@@ -1,7 +1,7 @@
 # Key quirks & gotchas (the full write-ups)
 
-Moved out of CLAUDE.md (2026-10-30) so it's read only when needed. Section numbers (§N) refer to
-the original CLAUDE.md layout.
+Numbered to match CLAUDE.md's "Rules that bite" list; removed items keep their number so the
+references stay valid.
 
 ## Key Quirks & Gotchas
 
@@ -11,8 +11,7 @@ After any **code** change, you MUST:
 npm run build && npm run start
 ```
 Just restarting the server is not enough — Next.js bundles compiled code into build chunks.
-**This no longer applies to catalog data** (as of the Firestore migration — see
-[§4](#card-catalog-system--deep-dive-firestore-backed)): `npm run download-cards` and any Admin
+**This doesn't apply to catalog data** (it lives in Firestore — docs/catalog.md): `npm run download-cards` and any Admin
 Catalog edit apply live, no rebuild needed. What *can* still make catalog data look stale
 without a rebuild is the in-memory cache gotchas in quirks #14 and #15 below — don't reach for
 `npm run build` to fix those, it won't.
@@ -21,9 +20,11 @@ without a rebuild is the in-memory cache gotchas in quirks #14 and #15 below —
 All writes go through `clean()` in `db.ts` which strips undefined. Never pass
 `{ field: undefined }` — it throws. Use `{ field: value || '' }` for optional strings.
 
-### 3. Pokemon TCG API blocks browser CORS
-All three games' search calls go through `/api/cards/search` (a Next.js server route)
-specifically to avoid CORS. Never call `api.pokemontcg.io` directly from the browser.
+### 3. External card APIs are called server-side only
+Browsers can't call them (CORS — `api.pokemontcg.io` blocks it, and the others aren't meant to be
+called from a collector's device). Every game's search goes through `/api/cards/search`, prices through
+`app/api/prices/{game}`, and syncs run on the server or the CLI. Never call an external card API from
+client code.
 
 ### 4. Lorcana Enchanted/Epic/Iconic MUST use rarity queries
 The lorcast API does NOT return Enchanted, Epic, or Iconic cards in text-based searches.
@@ -44,85 +45,32 @@ by number alone will match all variants of a number.
 pre-Chrome 85, pre-Firefox 93). No workaround without changing image source.
 
 ### 7. (Removed) Pack Analysis
-This quirk described the Pack Analysis routes, which were removed along with the whole feature
-(see [§15](#pack-analysis--removed)). Numbering kept so other references to later quirks stay valid.
+Pack Analysis was removed (2026-10-08) — don't bring it back.
 
 ### 8. `apiId` is the catalog's `id` field
-When Alex selects a card from the search dropdown in AddCardDialog, the `id` field from
+When a collector selects a card from the search dropdown in AddCardDialog, the `id` field from
 the catalog card object is stored as `card.apiId` in the Card record. This is what the
 Cardex uses for exact-match ownership detection. For Pokémon it looks like `"sv7-1"`,
 for Lorcana like `"5-100"`, for Riftbound like `"origins-001-regular"`.
 
-### 9. Cardex covers all five games — Pokémon/One Piece/MTG use automatic grouping, not a registry
-Pokémon *is* in the Cardex (added after initially being excluded — see the history note below).
-The "20,000+ cards across 170+ sets" concern this quirk used to describe was never actually a
-per-request cost: `/api/cardex` (like Lorcana/Riftbound) only ever renders **one set at a time**,
-and a single Pokémon set (60–250 cards) is the same order of magnitude as a Riftbound/Lorcana
-set — `loadVisibleCatalog('pokemon')` is already loaded into the in-memory catalog cache for
-search regardless (see [§4](#card-catalog-system--deep-dive-firestore-backed)), so filtering it
-by `setName` per Cardex request is cheap.
+### 9. Pokémon / One Piece / Magic (and the TCGplayer games) group their Cardex sets automatically, not from the registry
+Only Lorcana and Riftbound group sets by a hand-curated `cardexGroup` on each registry entry —
+hand-curating that for hundreds of sets isn't worth it. The others derive groups from the data:
+Pokémon by each set's `series` (`buildPokemonGroups()`, newest era first; custom sets in a trailing
+"Custom Sets" group), One Piece by the registry's bracket-only set `code` into Main Sets / Special Sets
+(`buildOnePieceGroups()`), Magic by Scryfall's `set_type` (`buildMtgGroups()`), Yu-Gi-Oh! and the
+TCGplayer-engine games by the `setType` their sync reads from each set's name (`META_SET_GAMES`).
+Some Pokémon cards have no rarity (`''`, mostly Basic Energy and a few promo sets), so the Cardex's
+hover tooltip guards the rarity chip (`{card.rarity && (...)}`) — keep that guard. The number-only
+ownership fallback is risky wherever variants share a number (see docs/search-prices-cardex.md,
+"The Two Matching Strategies").
 
-The real obstacle was the **set picker**, not the grid: Lorcana/Riftbound group their sets via a
-hand-curated `cardexGroup` field on each registry entry (see
-[§17](#automated-sync--admin-catalog)), and hand-curating that for 170+ Pokémon sets one at a
-time isn't worth it. The fix: Pokémon's groups are derived **automatically** from the `series`
-field the live `api.pokemontcg.io` set list already carries (e.g. `"Scarlet & Violet"`,
-`"Sword & Shield"`, `"Base"`) — `buildPokemonGroups()` in `CardexPage.tsx` groups by `series` and
-relies on `Map` insertion order to get newest-era-first grouping for free, since
-`getSetsForGame('pokemon')` already returns sets newest-first (see `lib/api/search.ts`). No
-registry entry or `cardexGroup` value is needed per Pokémon set — this is a genuinely different
-(and simpler) mechanism from Lorcana/Riftbound's, not a lesser version of it. Custom/manual
-Pokémon sets (Admin Catalog "New Set") get their own trailing "Custom Sets" group instead of a
-real era, since they have no upstream `series`.
-
-Pokémon catalog cards now carry a real `rarity` field (see [§7](#pokemon--data-source-schema-add-a-set-guide)
-for the full 44-value taxonomy and the Cardex rarity toggle this enabled) — but a small number of
-cards (mostly Basic Energy, plus a handful of promo-only sets like McDonald's Collections) genuinely
-have none upstream, synced as `''`. `/api/cardex` passes that through as-is, and `CardexPage.tsx`'s
-card-hover tooltip conditionally skips the rarity chip (`{card.rarity && (...)}`) rather than
-rendering it empty — if you touch that tooltip again, keep that guard, since Lorcana/Riftbound
-cards can rely on `rarity` always being a non-empty string but a small fraction of Pokémon cards
-still can't.
-
-Ownership matching's fallback (no `apiId`, i.e. a manually-typed inventory card) works the same
-way as Lorcana's — `card.set === catalogCard.setName && card.number === catalogCard.number` — and
-is safe for Pokémon the same reason it's safe for Lorcana but *not* safe for Riftbound: a Pokémon
-catalog number never has more than one card doc sharing it (no alt-art/overnumbered variant
-scheme the way Riftbound has — see quirk #5), so there's no false-positive risk from the fallback
-alone matching multiple variants at once.
-
-One Piece (added after Pokémon) follows the exact same "too many sets, group automatically"
-pattern, just with a different grouping signal: no `series` field exists in its data, so
-`buildOnePieceGroups()` groups by the set-code *prefix* (`OP##`/`ST##`/`EB##`/`PRB##`, else
-"Promos & Events") that `catalog-sync.mjs`'s `downloadOnePiece()` already derived while syncing —
-see [§10](#one-piece--data-source-schema-add-a-set-guide) for the full table. Unlike Pokémon, One
-Piece cards *do* always carry a `rarity` (`L`/`C`/`UC`/`R`/`SR`/`SEC`/`"SP CARD"`), so the
-rarity-chip guard above doesn't matter for this game — but the *ownership-matching fallback* and
-*apiId* story is closer to Lorcana's than Riftbound's, for a related but distinct reason: a One
-Piece base card and its Parallel print(s) are separate catalog `id`s (not a shared number with a
-rarity/suffix the way Riftbound's Alt Art/Overnumbered are), so the plain `setName`+`number`
-fallback can't collapse two real variants onto one Cardex slot the way Riftbound's can.
-
-MTG (added after One Piece) is the third game to follow this "too many sets, group
-automatically" pattern — closest to Pokémon's shape (a live external sets API, so no registry
-`cardexGroup` at all), but with a different grouping signal since Scryfall has nothing like
-Pokémon's `series` field: `buildMtgGroups()` groups by Scryfall's own `set_type` (Expansions,
-Core Sets, Masters & Reprint Sets, Commander, Draft Innovation, Un-Sets, Promos each get their
-own group; everything else collapses into "Special Sets" — see
-[§11](#magic-the-gathering--data-source-schema-add-a-set-guide) for the full table). Ownership
-matching's fallback is the Pokémon/Lorcana shape too, for the same reason: a different
-art/printing of an MTG card always gets its own distinct collector number as a separate Scryfall
-object (finish — foil vs. nonfoil — is a price field on that one object, not a second catalog id
-the way Riftbound's variants or One Piece's Parallels are), so there's no false-positive risk
-from a plain `setName`+`number` fallback.
-
-### 10. `diagnosFirestore()` — RESOLVED
-`diagnosFirestore()` has been removed from `InventoryPage.tsx` and `db.ts` entirely.
-No diagnostic writes happen on inventory mount anymore.
+### 10. (Resolved) `diagnosFirestore()`
+Removed from `InventoryPage.tsx` and `db.ts`; no diagnostic writes happen on inventory mount.
 
 ### 11. The catalog cache is per-process and self-heals within ~2 minutes — mostly
 `loadCatalog()` (`lib/api/catalog.ts`) keeps one in-memory copy per game per Node.js process.
-Unlike the old static-JSON era, this cache **does** self-heal without a restart: it treats
+This cache **does** self-heal without a restart: it treats
 itself as stale after 2 minutes (`STALE_MS`) and pulls just the changed docs (`updatedAt >
 lastSyncAt`). A server restart isn't required for `npm run download-cards` to show up — worst
 case you wait ~2 minutes. What *does* still need explicit invalidation (see quirks #14–15) is
@@ -136,8 +84,7 @@ is the numeric code (e.g. `"5"`) but the Cardex and all matching logic uses `set
 name string). Make sure both fields are stored correctly when adding cards.
 
 ### 13. (Removed) Portfolio "+ packs" toggle
-This quirk described the "+ packs" Total Invested toggle, removed along with the Spending page
-(see [§16](#spending--removed)). Numbering kept so other references to later quirks stay valid.
+Removed with the Spending page (2026-10-24) — don't bring it back.
 
 ### 14. A catalog write from client code needs a server round-trip to actually be seen
 `regenerateSnapshot()` (`lib/api/catalog.ts`) is called from Admin Catalog's client-side code
@@ -150,13 +97,13 @@ serving pre-edit data until its own 2-minute staleness timer happens to fire (se
 *and even then* only for cards whose write stamped `updatedAt`. This shipped broken once (the
 Admin Catalog Hide toggle looked like it worked, then reverted itself on refresh) before being
 fixed with a dedicated `POST /api/admin/catalog/invalidate` route that runs the invalidation
-**in the server's own process**. See [§4](#card-catalog-system--deep-dive-firestore-backed) for
+**in the server's own process**. See docs/catalog.md ("The cache-invalidation gotcha") for
 the full writeup. **If you add a new client-side catalog write path, route it through
 `regenerateSnapshot()` (or replicate its invalidate-fetch) — don't just call
 `invalidateCatalogCache()` directly from client code, it silently does nothing useful.**
 
 ### 15. The set-picker cache (`getSetsForGame`) never expires on its own
-Separate from quirk #14/§4's catalog cache: `lib/api/search.ts`'s `setsCache` module variable
+Separate from quirk #14's catalog cache: `lib/api/search.ts`'s `setsCache` module variable
 caches each game's set list forever once populated ("only cache non-empty results so a
 transient API failure doesn't stick" means no TTL at all). Registering a new set via `POST
 /api/set-registry` calls `invalidateSetsCache(game)` directly — that route already runs
@@ -166,16 +113,16 @@ to invalidate this cache too, or new sets won't appear in `/api/sets` until serv
 
 ### 16. Riftbound raw-source/TCGCSV number matching must check `publicCode`, not just `number`
 Alt Art/Overnumbered/Signature variants share their base card's bare `number` field — the `a`/`*`
-suffix only ever lives in `publicCode` (see [§9](#riftbound--data-source-schema-add-a-set-guide)'s
+suffix only ever lives in `publicCode` (see docs/individualgames/riftbound.md §3's
 variant table). TCGCSV's `extNumber` column, however, always carries that suffix (e.g.
 `"007a/298"`). Any tool that diffs/matches Riftbound cards by collector number against an
-external feed (like Admin Catalog's Raw Source Check, [§5](#admin-catalog-page--architecture-caching--diagnostics))
+external feed (like Admin Catalog's Raw Source Check, docs/catalog.md)
 must normalize and check *both* a card's `number` and the number+suffix parsed out of its
 `publicCode`, or every Alt Art card in the set shows up as a false-positive mismatch.
 
 ### 18. Riftbound rarity naming: "Alt Art" and "Overnumbered", not "Showcase"
 These two variant types used to share a single flattened `rarity: "Showcase"` catalog value
-(see [§9](#riftbound--data-source-schema-add-a-set-guide)'s variant table) — they're now stored
+(see docs/individualgames/riftbound.md §3) — they're now stored
 as distinct `"Alt Art"` and `"Overnumbered"` values so the app calls each variant what
 collectors actually call it. `scripts/lib/catalog-sync.mjs`'s `downloadRiftbound()` assigns the
 correct one going forward; `scripts/migrate-riftbound-rarity.mjs` is a one-off migration for
@@ -186,7 +133,7 @@ a `"Showcase"` rarity as a fallback (re-deriving Overnumbered from `publicCode`)
 migration hasn't reached yet still displays and prices correctly.
 
 ### 17. Admin Catalog vs. Personal Collections — don't conflate them
-See [§6](#personal-collections-vs-the-admin-catalog) for the full comparison table. Short
+See docs/catalog.md ("Personal Collections") for the full comparison table. Short
 version: Admin Catalog (`/admin`) is the shared, admin-only-writable source of truth every user
 reads from; Personal Collections (a tab inside `/cardex`) is a private, per-user curation tool
 that can only reference cards already in that shared catalog. A request to add a whole new
@@ -204,14 +151,12 @@ start of each Portfolio window (`store.priceBaselines`) and the update status. T
 refresh button; Portfolio shows "Prices updated {time}" or a red "Price update failed" warning
 (`lib/api/priceStatus.ts`: `catalog_meta.lastBulkSyncAt` + `sync_status`, overdue after 9h).
 
-**No per-user prices (2026-10-26).** Add Card used to offer TCG Market Price / eBay / Manual 🔒 for
-each card; that's gone — every card's price comes from the shared catalog. Old cards with
-`priceLocked` are now priced from the catalog like any other (the flag is ignored and cleared on
-edit); only cards with no catalog match (no `apiId`) keep their own stored price.
+Only cards with no catalog match (no `apiId`) keep their own stored price; the old per-copy
+`priceLocked` flag is ignored and cleared on edit.
 
 **The pricing rules:** `lib/pricing.ts` `nearMintPrice()` (a card) / `copyPrice()` (a copy) (foil choice, Riftbound foil-only variants,
 always TCGplayer market price — there's no price-mode toggle; the catalog's `lowPriceNM*` fields are
-lowest listings in any condition, damaged included, and are never used) is used by the five price routes, the Cardex (client-side from the raw fields
+lowest listings in any condition, damaged included, and are never used) is used by every price route, the Cardex (client-side from the raw fields
 `/api/cardex` returns), Personalized Collections and the history API — so they can't disagree.
 
 **Price history before we recorded it (2026-11-25).** `scripts/backfill-price-history.mjs` loaded
@@ -374,8 +319,8 @@ you reach for has its own opinion about backslash escapes, and this secret's `$`
 finding the ones that guess wrong.
 
 ### 24. A Next.js `route.ts` can't export an arbitrary function alongside its HTTP handlers
-The fix for quirk-class "any caller who knows a URL can trigger an admin-only sync" (see §5's
-"Auth model" and §18's now-fixed "Known gap") needed each `sync/{game}/route.ts`'s real logic
+The fix for quirk-class "any caller who knows a URL can trigger an admin-only sync" (see docs/catalog.md's
+"Auth model") needed each `sync/{game}/route.ts`'s real logic
 reachable from two callers with different trust levels: the cron route (already authorized via
 `CRON_SECRET`, wants to call in-process with no further check) and a real HTTP `POST` (needs
 `verifyAdminRequest()` first). The first attempt made `request` an optional parameter on `POST`
@@ -434,7 +379,7 @@ those are "picking a card to add" / "managing shared catalog data" contexts, not
 you already have," which is what this gesture is for everywhere else.
 
 ### 27. `cards.scryfall.io` 400s any request with no `User-Agent` header — including Node's bare `fetch()`
-The image-health check's `findBrokenImageUrls()` (`scripts/lib/catalog-sync.mjs`, §16) first shipped
+The image-health check's `findBrokenImageUrls()` (`scripts/lib/catalog-sync.mjs`, docs/catalog.md "Image Health Check") first shipped
 broken against MTG's ~100k-card catalog: every single HEAD check failed, reporting the entire
 catalog as broken (a sample included cards like Forest/Swamp/Birds of Paradise, confirmed working),
 which blew past Firestore's 1MiB document limit and crashed the run. **First fix attempt
@@ -448,7 +393,7 @@ HEAD to the exact same URL succeeds every time (curl always sends its own UA), a
 `fetch()` HEAD 400s every time even at concurrency 1 (so retries never helped — the same missing
 header fails identically on every attempt), and adding literally any non-empty `User-Agent` string
 makes it 200 every time, no `Accept` header needed. This is a separate requirement from
-`SCRYFALL_HEADERS` (§11 — `api.scryfall.com`'s JSON API, needs `Accept: application/json` too) —
+`SCRYFALL_HEADERS` (`lib/api/mtg.ts` — `api.scryfall.com`'s JSON API, needs `Accept: application/json` too) —
 an image HEAD check has no JSON body to accept, just needs *a* UA present. Fixed by adding a
 dedicated `IMAGE_CHECK_HEADERS = { 'User-Agent': 'TCGHaven/1.0' }` to every `findBrokenImageUrls()`
 request, sent unconditionally (not just for Scryfall URLs) since a harmless header addition is
