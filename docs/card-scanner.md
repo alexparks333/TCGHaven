@@ -3,11 +3,10 @@
 _Started 2026-11-08. Point the iPhone at cards and they go into your inventory: the exact
 printing, fast enough to scan a stack._ The iPhone app it lives in: `"Status & plan" in ios-app.md`.
 
-**Status (2026-11-08): v1 is built and tested on the Mac, but has not been run on a phone yet.**
-The app builds, all checks pass, and the end-to-end test results are below. Next step: run it on
-your iPhone ("Status & plan" in ios-app.md Day 1, steps 4–5), with the site changes deployed first; see "Trying it".
-
-(There was never any "Card Vision" code in this repo or its history; this started fresh.)
+**Status: live.** In use on the owner's iPhone since 2026-11-10 (text + the picture AI), checked on
+every deploy by the real-scan check, and part of the iPhone app submitted for App Review on
+2026-12-11 (v1.0 (3), docs/app-store-listing.md). The Android app has the same scanner
+(`CardScannerPlugin.kt`).
 
 ---
 
@@ -110,36 +109,12 @@ All of these must hold:
 
 Anything else becomes "pick one" in the tray and an amber row on the review screen.
 
-## Test results (2026-11-08)
+## Test results
 
-### Text matcher
-
-**Over 9,000 real catalog cards, using the text each card prints:** the right card is in the
-top-scoring group 99.4–100% of the time for every game. Matching takes about 20 ms per scan. The
-script is in the session scratchpad; `npm run test:scan` holds the fixed cases.
-
-### Full pipeline
-
-**180 real card images** (30 per game, random), with Apple's real OCR (same settings as the
-app) plus phone-like damage: blur, exposure, white balance, a glare spot, JPEG, framing a few
-percent off.
-
-| Game | Added, right | **Added, wrong** | Asked, right one first | Asked, right one listed | Asked, not listed | Nothing |
-|---|---|---|---|---|---|---|
-| Pokémon EN | 24 | **0** | 4 | 1 | 1 | 0 |
-| Pokémon JP | 20 | **0** | 0 | 0 | 5 | 5 |
-| One Piece | 15 | **0** | 13 | 1 | 0 | 1 |
-| Magic | 18 | **0** | 8 | 3 | 1 | 0 |
-| Lorcana | 28 | **0** | 1 | 1 | 0 | 0 |
-| Riftbound | 24 | **0** | 2 | 4 | 0 | 0 |
-| **All** | **129 (72%)** | **0** | 28 | 13 | 7 | 6 |
-
-**The right card was added or offered for 170 of 180 (94%), and none were added wrong.** The first
-version of this test added 10 wrong. Each of those fixes is in `test:scan`.
-
-Most "asked" cases are One Piece parallels and Magic reprints, which really do look alike, and
-stamped copies. **Japanese is the weakest:** old cards without numbers, and same-number cards
-across hundreds of sets. Phase 3 fixes this.
+The numbers that matter today come from the real-scan check run on every deploy (below,
+`npm run test:realscans`). The first offline benchmark (2026-11-08: 9,000+ catalog cards through the
+text matcher, 180 card images with Apple's OCR and phone-like damage) found the right card 94% of the
+time with **0 added wrong**; each fix it led to is a case in `npm run test:scan`.
 
 ### First real-phone test with the picture AI (2026-11-10, owner's iPhone 17 Pro Max)
 
@@ -316,14 +291,15 @@ What to look for on a real phone:
 
 | Phase | What | Why |
 |---|---|---|
-| **2** | Real-phone tuning | Stillness and timing thresholds, focus and zoom on your iPhone model, sleeve glare, low light |
-| ~~3~~ | **Done 2026-11-10** — the picture AI (DINOv2-small trained on the 4090) searches every catalog card by picture; Japanese names are translated. See `scanner-ai.md` | Finds the card even when no text is readable; separates look-alikes |
+| **2** | Real-phone tuning | Stillness and timing thresholds, focus and zoom per phone model, sleeve glare, low light |
 | **4** | Finish detection (holo / reverse holo) from how the foil changes between frames | Today the review screen's finish picker does it; no scanner does this well |
-| **5** | Binder pages (9 at once), graded slabs (PSA/BGS/CGC cert number), opt-in learning from corrections | |
+| **5** | Binder pages (9 at once), opt-in learning from corrections | |
 
-Decisions still yours: opt-in "help improve the scanner" uploads of corrected scans (would need a
-privacy-policy line), and whether scanning ever comes to the website (recommended: no, the browser
-camera can't do this well).
+Done: the picture AI (2026-11-10, `scanner-ai.md`), slab cert numbers (2026-11-11, above) and
+scanning from the website through the phone (2026-11-11, above).
+
+Decision still yours: opt-in "help improve the scanner" uploads of corrected scans (would need a
+privacy-policy line).
 
 ## Files
 
@@ -344,6 +320,8 @@ camera can't do this well).
 | `components/inventory/ScanFromPhoneDialog.tsx` | The website's Scan button: the QR code, and the cards arriving from the phone |
 | `app/scan/page.tsx` → `components/pages/ScanLinkPage.tsx` | Where the QR code points: opens the app's scanner (`tcghaven://scan`) |
 | `components/pages/InventoryPage.tsx` | The **Scan** button (only `inApp()`) |
+| `android/app/src/main/java/com/alexhparks/tcghaven/CardScannerPlugin.kt` | The Android scanner plugin — same plugin name, methods and events as the iPhone's, so matching, deciding and saving are shared (docs/android-app.md) |
+| `android/app/src/main/java/com/alexhparks/tcghaven/CardFingerprinter.kt` | The picture AI on Android: the same model as ONNX, downloaded once (docs/scanner-ai.md) |
 
 ## Sources
 
