@@ -312,6 +312,13 @@ products.
   - Data older than 45 days is ignored. Each gap is re-checked at most daily, up to 1,500 lookups or
     90 s per run, cached in `catalog_meta/pokemon-price-backup`.
   - Tags: `priceSource: 'tcgplayer-backup'` (10 cards) or `'cardmarket'` (24 cards, shown as Est.).
+    `syncToFirestore()`'s `fieldDefaults: { priceSource: '' }` resets the tag once TCGplayer prices
+    the card again, without rewriting every other doc.
+  - `cardmarket` estimates are left out of price history (exchange-rate moves would look like price
+    changes). Cardmarket's normal/holo split is unreliable for single-print rarities, so those take
+    the higher of the two.
+  - The cache keeps "nothing found" only when both sources answered; bump `CACHE_VERSION` when the
+    rules change.
   - Backup prices fill only `marketPrice` / `marketPriceFoil`, never `variantPrices`.
 - **Stagnant (rule 42):**
   - Hand prices (`priceSource: 'manual'`, 9 English cards) survive every sync.
