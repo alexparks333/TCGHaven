@@ -58,7 +58,7 @@ The first community feature (Creators/Communities come next). `lib/firebase/frie
   first request creates the account, a profile and a shared Cardex: ~half of Riftbound Origins and
   Pokémon Base Set plus a few chase cards (seeded, so it's the same every time; top 3 PSA 10).
   **From the command line** (2026-12-13), the same Tess, any account: `node scripts/test-friend.mjs
-  status | request <username> | add-cards [n] | who <uid>` — `add-cards` gives her n new Pokémon cards
+  status | request <username> | reset [n] | add-cards [n] | who <uid>` — `reset` swaps her whole list for n cheap cards (backup file first); `add-cards` gives her n new cheap Pokémon cards
   dated today and sets her `newestCard`, to try the "New" tags and the "new cards" dot.
 
 ### Haven Badges — the pin book (2026-10-27)

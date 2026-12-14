@@ -6,8 +6,10 @@
 //
 //   node scripts/test-friend.mjs status              who Tess is, her friendships, her newest card
 //   node scripts/test-friend.mjs request <username>  Tess sends <username> a friend request (accept it in the app)
+//   node scripts/test-friend.mjs reset [n]           replace ALL of Tess's cards with n (default 12) cheap ones
+//                                                     (old list backed up to $BACKUP_DIR or the current folder)
 //   node scripts/test-friend.mjs who <uid,uid>       the @username behind uids
-//   node scripts/test-friend.mjs add-cards [n]       Tess adds n (default 3) new Pokémon cards today —
+//   node scripts/test-friend.mjs add-cards [n]       Tess adds n (default 3) new cheap Pokémon cards today —
 //                                                     tags them "New" on her Haven and lights her
 //                                                     "new cards" dot in her friends' lists
 import fs from 'node:fs'
@@ -82,6 +84,29 @@ async function readCards(uid) {
 }
 
 const pairId = (a, b) => [a, b].sort().join('_')
+// Cheap everyday cards ($0.25–$5), so a test collection doesn't look like a vault
+const cheap = (c) => { const p = Math.max(c.marketPrice ?? 0, c.marketPriceFoil ?? 0); return p >= 0.25 && p <= 5 }
+
+/** Replaces Tess's whole shared Cardex with n cheap Pokémon cards, none of them "New" (no added
+ *  date). The old list is saved to a backup file first. Tess's test data only. */
+async function reset(uid, n, backupDir) {
+  const old = await readCards(uid)
+  const file = `${backupDir}/tess-cardex-backup-${Date.now()}.json`
+  fs.writeFileSync(file, JSON.stringify(old))
+  const snap = await getDocs(query(collection(db, 'catalog', 'pokemon', 'cards'), limit(600)))
+  const pool = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((c) => !c.hidden && c.imageUrl && cheap(c))
+  const cards = []
+  for (let i = 0; i < n && pool.length; i++) {
+    const c = pool.splice(Math.floor(Math.random() * pool.length), 1)[0]
+    cards.push({
+      id: `tess-${i}`, game: 'pokemon', name: c.name, set: c.setName ?? '', setCode: c.setCode ?? c.set ?? '',
+      number: String(c.number ?? ''), quantity: 1, isFoil: !(c.marketPrice ?? 0) && (c.marketPriceFoil ?? 0) > 0,
+      apiId: c.id, imageUrl: c.imageUrl, ...(c.rarity && { rarity: c.rarity }),
+    })
+  }
+  await setDoc(doc(db, 'shared_cardex', uid), { cards: JSON.stringify(cards), updatedAt: serverTimestamp() })
+  console.log(`Tess's Cardex reset: ${old.length} cards → ${cards.length} cheap ones. Old list saved to ${file}`)
+}
 
 async function status(uid, profile) {
   const cards = await readCards(uid)
@@ -127,7 +152,7 @@ async function addCards(uid, n) {
   const snap = await getDocs(query(collection(db, 'catalog', 'pokemon', 'cards'), limit(600)))
   const pool = snap.docs
     .map((d) => ({ id: d.id, ...d.data() }))
-    .filter((c) => !c.hidden && c.imageUrl && !have.has(c.id) && Math.max(c.marketPrice ?? 0, c.marketPriceFoil ?? 0) >= 1)
+    .filter((c) => !c.hidden && c.imageUrl && !have.has(c.id) && cheap(c))
   if (!pool.length) throw new Error('No catalog cards to add')
   const now = new Date()
   const added = []
@@ -161,6 +186,7 @@ try {
   if (cmd === 'status') await status(uid, profile)
   else if (cmd === 'request') await request(uid, arg)
   else if (cmd === 'who') for (const u of arg.split(',')) { const p = (await getDoc(doc(db, 'profiles', u))).data(); console.log(u.slice(0, 5) + '…', p ? `@${p.username} (${p.displayName})` : 'no profile') }
+  else if (cmd === 'reset') await reset(uid, Math.max(1, Math.min(60, Number(arg) || 12)), process.env.BACKUP_DIR || '.')
   else if (cmd === 'add-cards') await addCards(uid, Math.max(1, Math.min(20, Number(arg) || 3)))
   else throw new Error(`Unknown command "${cmd}" — status | request <username> | add-cards [n]`)
   process.exit(0)
