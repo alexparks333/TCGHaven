@@ -73,7 +73,7 @@ App Signing's key, from Play Console → App integrity.
 | 2 | Scanner, first version: CameraX, card outline, ML Kit text recognition (Latin + Japanese, on-device), picture AI (ONNX), the same plugin interface as iOS | Built 2026-11-11: opens from the app and from the QR link, the model downloads (7 s); scanning real cards not yet tested (the owner has no Android phone yet; the emulator's webcam is the test camera) |
 | 3 | iPhone-level polish: tray, card sheet (Finish / Condition / Grading / search), steadiness, light, slabs | |
 | 4 | (Optional) a scanner in the phone's browser, picture-only, for people with neither app | |
-| 5 | Play Store: developer account ($25 one-time), store listing, privacy, release signing | In progress 2026-12-07 — see "Play Store" below |
+| 5 | Play Store: developer account ($25 one-time), store listing, privacy, release signing | **On hold 2026-12-13** until the LLC exists: the Owner will open an *organisation* Play account (LLC + D-U-N-S, so no 12-testers-for-14-days rule). Code prep done — see "Play Store" below. No Android phone yet: test on the Mac's emulator / testers' phones |
 
 ## Notes
 
