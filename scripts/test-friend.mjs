@@ -84,6 +84,21 @@ async function readCards(uid) {
 }
 
 const pairId = (a, b) => [a, b].sort().join('_')
+
+/** Saves Tess's shared list most valuable first — the order a real app stores it in (FriendsProvider),
+ *  so her Haven doesn't jump when today's prices arrive and the tiles re-rank (2026-12-13). */
+async function saveCards(uid, cards) {
+  const prices = new Map()
+  for (const game of new Set(cards.map((c) => c.game))) {
+    const ids = cards.filter((c) => c.game === game && c.apiId).map((c) => c.apiId)
+    for (let i = 0; i < ids.length; i += 30) {
+      const snap = await getDocs(query(collection(db, 'catalog', game, 'cards'), where('__name__', 'in', ids.slice(i, i + 30))))
+      for (const d of snap.docs) prices.set(d.id, Math.max(d.data().marketPrice ?? 0, d.data().marketPriceFoil ?? 0))
+    }
+  }
+  const sorted = [...cards].sort((a, b) => (prices.get(b.apiId) ?? 0) - (prices.get(a.apiId) ?? 0))
+  await setDoc(doc(db, 'shared_cardex', uid), { cards: JSON.stringify(sorted), updatedAt: serverTimestamp() })
+}
 // Cheap everyday cards ($0.25–$5), so a test collection doesn't look like a vault
 const cheap = (c) => { const p = Math.max(c.marketPrice ?? 0, c.marketPriceFoil ?? 0); return p >= 0.25 && p <= 5 }
 
@@ -104,7 +119,7 @@ async function reset(uid, n, backupDir) {
       apiId: c.id, imageUrl: c.imageUrl, ...(c.rarity && { rarity: c.rarity }),
     })
   }
-  await setDoc(doc(db, 'shared_cardex', uid), { cards: JSON.stringify(cards), updatedAt: serverTimestamp() })
+  await saveCards(uid, cards)
   console.log(`Tess's Cardex reset: ${old.length} cards → ${cards.length} cheap ones. Old list saved to ${file}`)
 }
 
@@ -173,8 +188,7 @@ async function addCards(uid, n) {
       createdAt: now.toISOString().slice(0, 10),   // a shared copy carries the day only (toSharedCards)
     })
   }
-  // New cards first — the showcase re-ranks by price anyway
-  await setDoc(doc(db, 'shared_cardex', uid), { cards: JSON.stringify([...added, ...cards]), updatedAt: serverTimestamp() })
+  await saveCards(uid, [...added, ...cards])
   await updateDoc(doc(db, 'profiles', uid), { newestCard: now.getTime(), updatedAt: serverTimestamp() })
   console.log(`Tess added ${added.length} new card${added.length === 1 ? '' : 's'}: ${added.map((c) => `${c.name} (${c.set})`).join(', ')}`)
 }
@@ -185,6 +199,7 @@ try {
   const profile = await ensureProfile(uid)
   if (cmd === 'status') await status(uid, profile)
   else if (cmd === 'request') await request(uid, arg)
+  else if (cmd === 'resort') { await saveCards(uid, await readCards(uid)); console.log("Tess's cards re-saved most valuable first.") }
   else if (cmd === 'who') for (const u of arg.split(',')) { const p = (await getDoc(doc(db, 'profiles', u))).data(); console.log(u.slice(0, 5) + '…', p ? `@${p.username} (${p.displayName})` : 'no profile') }
   else if (cmd === 'reset') await reset(uid, Math.max(1, Math.min(60, Number(arg) || 12)), process.env.BACKUP_DIR || '.')
   else if (cmd === 'add-cards') await addCards(uid, Math.max(1, Math.min(20, Number(arg) || 3)))
