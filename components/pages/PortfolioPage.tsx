@@ -424,7 +424,7 @@ export default function PortfolioPage() {
               {periodLabel} P&L
             </span>
             <span className={`text-xl md:text-2xl font-bold ${totals.pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-              <RollingNumber value={formatCurrency(shown.pnl)} updating={pricesRefreshing || demoUpdating} />
+              <RollingNumber value={`${shown.pnl > 0 ? '+' : ''}${formatCurrency(shown.pnl)}`} updating={pricesRefreshing || demoUpdating} />
             </span>
             {showHistoryNote
               ? <span className="text-[0.625rem] text-slate-500">{periodCardCount} card{periodCardCount !== 1 ? 's' : ''} w/ history</span>
