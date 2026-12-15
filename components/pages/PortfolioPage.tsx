@@ -241,24 +241,29 @@ export default function PortfolioPage() {
     return { value, cardCost, adjustedCost, pnl, pnlPct }
   }, [filtered, includeSold, totalSoldRevenue, timeFrame])
 
-  // Replaying the price update (tap the "Prices updated …" chip — 2026-12-15): the totals jump a few
-  // percent away, look "Updating…" for a moment, then roll back to the real numbers — so the roll can
-  // be seen on a day prices haven't changed. Nothing is saved; it's only what's shown.
-  const [demoFactor, setDemoFactor] = useState<number | null>(null)
-  const demoUpdating = demoFactor !== null
+  // Replaying the price update (tap the "Prices updated …" chip — 2026-12-15): the totals jump away,
+  // look "Updating…" for a moment, then roll back to the real numbers — so the roll can be seen on a day
+  // prices haven't changed. Taps take turns: one flips P&L and Return to the other side (a gain shown as
+  // a loss, or the reverse) so the + / − rolls too; the next keeps the sign with a different amount.
+  // Nothing is saved; it's only what's shown.
+  const [demo, setDemo] = useState<{ value: number; pnl: number; pnlPct: number } | null>(null)
+  const demoUpdating = demo !== null
   const demoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const demoFlip = useRef(false)
   useEffect(() => () => { if (demoTimer.current) clearTimeout(demoTimer.current) }, [])
   const replayRoll = () => {
     if (demoTimer.current) clearTimeout(demoTimer.current)
-    setDemoFactor(Math.random() < 0.5 ? 0.96 : 1.04)
-    demoTimer.current = setTimeout(() => setDemoFactor(null), 2600)
+    demoFlip.current = !demoFlip.current
+    const jitter = 0.02 + Math.random() * 0.04            // 2–6% of the collection's value
+    const sign = totals.pnl >= 0 ? 1 : -1
+    const shift = Math.max(Math.abs(totals.pnl), totals.value * 0.01) + totals.value * jitter
+    const pnl = demoFlip.current ? -sign * shift : sign * (Math.abs(totals.pnl) + totals.value * jitter)
+    const base = totals.value - totals.pnl                 // what the P&L is measured against
+    setDemo({ value: base + pnl, pnl, pnlPct: base > 0 ? (pnl / base) * 100 : 0 })
+    demoTimer.current = setTimeout(() => setDemo(null), 2600)
   }
-  const shown = demoFactor === null ? totals : {
-    ...totals,
-    value: totals.value * demoFactor,
-    pnl: totals.pnl - totals.value * (1 - demoFactor),
-    pnlPct: totals.pnlPct + (demoFactor - 1) * 100,
-  }
+  const shown = demo === null ? totals : { ...totals, ...demo }
+
 
   // By-game breakdown — respects floor + activeGames but always shows selected games
   const byGame = useMemo(() => {
