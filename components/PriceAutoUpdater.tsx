@@ -140,7 +140,7 @@ export async function fetchCardPrice(
 
 export function PriceAutoUpdater() {
   const { user, dataLoading } = useAuth()
-  const { cards, trackedGames, setLastPriceRefresh, setPriceStatus, applyLivePrices, setGradedSources, setPriceBaselines, setPriceLoad } = useStore(useShallow((s) => ({ cards: s.cards, trackedGames: s.trackedGames, setLastPriceRefresh: s.setLastPriceRefresh, setPriceStatus: s.setPriceStatus, applyLivePrices: s.applyLivePrices, setGradedSources: s.setGradedSources, setPriceBaselines: s.setPriceBaselines, setPriceLoad: s.setPriceLoad })))
+  const { cards, trackedGames, setLastPriceRefresh, setPriceStatus, applyLivePrices, setGradedSources, setPriceBaselines, setPriceLoad, setPricesRefreshing } = useStore(useShallow((s) => ({ cards: s.cards, trackedGames: s.trackedGames, setLastPriceRefresh: s.setLastPriceRefresh, setPriceStatus: s.setPriceStatus, applyLivePrices: s.applyLivePrices, setGradedSources: s.setGradedSources, setPriceBaselines: s.setPriceBaselines, setPriceLoad: s.setPriceLoad, setPricesRefreshing: s.setPricesRefreshing })))
 
   // Latest values for the timer/visibility callbacks without re-subscribing every render.
   const latest = useRef({ cards, trackedGames })
@@ -178,6 +178,8 @@ export function PriceAutoUpdater() {
           setGradedSources(saved.graded ?? {}, saved.gradedOn ?? false)
           setPriceBaselines(saved.baselines)
           setPriceLoad({ done: 1, total: 1, complete: true })
+          // …marked as provisional until the fresh prices are in (Portfolio: "Updating prices…")
+          setPricesRefreshing(true)
         }
       }
 
@@ -195,6 +197,8 @@ export function PriceAutoUpdater() {
       // plus one for the window baselines. Only reported on the session's first load — later
       // background reloads update prices in place without hiding the page again.
       const firstLoad = !useStore.getState().priceLoad.complete
+      // Fetching fresh prices now — whatever is on screen is the last known (Portfolio rolls to the new)
+      setPricesRefreshing(true)
       const gamesToLoad = ALL_GAMES.filter((g) => eligible.some((c) => c.game === g))
       const total = gamesToLoad.length + 1
       let done = 0
@@ -286,6 +290,7 @@ export function PriceAutoUpdater() {
       console.error('Loading prices failed:', err)
     } finally {
       running.current = false
+      setPricesRefreshing(false)
       if (again.current) { again.current = false; setTimeout(() => checkRef.current(), 0) }
       // Release the pages even if part of it failed — they show whatever loaded (and Portfolio's
       // status line says so) rather than staying stuck behind the loader.
@@ -294,7 +299,7 @@ export function PriceAutoUpdater() {
         setPriceLoad({ done: total, total, complete: true })
       }
     }
-  }, [user, setPriceStatus, applyLivePrices, setGradedSources, setPriceBaselines, setLastPriceRefresh, setPriceLoad])
+  }, [user, setPriceStatus, applyLivePrices, setGradedSources, setPriceBaselines, setLastPriceRefresh, setPriceLoad, setPricesRefreshing])
 
   checkRef.current = check
 

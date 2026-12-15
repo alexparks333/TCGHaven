@@ -29,6 +29,10 @@ interface TCGStore {
   // Portfolio / Analytics stay behind the logo loader until it's complete, so they never flash
   // stale values or a false "no price history" note. Not persisted.
   priceLoad: { done: number; total: number; complete: boolean }
+  // Prices are being refreshed right now — the numbers on screen are the last ones saved on this device
+  // (or the previous sync's) until it's done. Portfolio shows "Updating prices…" and its totals roll to
+  // the fresh values (components/RollingNumber.tsx). Not persisted.
+  pricesRefreshing: boolean
   activeGame: Game
   // ISO time of the catalog sync whose prices were last applied to this user's cards (see
   // components/PriceAutoUpdater.tsx) — not a manual-refresh time anymore.
@@ -78,6 +82,7 @@ interface TCGStore {
   setGradedSources: (sources: Record<string, GradedSource>, on: boolean) => void
   setPriceBaselines: (baselines: Record<string, PriceBaseline>) => void
   setPriceLoad: (load: { done: number; total: number; complete: boolean }) => void
+  setPricesRefreshing: (on: boolean) => void
   setLastPriceRefresh: (date: string) => void
   setPriceStatus: (status: PriceStatus | null) => void
   setCalcFloor: (v: number) => void
@@ -137,6 +142,7 @@ export const useStore = create<TCGStore>()(
   gradedOn: false,
   priceBaselines: {},
   priceLoad: { done: 0, total: 0, complete: false },
+  pricesRefreshing: false,
   activeGame: 'pokemon',
   lastPriceRefresh: null,
   priceStatus: null,
@@ -199,6 +205,7 @@ export const useStore = create<TCGStore>()(
   setGradedSources: (gradedSources, gradedOn) => set({ gradedSources, gradedOn }),
   setPriceBaselines: (priceBaselines) => set({ priceBaselines }),
   setPriceLoad: (priceLoad) => set({ priceLoad }),
+  setPricesRefreshing: (pricesRefreshing) => set({ pricesRefreshing }),
 
   setLastPriceRefresh: (date) => set({ lastPriceRefresh: date }),
   setPriceStatus: (status) => set({ priceStatus: status }),

@@ -3,7 +3,7 @@
 import { PrintingTags, LanguageNote } from '@/components/PrintingTags'
 import { GradedPriceTag } from '@/components/GradedPriceTag'
 import { useState, useMemo, useEffect, useRef, startTransition } from 'react'
-import { TrendingUp, TrendingDown, ArrowUpRight, Search, X, Clock, AlertTriangle, SlidersHorizontal } from 'lucide-react'
+import { TrendingUp, TrendingDown, ArrowUpRight, Search, X, Clock, AlertTriangle, SlidersHorizontal, RefreshCw } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useStore, portfolioGames } from '@/lib/store'
 import { useShallow } from 'zustand/react/shallow'
@@ -21,6 +21,7 @@ import { displayCurrency } from '@/lib/currency'
 import { ALL_GAMES } from '@/lib/types'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { useSoldCards } from '@/lib/soldCards'
+import { RollingNumber } from '@/components/RollingNumber'
 
 // The charts library (recharts, ~100 KB) loads with the chart, not with Portfolio — the home page
 // (2026-11-30 perf pass). Its placeholder keeps the chart's space so nothing jumps.
@@ -46,11 +47,11 @@ const BASELINE_KEY = { '1d': 'd1', '7d': 'd7', '30d': 'd30', '365d': 'd365' } as
 
 export default function PortfolioPage() {
   const {
-    cards, priceBaselines, gradedSources, priceStatus, priceLoad,
+    cards, priceBaselines, gradedSources, priceStatus, priceLoad, pricesRefreshing,
     soldCards, calcFloor, slabFilter, setSlabFilter, activeGames: filterGames, trackedGames, timeFrame, setTimeFrame,
     hiddenGroups, portfolioSort: sort, setPortfolioSort: setSort, includeSold, setIncludeSold,
     showFilters, setShowFilters,
-  } = useStore(useShallow((s) => ({ cards: s.cards, priceBaselines: s.priceBaselines, gradedSources: s.gradedSources, priceStatus: s.priceStatus, priceLoad: s.priceLoad, soldCards: s.soldCards, calcFloor: s.calcFloor, slabFilter: s.slabFilter, setSlabFilter: s.setSlabFilter, activeGames: s.activeGames, trackedGames: s.trackedGames, timeFrame: s.timeFrame, setTimeFrame: s.setTimeFrame, hiddenGroups: s.hiddenGroups, portfolioSort: s.portfolioSort, setPortfolioSort: s.setPortfolioSort, includeSold: s.includeSold, setIncludeSold: s.setIncludeSold, showFilters: s.showFilters, setShowFilters: s.setShowFilters })))
+  } = useStore(useShallow((s) => ({ cards: s.cards, priceBaselines: s.priceBaselines, gradedSources: s.gradedSources, priceStatus: s.priceStatus, priceLoad: s.priceLoad, pricesRefreshing: s.pricesRefreshing, soldCards: s.soldCards, calcFloor: s.calcFloor, slabFilter: s.slabFilter, setSlabFilter: s.setSlabFilter, activeGames: s.activeGames, trackedGames: s.trackedGames, timeFrame: s.timeFrame, setTimeFrame: s.setTimeFrame, hiddenGroups: s.hiddenGroups, portfolioSort: s.portfolioSort, setPortfolioSort: s.setPortfolioSort, includeSold: s.includeSold, setIncludeSold: s.setIncludeSold, showFilters: s.showFilters, setShowFilters: s.setShowFilters })))
   // sold cards load only when they count here ("include sold") — lib/soldCards.ts
   useSoldCards(useAuth().user?.uid, includeSold)
   // Only games the user tracks (Inventory's game tabs) count toward anything on this page — see
@@ -329,7 +330,7 @@ export default function PortfolioPage() {
             <div className="min-w-0 md:mr-auto flex items-center gap-2 flex-wrap">
               <h1 className="text-2xl font-bold text-ink">Portfolio</h1>
               {/* Phone (2026-11-25): the update status sits beside the title, a size smaller */}
-              <div className="md:hidden"><PriceUpdateStatus status={priceStatus} compact /></div>
+              <div className="md:hidden"><PriceUpdateStatus status={priceStatus} refreshing={pricesRefreshing} compact /></div>
             </div>
             {/* Opens the FilterPanel above the page (ClientWrapper) */}
             <button
@@ -348,7 +349,7 @@ export default function PortfolioPage() {
             </button>
           </div>
           <div className="hidden md:flex items-center gap-2">
-            <PriceUpdateStatus status={priceStatus} />
+            <PriceUpdateStatus status={priceStatus} refreshing={pricesRefreshing} />
           </div>
         </div>
 
@@ -359,7 +360,7 @@ export default function PortfolioPage() {
             onClick={() => router.push('/portfolio/analytics?metric=value')}
           >
             <span className="text-xs text-slate-500 uppercase tracking-wide font-semibold">Collection Value</span>
-            <span className="text-2xl md:text-3xl font-bold text-ink">{formatCurrency(totals.value)}<span className="ml-1 align-baseline text-xs font-semibold uppercase tracking-wide text-slate-500">{displayCurrency().code}</span></span>
+            <span className="text-2xl md:text-3xl font-bold text-ink"><RollingNumber value={formatCurrency(totals.value)} updating={pricesRefreshing} /><span className="ml-1 align-baseline text-xs font-semibold uppercase tracking-wide text-slate-500">{displayCurrency().code}</span></span>
             {calcFloor > 0 && <span className="text-[0.625rem] text-slate-600">floor {formatCurrency(calcFloor)}</span>}
           </div>
           <div
@@ -382,7 +383,7 @@ export default function PortfolioPage() {
                 </button>
               )}
             </div>
-            <span className="text-xl md:text-2xl font-bold text-ink">{formatCurrency(totals.adjustedCost)}</span>
+            <span className="text-xl md:text-2xl font-bold text-ink"><RollingNumber value={formatCurrency(totals.adjustedCost)} /></span>
             {includeSold && totalSoldRevenue > 0 && timeFrame === 'entry' && (
               <span className="text-[0.6875rem] text-slate-500 mt-0.5">
                 cards {formatCurrency(totals.cardCost)} · sold -{formatCurrency(totalSoldRevenue)}
@@ -397,7 +398,7 @@ export default function PortfolioPage() {
               {periodLabel} P&L
             </span>
             <span className={`text-xl md:text-2xl font-bold ${totals.pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-              {formatCurrency(totals.pnl)}
+              <RollingNumber value={formatCurrency(totals.pnl)} updating={pricesRefreshing} />
             </span>
             {showHistoryNote
               ? <span className="text-[0.625rem] text-slate-500">{periodCardCount} card{periodCardCount !== 1 ? 's' : ''} w/ history</span>
@@ -416,7 +417,7 @@ export default function PortfolioPage() {
                 ? 'text-slate-600'
                 : totals.pnlPct >= 0 ? 'text-emerald-600' : 'text-red-600'
             }`}>
-              {formatPercent(totals.pnlPct)}
+              <RollingNumber value={formatPercent(totals.pnlPct)} updating={pricesRefreshing} />
             </span>
             {showHistoryNote && (
               <span className="text-[0.625rem] text-slate-500">
@@ -711,11 +712,20 @@ export default function PortfolioPage() {
 // scheduled catalog sync (twice a day — see components/PriceAutoUpdater.tsx), so this just says when
 // that last happened, and turns into a warning if the latest scheduled update didn't go through
 // (failed, or overdue) so a broken sync can't go unnoticed. See lib/api/priceStatus.ts.
-function PriceUpdateStatus({ status, compact }: { status: PriceStatus | null; compact?: boolean }) {
+function PriceUpdateStatus({ status, refreshing, compact }: { status: PriceStatus | null; refreshing?: boolean; compact?: boolean }) {
   const when = status?.updatedAt ? formatUpdatedAt(status.updatedAt) : null
   // compact: the phone's copy beside the title — smaller text, icon and padding
   const size = compact ? 'gap-1 text-[0.625rem] rounded-md px-1.5 py-0.5' : 'gap-1.5 text-[0.6875rem] rounded-lg px-2.5 py-1.5'
   const icon = compact ? 11 : 13
+  // Fresh prices on their way: the totals show the last known ones and roll to the new (2026-12-15)
+  if (refreshing) {
+    return (
+      <div className={`flex items-center font-semibold text-violet-700 bg-violet-500/10 border border-violet-500/30 ${size}`} role="status">
+        <RefreshCw size={icon} className="shrink-0 animate-spin" />
+        <span>Updating prices…</span>
+      </div>
+    )
+  }
   if (status?.failed) {
     return (
       <div
