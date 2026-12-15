@@ -241,6 +241,25 @@ export default function PortfolioPage() {
     return { value, cardCost, adjustedCost, pnl, pnlPct }
   }, [filtered, includeSold, totalSoldRevenue, timeFrame])
 
+  // Replaying the price update (tap the "Prices updated …" chip — 2026-12-15): the totals jump a few
+  // percent away, look "Updating…" for a moment, then roll back to the real numbers — so the roll can
+  // be seen on a day prices haven't changed. Nothing is saved; it's only what's shown.
+  const [demoFactor, setDemoFactor] = useState<number | null>(null)
+  const demoUpdating = demoFactor !== null
+  const demoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (demoTimer.current) clearTimeout(demoTimer.current) }, [])
+  const replayRoll = () => {
+    if (demoTimer.current) clearTimeout(demoTimer.current)
+    setDemoFactor(Math.random() < 0.5 ? 0.96 : 1.04)
+    demoTimer.current = setTimeout(() => setDemoFactor(null), 1600)
+  }
+  const shown = demoFactor === null ? totals : {
+    ...totals,
+    value: totals.value * demoFactor,
+    pnl: totals.pnl - totals.value * (1 - demoFactor),
+    pnlPct: totals.pnlPct + (demoFactor - 1) * 100,
+  }
+
   // By-game breakdown — respects floor + activeGames but always shows selected games
   const byGame = useMemo(() => {
     return [...ALL_GAMES]
@@ -327,10 +346,12 @@ export default function PortfolioPage() {
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between mb-6">
           {/* On desktop this row dissolves (md:contents) so Filters lands far right, after the status */}
           <div className="flex items-start justify-between gap-3 md:contents">
-            <div className="min-w-0 md:mr-auto flex items-center gap-2 flex-wrap">
+            <div className="min-w-0 md:mr-auto flex flex-col items-start gap-1">
               <h1 className="text-2xl font-bold text-ink">Portfolio</h1>
-              {/* Phone (2026-11-25): the update status sits beside the title, a size smaller */}
-              <div className="md:hidden"><PriceUpdateStatus status={priceStatus} refreshing={pricesRefreshing} compact /></div>
+              {/* Phone: the update status on its own line under the title, one line high whatever it says —
+                  beside the title, the short "Checking prices…" fit but "Prices updated today 8:01 AM"
+                  wrapped below and pushed the page down (2026-12-15) */}
+              <div className="md:hidden h-5 flex items-center"><PriceUpdateStatus status={priceStatus} refreshing={pricesRefreshing || demoUpdating} onReplay={replayRoll} compact /></div>
             </div>
             {/* Opens the FilterPanel above the page (ClientWrapper) */}
             <button
@@ -349,7 +370,7 @@ export default function PortfolioPage() {
             </button>
           </div>
           <div className="hidden md:flex items-center gap-2">
-            <PriceUpdateStatus status={priceStatus} refreshing={pricesRefreshing} />
+            <PriceUpdateStatus status={priceStatus} refreshing={pricesRefreshing || demoUpdating} onReplay={replayRoll} />
           </div>
         </div>
 
@@ -360,7 +381,7 @@ export default function PortfolioPage() {
             onClick={() => router.push('/portfolio/analytics?metric=value')}
           >
             <span className="text-xs text-slate-500 uppercase tracking-wide font-semibold">Collection Value</span>
-            <span className="text-2xl md:text-3xl font-bold text-ink"><RollingNumber value={formatCurrency(totals.value)} updating={pricesRefreshing} /><span className="ml-1 align-baseline text-xs font-semibold uppercase tracking-wide text-slate-500">{displayCurrency().code}</span></span>
+            <span className="text-2xl md:text-3xl font-bold text-ink"><RollingNumber value={formatCurrency(shown.value)} updating={pricesRefreshing || demoUpdating} /><span className="ml-1 align-baseline text-xs font-semibold uppercase tracking-wide text-slate-500">{displayCurrency().code}</span></span>
             {calcFloor > 0 && <span className="text-[0.625rem] text-slate-600">floor {formatCurrency(calcFloor)}</span>}
           </div>
           <div
@@ -398,7 +419,7 @@ export default function PortfolioPage() {
               {periodLabel} P&L
             </span>
             <span className={`text-xl md:text-2xl font-bold ${totals.pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-              <RollingNumber value={formatCurrency(totals.pnl)} updating={pricesRefreshing} />
+              <RollingNumber value={formatCurrency(shown.pnl)} updating={pricesRefreshing || demoUpdating} />
             </span>
             {showHistoryNote
               ? <span className="text-[0.625rem] text-slate-500">{periodCardCount} card{periodCardCount !== 1 ? 's' : ''} w/ history</span>
@@ -417,7 +438,7 @@ export default function PortfolioPage() {
                 ? 'text-slate-600'
                 : totals.pnlPct >= 0 ? 'text-emerald-600' : 'text-red-600'
             }`}>
-              <RollingNumber value={formatPercent(totals.pnlPct)} updating={pricesRefreshing} />
+              <RollingNumber value={formatPercent(shown.pnlPct)} updating={pricesRefreshing || demoUpdating} />
             </span>
             {showHistoryNote && (
               <span className="text-[0.625rem] text-slate-500">
@@ -712,7 +733,7 @@ export default function PortfolioPage() {
 // scheduled catalog sync (twice a day — see components/PriceAutoUpdater.tsx), so this just says when
 // that last happened, and turns into a warning if the latest scheduled update didn't go through
 // (failed, or overdue) so a broken sync can't go unnoticed. See lib/api/priceStatus.ts.
-function PriceUpdateStatus({ status, refreshing, compact }: { status: PriceStatus | null; refreshing?: boolean; compact?: boolean }) {
+function PriceUpdateStatus({ status, refreshing, onReplay, compact }: { status: PriceStatus | null; refreshing?: boolean; onReplay?: () => void; compact?: boolean }) {
   const when = status?.updatedAt ? formatUpdatedAt(status.updatedAt) : null
   // compact: the phone's copy beside the title — smaller text, icon and padding
   const size = compact ? 'gap-1 text-[0.625rem] rounded-md px-1.5 py-0.5' : 'gap-1.5 text-[0.6875rem] rounded-lg px-2.5 py-1.5'
@@ -720,7 +741,7 @@ function PriceUpdateStatus({ status, refreshing, compact }: { status: PriceStatu
   // Fresh prices on their way: the totals show the last known ones and roll to the new (2026-12-15)
   if (refreshing) {
     return (
-      <div className={`flex items-center font-semibold text-violet-700 bg-violet-500/10 border border-violet-500/30 ${size}`} role="status">
+      <div className={`flex items-center whitespace-nowrap font-semibold text-violet-700 bg-violet-500/10 border border-violet-500/30 ${size}`} role="status">
         <RefreshCw size={icon} className="shrink-0 animate-spin" />
         <span>Updating prices…</span>
       </div>
@@ -737,11 +758,12 @@ function PriceUpdateStatus({ status, refreshing, compact }: { status: PriceStatu
       </div>
     )
   }
+  // Tapping it replays the price update (the totals roll), for seeing it when prices haven't changed
   return (
-    <div className={`flex items-center text-slate-400 bg-slate-800/60 border border-slate-700/50 ${size}`}>
+    <button type="button" onClick={onReplay} title="Tap to replay the price update" className={`flex items-center whitespace-nowrap text-slate-400 bg-slate-800/60 border border-slate-700/50 ${size}`}>
       <Clock size={icon} className="shrink-0" />
       <span>{status === null ? 'Checking prices…' : when ? `Prices updated ${when}` : 'Prices not synced yet'}</span>
-    </div>
+    </button>
   )
 }
 
