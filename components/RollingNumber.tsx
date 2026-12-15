@@ -35,7 +35,7 @@ function DigitColumn({ digit, direction }: { digit: number; direction: 'up' | 'd
   }, [digit, direction])
 
   return (
-    <span aria-hidden className="relative inline-block overflow-hidden align-baseline" style={{ height: `${DIGIT_H}em`, width: '0.62em' }}>
+    <span aria-hidden className="relative block overflow-hidden" style={{ height: `${DIGIT_H}em`, width: '0.62em' }}>
       <span
         className="absolute left-0 top-0 flex flex-col"
         style={{
@@ -73,12 +73,15 @@ export function RollingNumber({ value, direction, updating = false, className }:
   // Right-aligned: the i-th character from the end keeps its key, so a digit column survives a change in length
   const chars = Array.from(value)
   return (
-    <span className={cn('inline-flex items-baseline tabular-nums transition-opacity', updating && 'animate-pulse opacity-60', className)} aria-label={value}>
+    // Every character sits in a box of the same height and line height, side by side — a clipped digit
+    // column on its own sits higher than the text beside it (its baseline is its bottom edge), which made
+    // the digits look stuck halfway through a roll next to the $ , . % (fixed 2026-12-15)
+    <span className={cn('inline-flex items-start tabular-nums align-[-0.15em] transition-opacity', updating && 'animate-pulse opacity-60', className)} aria-label={value} style={{ lineHeight: `${DIGIT_H}em`, height: `${DIGIT_H}em` }}>
       {chars.map((ch, i) => {
         const key = chars.length - i
         return /\d/.test(ch)
           ? <DigitColumn key={key} digit={Number(ch)} direction={dir.current} />
-          : <span key={`${key}-${ch}`} aria-hidden>{ch}</span>
+          : <span key={`${key}-${ch}`} aria-hidden className="block" style={{ height: `${DIGIT_H}em`, lineHeight: `${DIGIT_H}em` }}>{ch}</span>
       })}
     </span>
   )
