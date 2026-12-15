@@ -51,7 +51,7 @@ Numbers: `scorecard.md`, measured 2026-12-14. Ratings: the scales under "Ratings
 | [Digimon](./digimon.md) | A | TCGplayer | TCGplayer | 9,660 | 97.3% | 280 | ★★★★☆ | ★★★★★ | TCGplayer rarity mislabels frozen on first sync |
 | [Palworld](./palworld.md) | A | TCGplayer | TCGplayer | 744 | 64% | 0 | ★★☆☆☆ | ★★★★★ | 2nd Edition copies show $0 with no fallback |
 | [Cyberpunk](./cyberpunk.md) | A | TCGplayer | TCGplayer | 528 | 94% | 13 | ★★★★☆ | ★★★★★ | Beta and Retail look alike but price differently |
-| [Kayou My Little Pony](./mlp-kayou.md) | C (dev only) | Kayou's US site | none yet (PriceCharting matcher to build) + staff | 2,905 | 0% | 0 | ★★☆☆☆ (no prices yet) | ★★★☆☆ | Licensing — no written permission for images (hidden on the live site) |
+| [Kayou My Little Pony](./mlp-kayou.md) | C (dev only) | Kayou's US site | PriceCharting ungraded only (own matcher) + staff | 2,905 | 22.6% | 0 | ★★☆☆☆ (thin prices) | ★★★☆☆ | PriceCharting set names drift — a new console needs a line in `PC_CONSOLE_SETS` |
 <!-- /OVERVIEW-TABLE -->
 
 ## What the study found (2026-12-14) — worth fixing

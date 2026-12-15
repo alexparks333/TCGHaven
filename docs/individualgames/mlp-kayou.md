@@ -8,9 +8,9 @@ Research behind it, with every source: `reports/Kayou My Little Pony card data.m
 `research_notes/Kayou My Little Pony card data/` (local to the Mac, not committed).
 
 **Built 2026-12-14 (the Owner: "get the My Little Pony cards in here so I can see them working"):**
-cards, sets and pictures from Kayou's site — 2,905 cards in 22 sets, daily. **Not yet:** prices
-(PriceCharting rows for these cards carry no TCGplayer id, so they need their own matcher — §6) and
-the scanner (§10). **Decided:** one game `mlp` rather than two (simpler for collectors — one "My
+cards, sets and pictures from Kayou's site — 2,905 cards in 22 sets, daily — and **prices from
+PriceCharting only** (the Owner's call, 2026-12-14): 1,636 cards matched, 656 priced (22.6%). **Not yet:**
+the scanner (§10). The Owner confirmed 2026-12-14 that the images are OK to use. **Decided:** one game `mlp` rather than two (simpler for collectors — one "My
 Little Pony" in the game picker; the TCG and Friendship Eternal are separate Cardex groups; rarity
 codes that mean different things in each line show as their codes). **Still open:** who emails Kayou US
 for permission to show images, and launching (set `mlp: false`).
@@ -20,14 +20,14 @@ for permission to show images, and launching (set `mlp: false`).
 | | My Little Pony TCG (`mlptcg`) | Friendship Eternal (`mlpfe`) |
 |---|---|---|
 | **Card list from** | Kayou's US site, one page per set (kayouofficial.com/en-US) — official records; fan databases only for effect text and promos (with permission) | Kayou's US site, one page per set — no other structured source exists |
-| **Raw price from** | PriceCharting ungraded (`loose-price`), matched by console + number, with the citation link; staff hand prices for the rest | Same, but Star Edition and Fun Moments have no PriceCharting page at all → hand prices or "no price yet" |
+| **Raw price from** | PriceCharting ungraded (`loose-price`) only, matched by console + printed number (`matchPriceCharting()`), with the citation link; staff hand prices for the rest | Same; Moon S1–S4 and Rainbow S1 consoles — Star and Fun Moments have none, so no automatic price |
 | **Printing prices** | One price per card; ※ Shining versions are separate cards | One price per card; ◇ parallels are separate cards |
 | **Graded prices** | PriceCharting has graded columns but no recorded sales yet | Same |
 | **Images from** | Kayou's CDN `static-sg.kayouofficial.com`, ~745×1040 WebP/PNG, hotlinked through `cardImage()` | Same; some landscape cards ~1039×744 |
 | **Card id** | `mlp-{cleaned printed code}` — `mlp-bp01-rr02`; Shining `-s` (`mlp-bp01-rr02-s`); a code that clashes with another card carries the set it came in (`mlp-sd01e-sd01-er03`) | `mlp-{code}` — `mlp-mlpme04-sr-001l2`; parallel `-p`; another edition's code printed in this set carries the set (`mlp-fme04-mlpme04-sr-001l2`) |
 | **Sync** | `downloadMlp()` daily in `sync-tcgplayer-games.yml` (21:45 UTC) and `npm run download-cards -- --only mlp`; ~70 Kayou pages read one at a time (~1 min); new sets picked up from Kayou's IP & Collections page by themselves | Same sync |
 | **Scanner** | Not at first. The printed code (`BP01-RR02`) is a strong candidate for the scanner's code reading later | Not at first |
-| **Numbers** (scorecard 2026-12-14) | 2,905 cards in 22 sets (both lines together) · 0% priced · 100% with a picture · 191 cards (all of Discord!!!) without a name on Kayou's site, shown by code | — |
+| **Numbers** (scorecard 2026-12-14) | 2,905 cards in 22 sets (both lines together) · 22.6% priced (656, all PriceCharting) · 100% with a picture · 191 cards (all of Discord!!!) nameless on Kayou's site — named from PriceCharting where it lists them, else by code | — |
 | **Accuracy** (expected) | ★★★☆☆ — cards complete and official; prices patchy (~55–75% of cards priced per set, many from 1–5 sales) | ★★☆☆☆ — cards complete and official; about 800 cards have no price source at all |
 | **Ease of data** (expected) | ★★★☆☆ — one official source to parse (no API, page data), plus PriceCharting matched by hand-kept console map | ★★☆☆☆ — same parsing; messier codes; no price source for two editions |
 | **Biggest risk** | Licensing: no written permission to show Hasbro/Kayou images in a paid app | Same, plus collectors seeing lots of "no price yet" |
@@ -174,27 +174,36 @@ See [`rarity-glossary.md`](./rarity-glossary.md) for the shared terms and the co
 ## 6. Prices
 
 ### Raw (ungraded)
-- **No TCGplayer category** (tcgcsv's 95 categories; 21 and 38 are Enterplay's old 2013–2017 game). A
-  cheap weekly watch on the tcgcsv category list should alert if one appears — then TCGplayer wins.
-- **PriceCharting** carries 7 TCG consoles (under "Other TCG Cards") and 5 Friendship Eternal consoles
-  (under "Other Cards"); each card its own product with an ungraded price from US eBay sales of English
-  cards. Measured coverage (first 150 rows per console, 2026-12-13): Moon S4 140/150, Warm Hearth
-  (BP04) 113/150, Discord (BP02) 104/148, Fantasy Wonderland 90/141, Moon 2025 90/150, Nightmare Night
-  81/150, Friendships Begin 47/64, Moon S3 36/150, Promo 6/15, **Moon S2 and Rainbow 0**. No console for
-  Star Edition or Fun Moments.
-- **The rule change.** Rules 39/42 make TCGplayer the raw-price truth, with PriceCharting's ungraded
-  price only for stagnant cards. Two ways in:
-  1. *Minimal:* every Kayou card is "stagnant", so the existing flow already applies — `priceSource:
-     'pricecharting'` + `pcUrl` + citation; staff prices fill the rest.
-  2. *Recommended:* a **per-game raw-price setting** — "PriceCharting first, staff second, TCGplayer
-     would win if it ever lists the game" — so the rule stays readable and Kayou isn't a permanent
-     exception.
-- **Matching.** Kayou cards on PriceCharting have **no TCGplayer id** → match by console + card number
-  (close to the existing set + name + number `backupMatch()`), with a **hand-kept console → set map**
-  (PriceCharting names drift: "Warm Hearth" = Hearth's Warming Eve, `*` prefixes on parallels, `#SC-3`
-  short numbers). The PriceCharting job must also download `other-cards` (it reads `other-tcg-cards`
-  today).
-- **"No price yet"** must be an honest state in the app — hand-pricing ~800+ cards isn't realistic.
+
+**PriceCharting only** (the Owner's call, 2026-12-14). No TCGplayer category exists (tcgcsv's 21 and 38
+are Enterplay's old game), so every Kayou card is "stagnant" under rule 42 and takes PriceCharting's
+ungraded price through the existing flow: `priceSource: 'pricecharting'` + `pcUrl`, always shown with
+the citation. Should TCGplayer ever list the game, its price would win (`livePriceFromPriceCharting`).
+
+- **Where:** the daily PriceCharting job (`scripts/pricecharting-sync.mjs`, 10:30 UTC) downloads
+  `other-tcg-cards` (the TCG consoles) and, since 2026-12-14, `other-cards` (Friendship Eternal); the
+  next catalog sync puts the prices on the cards.
+- **Matching** (`matchPriceCharting()` in `kayou-mlp.mjs` — PriceCharting's Kayou rows carry no
+  TCGplayer id, so the usual product-id matcher can't pair them):
+  - PriceCharting console → our set by the hand-kept `PC_CONSOLE_SETS` (its names drift: "Warm Hearth"
+    is Hearth's Warming Eve, "Discord Edition" is Discord!!!). `PC_CONSOLES_NOT_OURS`: its "Token
+    Cards" are Gift tokens, not our Present tokens (same TK numbers); "Promo" has no cards of ours.
+  - **TCG:** the printed code ("#SD01D-SPR03", leading zeros ignored). Shining = a `*` before the
+    number (Hearth's Warming Eve), or "[Shining …]" / "[Full Art]" (Fantasy Wonderland's events) in the
+    name. "[Day]"/"[Night]" and "-A"/"-B" versions match our versioned (Shining) cards. A code two of our
+    cards share: the one in PriceCharting's own set.
+  - **Friendship Eternal:** rarity + number within the set ("#LSR-9" = `MLPME02-LSR-009`), ◇ parallels apart.
+  - Ambiguous rows are skipped, never guessed (Nightmare Night's "[Left]" lands; a card two rows claim).
+  - Staff links on the Graded links page win over the matcher.
+- **Measured 2026-12-14:** 1,796 PriceCharting MLP rows → 1,636 cards matched (46 ambiguous, 114 with
+  no card of ours); **656 with a price today** — PriceCharting has no recent sale for the rest.
+  Per set priced: Moon S4 139, Hearth's Warming Eve 103, Discord!!! 103, Fantasy Wonderland 90,
+  Nightmare Night 77, Moon S1 53, Friendships Begin bonus pack 47, Moon S3 35. None yet: Moon S2,
+  Rainbow S1 (consoles but no prices), Star, Fun Moments, Rainbow S2 (no console).
+- **Names differ but codes agree** on ~100 matches — PriceCharting uses sellers' English titles
+  ("Fluttershy and the Firefly Fright…"), Kayou its official ones; the printed code decides.
+- **Nameless cards** (all of Discord!!!) take PriceCharting's name (`mlpNames` on `graded_prices/mlp`,
+  read by `downloadMlp()`), until Kayou's own name appears.
 - Typical prices: commons $0.01–1 · SR/SSR/HR ~$1–4 · UR/SPR ~$3–30 · Shining CR / parallel RR $40–150 ·
   SC/ZR chase $40–300.
 
@@ -259,6 +268,8 @@ Eternal's long codes are printed small. Revisit after launch (docs/adding-a-game
 | 2026-12-14 | Built: one game `mlp`, from Kayou's site, ids from cleaned printed codes | The Owner asked to see the cards working; one game is simpler for collectors |
 | 2026-12-14 | Hidden on the live site (`comingSoon` `mlp`) | No written permission yet to show Kayou/Hasbro images in a paid app |
 | 2026-12-14 | Nameless records shown by code (`needsName`), not dropped | All 191 Discord!!! cards have blank names on Kayou's site |
+| 2026-12-14 | Prices from PriceCharting only, via its own matcher | The Owner's call; PriceCharting rows carry no TCGplayer id |
+| 2026-12-14 | Images OK to use (the Owner) | Licensing question settled |
 
 ## 13. Where the code lives
 
@@ -271,4 +282,5 @@ Eternal's long codes are printed small. Revisit after launch (docs/adding-a-game
 | `lib/comingSoon.ts` `isGameComingSoon()` | Hidden on the live site |
 | `app/api/prices/mlp`, `app/api/sync/mlp` | Prices route, staff Sync button (`lib/api/tcgplayerGameRoutes.ts` calls `downloadMlp`) |
 | `scripts/download-card-catalog.mjs`, `.github/workflows/sync-tcgplayer-games.yml` | CLI and daily job |
-| Still to build | PriceCharting matcher (console + number, `other-cards` list) — §6; scanner — §10 |
+| `scripts/pricecharting-sync.mjs` (+ `matchPriceCharting()`) | PriceCharting prices and names for MLP |
+| Still to build | Scanner — §10 |
