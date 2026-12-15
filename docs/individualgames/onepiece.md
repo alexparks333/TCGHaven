@@ -126,9 +126,20 @@ Labels and order:
   - A set's `code` comes from apitcg's bracket (`"-ROMANCE DAWN- [OP01]"` → `OP01`, via
     `parseApitcgSetName()` in `scripts/lib/onepiece-tcgplayer.mjs`). For a set born from a TCGplayer
     group, it's the code prefix that ≥ 80% of the group's cards share. Promo groups and `P` sets get null.
-  - `buildOnePieceGroups()` in `CardexPage.tsx` makes two groups:
-    - **Main Sets:** `code` matches `^OP\d+$`, newest first, labelled "Romance Dawn : OP-01".
-    - **Special Sets:** everything else (starter decks, EB, PRB, promos, custom sets).
+  - **Cardex groups (since 2026-12-15, `lib/onepieceSets.ts`, shared by `buildOnePieceGroups()` and
+    `/api/cardex`):** Main Sets (`OP\d+`, newest first, "Romance Dawn · OP-01"), Extra & Premium Boosters
+    (EB / PRB), Starter Decks (ST / GC, "ST-15 · Red Edward.newgate"), Pre-Release & Release Events,
+    Promos & Event Sets — and every promo / event set of **10 cards or fewer shares one bubble**
+    ("Other promos & events", `OP_SMALL_SETS_ID`; /api/cardex returns all their cards, grouped by set).
+    Display only — no card's set changes. 315 bubbles → ~103 (213 small sets in the shared one).
+  - Set card counts come from the live catalog (`getOnePieceSets()` in `lib/api/onepiece.ts`), not the
+    registry's (written once, 74 of 324 stale), and sets with no visible cards are left out (9 empty
+    duplicates like "Starter Deck 31: …" beside the real "St-31: …").
+  - A TCGplayer group whose name starts with a code takes it (`groupCode()`: "OP15-EB04: Adventure on
+    Kami's Island" → OP15) before the card-prefix vote — combined OP/EB boxes are only ~75% OP cards,
+    so the vote gave none (or EB04) and OP-15 fell out of Main Sets. OP-05 had the same fate under its
+    stored name "Op-05"; both registry codes were corrected 2026-12-15 (the sync only adds new sets, it
+    never rewrites an existing set's code).
   - A card's own `set` field is separate from the registry `code`. It always has a prefix, even for a
     promo printed from OP09's pool. Grouping on it would misfile Treasure Cup sets as OP09.
 - **Hand overrides (rule 43):** `rarityOverride` / `setOverride` from Admin Catalog win over every sync
@@ -328,6 +339,7 @@ lot, so big moves are normal here.
 | 2026-11-08 | Photo-less cards pick up a photo once TCGplayer has one; sync twice a day after tcgcsv publishes | OP18 was listed before it was photographed |
 | 2026-11-21 | PriceCharting set + name + number backup left off for One Piece | Self-check failed (13 wrong of 223) |
 | 2026-11-25 | Foil-first product that later lists Normal gets `tcg-{id}-normal`, never a second `tcg-{id}` | An id collision overwrote a card |
+| 2026-12-15 | Cardex grouped by set kind, tiny promo sets share one bubble; live set counts; codes from group names; OP05 / OP15 registry codes fixed | The Owner: "lots of cards missing" (OP-05 and OP-15 weren't in Main Sets) and "1000 mini sets" (78 one-card sets) |
 
 ## 13. Where the code lives
 

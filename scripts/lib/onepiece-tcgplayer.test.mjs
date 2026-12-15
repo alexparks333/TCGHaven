@@ -2,7 +2,7 @@
 // Every case is a real one from the 2026-11-08 source report (names, products and prices from
 // TCGplayer and apitcg, trimmed to the fields the build reads).
 import assert from 'node:assert/strict'
-import {
+import { groupCode,
   cleanOpName, productsFromRows, buildOnePieceCatalog, linkApitcgVersions, groupSetName, promoEvent,
   productIdFromImage, finishOf, versionTier,
 } from './onepiece-tcgplayer.mjs'
@@ -223,5 +223,14 @@ assert.equal(productsFromRows([row(1, 9, 'Romance Dawn Booster Box', '', 100)]).
   const [q] = productsFromRows([{ ...row(41, 601, 'Uta', 'OP01-005', ''), marketPrice: '', midPrice: '2.5', lowPrice: '0.01' }])
   assert.equal(q.price, 2.5)
 }
+
+// The set code from the group's own name (combined OP/EB boxes kept OP-15 out of Main Sets)
+assert.equal(groupCode("OP15-EB04: Adventure on Kami's Island"), 'OP15')
+assert.equal(groupCode('OP05: Awakening of the New Era'), 'OP05')
+assert.equal(groupCode('ST-31: Starter Deck 31 RED Monkey.D.Luffy'), 'ST31')
+assert.equal(groupCode('EB-06: East Blue'), 'EB06')
+assert.equal(groupCode('PRB02: Premium Booster -The Best- Vol. 2'), 'PRB02')
+assert.equal(groupCode('One Piece Promotion Cards'), null)
+assert.equal(groupCode('Winner Pack 2025 Vol. 1'), null)
 
 console.log('onepiece-tcgplayer: all tests passed')

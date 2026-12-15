@@ -200,6 +200,15 @@ export function linkApitcgVersions(versions, products, groupNameOf, { linkedBase
 
 // "ST-29: Starter Deck 29 Egghead" → "Egghead", "Extra Booster: Memorial Collection" → "Memorial
 // Collection" — the way apitcg names the same products — keeping TCGplayer's own casing
+/** The product code a TCGplayer group's name starts with: "OP15-EB04: Adventure on Kami's Island" →
+ *  "OP15" (the first code of a combined box), "OP05: Awakening of the New Era" → "OP05",
+ *  "ST-31: Starter Deck 31 …" → "ST31"; null when it starts with none (2026-12-14 — the card-prefix vote
+ *  missed combined OP/EB boxes, ~75% OP cards, so OP-15 fell out of the Cardex's Main Sets) */
+export function groupCode(groupName) {
+  const m = /^(OP|EB|PRB|ST|GC)-?(\d{1,2})\b/i.exec(String(groupName ?? '').trim())
+  return m ? `${m[1].toUpperCase()}${m[2].padStart(2, '0')}` : null
+}
+
 export function groupSetName(groupName) {
   return String(groupName)
     .replace(/^ST-\d+:\s*(Starter Deck \d+|Ultra Deck)\s*/i, '')
@@ -351,6 +360,9 @@ export function buildOnePieceCatalog({ apiCards, groups, productsByGroup, existi
   for (const g of groups) {
     const name = setNameOfGroup.get(g.groupId)
     if (setCodes.has(name) || PROMO_POOL.test(g.name)) continue
+    // The group's own name says it, when it starts with a code
+    const named = groupCode(g.name)
+    if (named) { setCodes.set(name, named); continue }
     const prefixes = new Map()
     const list = productsByGroup.get(g.groupId) ?? []
     for (const p of list) { const pre = p.code.split('-')[0]; prefixes.set(pre, (prefixes.get(pre) ?? 0) + 1) }

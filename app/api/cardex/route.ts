@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import { sortCatalogCards, loadVisibleCatalog } from '@/lib/api/catalog'
 import { riftboundDisplayNumber } from '@/lib/utils'
 import { catalogKeyFor, isTcgplayerSourced, type Game } from '@/lib/types'
+import { getOnePieceSets } from '@/lib/api/onepiece'
+import { onePieceSetGroup, OP_SMALL_SETS_ID } from '@/lib/onepieceSets'
 
 export const dynamic = 'force-dynamic'
 
@@ -51,8 +53,15 @@ export async function GET(request: Request) {
   // (Alt Art/Overnumbered/Signature variants share their base card's bare number; see
   // CLAUDE.md §9), so the "a"/"*" suffix is only added afterward, for display. Pokemon numbers
   // never carry that suffix, so riftboundDisplayNumber is a no-op for them (no publicCode field).
+  // One Piece's shared bubble (lib/onepieceSets.ts): every small promo / event set's cards together,
+  // grouped by set — the same rule the Cardex used to put them there
+  const smallSets = game === 'onepiece' && setName === OP_SMALL_SETS_ID
+    ? new Set((await getOnePieceSets()).filter((s) => s.source !== 'manual' && onePieceSetGroup(s) === 'small').map((s) => s.name))
+    : null
   const picked = ids.size
     ? visible.filter((c) => ids.has(c.id))
+    : smallSets
+    ? visible.filter((c) => smallSets.has(c.setName)).sort((a, b) => a.setName.localeCompare(b.setName) || String(a.number).localeCompare(String(b.number), undefined, { numeric: true }))
     : setName
     ? sortCatalogCards(visible.filter((c) => c.setName === setName))
     : searchWholeGame(visible, q)

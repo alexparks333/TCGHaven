@@ -32,13 +32,23 @@ const ONEPIECE_SETS_FALLBACK: OnePieceSet[] = []
 export async function getOnePieceSets(): Promise<OnePieceSet[]> {
   const registrySets = await getOnePieceRegistrySets()
   if (registrySets.length === 0) return ONEPIECE_SETS_FALLBACK
-  return registrySets.map((s) => ({
-    code: s.code,
-    name: s.setName,
-    releaseDate: s.releaseDate ?? '',
-    cardCount: s.cardCount,
-    source: s.source,
-  }))
+  // Card counts from the live catalog, not the registry's (written once when a set was first seen, so
+  // 74 of 324 were stale on 2026-12-15) — the Cardex groups sets by size (lib/onepieceSets.ts). A set
+  // with no visible cards is left out (9 empty duplicates like "Starter Deck 31: …" next to the real
+  // "St-31: …", which kept showing as empty bubbles). Falls back to the registry's count if the catalog
+  // can't be read.
+  const counts = await loadVisibleCatalog<OnePieceCard>('onepiece')
+    .then((cards) => cards.reduce((m, c) => m.set(c.setName, (m.get(c.setName) ?? 0) + 1), new Map<string, number>()))
+    .catch(() => null)
+  return registrySets
+    .map((s) => ({
+      code: s.code,
+      name: s.setName,
+      releaseDate: s.releaseDate ?? '',
+      cardCount: counts ? counts.get(s.setName) ?? 0 : s.cardCount,
+      source: s.source,
+    }))
+    .filter((s) => !counts || s.cardCount > 0 || s.source === 'manual')
 }
 
 // `onlyId` skips ranking and returns just that catalog card (the Cardex's "add this card").

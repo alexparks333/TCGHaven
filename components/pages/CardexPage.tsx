@@ -28,6 +28,7 @@ import type { GradedSource } from '@/lib/api/gradedPrices'
 import { NewCardTag } from '@/components/NewCardTag'
 import { anyNewCard, isNewCard } from '@/lib/newCards'
 import { isGameComingSoon } from '@/lib/comingSoon'
+import { onePieceSetGroup, onePieceSetLabel, OP_GROUP_LABELS, OP_SMALL_SETS_ID, type OnePieceSetGroup } from '@/lib/onepieceSets'
 
 // The Collections tab (and its drag-and-drop library) loads only when it's opened
 const PersonalCollectionsView = dynamic(() => import('./PersonalCollectionsView').then((m) => m.PersonalCollectionsView), {
@@ -192,6 +193,7 @@ interface OnePieceSetOption {
   code: string
   name: string
   releaseDate: string
+  cardCount?: number   // live, from the catalog (lib/api/onepiece.ts getOnePieceSets)
   isCustom?: boolean
 }
 
@@ -309,32 +311,36 @@ function buildPokemonGroups(sets: PokemonSetOption[], game: 'pokemon' | 'pokemon
 // Same "don't hand-curate every set" reasoning as Pokemon's series-based grouping either way —
 // see CLAUDE.md quirk #9.
 function buildOnePieceGroups(sets: OnePieceSetOption[]): SetGroup[] {
-  const officialSets = sets.filter((s) => !s.isCustom)
-  const customSets = sets.filter((s) => s.isCustom)
-
-  const mainSets: Array<{ meta: SetMeta; num: number }> = []
-  const specialSets: SetMeta[] = []
-
-  for (const s of officialSets) {
-    const opMatch = s.code.match(/^OP(\d+)$/)
-    if (opMatch) {
-      mainSets.push({
-        meta: { name: s.name, game: 'onepiece', label: `${s.name} : OP-${opMatch[1]}` },
-        num: parseInt(opMatch[1], 10),
-      })
-    } else {
-      specialSets.push({ name: s.name, game: 'onepiece' })
-    }
+  // Grouped by what each set is (lib/onepieceSets.ts — 2026-12-15): Main Sets (OP-01…, newest first),
+  // Extra & Premium Boosters, Starter Decks, Pre-Release & Release Events, then the promo and event
+  // sets — every set of 5 cards or fewer shares ONE bubble (78 promo "sets" held a single card).
+  const byGroup = new Map<OnePieceSetGroup, Array<{ meta: SetMeta; sortKey: number }>>()
+  const add = (g: OnePieceSetGroup, meta: SetMeta, sortKey = 0) => {
+    if (!byGroup.has(g)) byGroup.set(g, [])
+    byGroup.get(g)!.push({ meta, sortKey })
   }
-  mainSets.sort((a, b) => b.num - a.num) // newest (highest OP number) first
-
-  // Custom/manual sets (Admin Catalog "New Set") have no upstream numbering to speak of, so they
-  // fold into Special Sets too rather than getting their own group.
-  for (const s of customSets) specialSets.push({ name: s.name, game: 'onepiece' })
-
+  let smallSets = 0
+  let smallCards = 0
+  for (const s of sets) {
+    const meta: SetMeta = { name: s.name, game: 'onepiece', label: onePieceSetLabel(s) }
+    // Custom sets (Admin Catalog "New Set") have no numbering — with the promo / event sets
+    if (s.isCustom) { add('promo', meta); continue }
+    const g = onePieceSetGroup(s)
+    if (g === 'small') { smallSets++; smallCards += s.cardCount ?? 0; continue }
+    const num = parseInt(s.code.replace(/^\D+/, ''), 10) || 0
+    add(g, meta, num)
+  }
   const groups: SetGroup[] = []
-  if (mainSets.length > 0) groups.push({ label: 'Main Sets', sets: mainSets.map((m) => m.meta) })
-  if (specialSets.length > 0) groups.push({ label: 'Special Sets', sets: specialSets })
+  for (const g of ['main', 'extra', 'starter', 'event', 'promo'] as const) {
+    const list = byGroup.get(g) ?? []
+    if (g === 'promo' && smallSets > 0) {
+      list.push({ meta: { name: OP_SMALL_SETS_ID, game: 'onepiece', label: `Other promos & events (${smallSets} small sets · ${smallCards} cards)` }, sortKey: -1 })
+    }
+    if (!list.length) continue
+    // Numbered groups newest first; the rest keep the registry's order (already newest first)
+    if (g === 'main' || g === 'extra' || g === 'starter') list.sort((a, b) => b.sortKey - a.sortKey)
+    groups.push({ label: OP_GROUP_LABELS[g], sets: list.map((x) => x.meta) })
+  }
 
   groups.push({
     label: 'Unmatched',

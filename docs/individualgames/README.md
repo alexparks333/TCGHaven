@@ -84,7 +84,7 @@ fixed yet — each is a decision or a small project of its own.
 - **Gundam:** 7 cards over $2,000 from single sales — consider a sanity cap or median.
 - **Flesh and Blood:** the headline price is Unlimited; price history keeps only Rainbow for 119 cards.
 - **Palworld:** the 162 BP01 2nd Edition cards are all unpriced.
-- **One Piece:** "(Parallel N)" search labels are wrong for reprints and Manga cards.
+- **One Piece:** "(Parallel N)" search labels are wrong for reprints and Manga cards. (Fixed 2026-12-15: OP-05 / OP-15 missing from Main Sets, and the wall of tiny promo sets — see onepiece.md §4.)
 - **Code comments that still say "five" games, the Foil checkbox, or old ids** — listed in each study.
 
 ## Source types
