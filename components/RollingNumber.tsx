@@ -64,7 +64,7 @@ export function RollingNumber({ value, direction, updating = false, className }:
   value: string
   /** which way the number moved — decides the roll; default: compares the digits */
   direction?: 'up' | 'down'
-  /** prices are refreshing: the number shows in a flat stale grey until the fresh one arrives */
+  /** prices are refreshing: the number shows in stale grey, slowly fading in and out, until the fresh one arrives */
   updating?: boolean
   className?: string
 }) {
@@ -84,7 +84,7 @@ export function RollingNumber({ value, direction, updating = false, className }:
     // Every character sits in a box of the same height and line height, side by side — a clipped digit
     // column on its own sits higher than the text beside it (its baseline is its bottom edge), which made
     // the digits look stuck halfway through a roll next to the $ , . % (fixed 2026-12-15)
-    <span className={cn('inline-flex items-start tabular-nums align-[-0.15em] transition-colors duration-500', updating && '!text-slate-500', className)} aria-label={value} style={{ lineHeight: `${DIGIT_H}em`, height: `${DIGIT_H}em` }}>
+    <span className={cn('inline-flex items-start tabular-nums align-[-0.15em] transition-colors duration-500', updating && '!text-slate-500 stale-breathe', className)} aria-label={value} style={{ lineHeight: `${DIGIT_H}em`, height: `${DIGIT_H}em` }}>
       {chars.map((ch, i) => {
         const key = chars.length - i
         return /\d/.test(ch)

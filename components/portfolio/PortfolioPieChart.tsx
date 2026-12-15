@@ -169,7 +169,7 @@ function ActiveSlice(props: unknown) {
 
 // ── Over time: the collection's value, day by day ───────────────────────────────────────────────
 
-const RANGES = [['1M', 30], ['3M', 90], ['1Y', 365], ['All', 0]] as const
+const RANGES = [['1W', 7], ['1M', 30], ['3M', 90], ['1Y', 365], ['All', 0]] as const   // 1W added 2026-12-15
 type Range = typeof RANGES[number][0]
 
 function OverTime({ games }: { games: Game[] }) {
@@ -208,7 +208,7 @@ function OverTime({ games }: { games: Game[] }) {
           <div className="text-xl font-bold text-ink tabular-nums leading-tight">{formatCurrency(last)}</div>
           <div className="text-xs font-semibold tabular-nums" style={{ color }}>
             {up ? '▲' : '▼'} {formatCurrency(Math.abs(change))} ({Math.abs(changePct).toFixed(1)}%)
-            <span className="ml-1 font-medium text-slate-500">{range === 'All' ? 'all time' : `past ${range === '1M' ? 'month' : range === '3M' ? '3 months' : 'year'}`}</span>
+            <span className="ml-1 font-medium text-slate-500">{range === 'All' ? 'all time' : `past ${range === '1W' ? 'week' : range === '1M' ? 'month' : range === '3M' ? '3 months' : 'year'}`}</span>
           </div>
         </div>
         <div className="flex gap-0.5 rounded-lg bg-slate-800/50 p-0.5">

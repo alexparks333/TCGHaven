@@ -743,7 +743,7 @@ function PriceUpdateStatus({ status, refreshing, onReplay, compact }: { status: 
     return (
       <div className={`flex items-center whitespace-nowrap text-slate-500 bg-slate-800/60 border border-slate-700/50 ${size}`} role="status">
         <RefreshCw size={icon} className="shrink-0 animate-spin" />
-        <span className="truncate">Updating prices…</span>
+        <span className="truncate stale-breathe">Updating prices…</span>
       </div>
     )
   }

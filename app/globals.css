@@ -1519,3 +1519,14 @@
 @media (prefers-reduced-motion: reduce) {
   .pedestal-float, .pedestal-spin, .pedestal-shadow { animation: none; }
 }
+
+/* Stale numbers while prices refresh (components/RollingNumber.tsx): a slow, smooth fade in and out — reads as
+   "loading" without flashing (2026-12-15) */
+@keyframes stale-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+.stale-breathe { animation: stale-breathe 2.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .stale-breathe { animation: none; }
+}
