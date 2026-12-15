@@ -34,7 +34,7 @@ export function onePieceSetGroup(s: { code?: string | null; name: string; cardCo
   return isEvent ? 'event' : 'promo'
 }
 
-/** Titles for main sets whose stored name is just their code ("Op-05") */
+/** Titles for main sets whose stored name is just their code ("Op-05" — renamed 2026-12-15; kept as a fallback) */
 export const OP_MAIN_TITLES: Record<string, string> = { OP05: 'Awakening of the New Era' }
 
 /** A tidy label for a set bubble: main sets "Romance Dawn · OP-01"; decks "ST-15 · Red Edward.Newgate" */

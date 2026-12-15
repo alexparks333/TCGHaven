@@ -156,7 +156,11 @@ Labels and order:
 
 **Build** (the pure function `buildOnePieceCatalog()` in `scripts/lib/onepiece-tcgplayer.mjs`):
 1. **Products.** `productOf()` keeps a row only if `extNumber` matches `CARD_CODE` (`/^[A-Z0-9]+-\d+$/`).
-   That drops sealed product and **DON!! cards** (TCGplayer gives DON!! the rarity "DON!!" but no number).
+   That drops sealed product. **DON!! cards** (TCGplayer's rarity "DON!!", no number) are kept since
+   2026-12-15 with a placeholder code (`productOf()` → `don: true`): each is its own `tcg-{productId}`
+   card, number `DON`, set `DON`, in the set of the box it came from (promo-group DON!!s through Needs
+   Review, under the group's set — their brackets name the art, not an event); left out of the set-code
+   vote; sorted after every other rarity (`'DON!!': 94` in `CARDEX_RARITY_ORDER`). 233 added.
    It keeps one price per finish: market, else mid. `cleanOpName()` strips the code and number tails
    from names.
 2. **Existing cards keep their product.** The link is the saved `tcgProductId`, else the product id in
@@ -340,6 +344,9 @@ lot, so big moves are normal here.
 | 2026-11-21 | PriceCharting set + name + number backup left off for One Piece | Self-check failed (13 wrong of 223) |
 | 2026-11-25 | Foil-first product that later lists Normal gets `tcg-{id}-normal`, never a second `tcg-{id}` | An id collision overwrote a card |
 | 2026-12-15 | Cardex grouped by set kind, tiny promo sets share one bubble; live set counts; codes from group names; OP05 / OP15 registry codes fixed | The Owner: "lots of cards missing" (OP-05 and OP-15 weren't in Main Sets) and "1000 mini sets" (78 one-card sets) |
+| 2026-12-15 | DON!! cards added (233) | The Owner — collectors track them; TCGplayer prices them (gold DON!!s up to ~$780) |
+| 2026-12-15 | 17 garbled set names renamed to TCGplayer's (436 cards, as set overrides — every sync keeps them; ids unchanged): "Op-05" → Awakening of the New Era, "Purple Monkey.d.luffy" → Purple Monkey.D.Luffy, "St-29: Starter Deck 29 Egghead" → Egghead… | The Owner's OK; the old apitcg source shouted names in capitals that title-casing mangled. New decks come from TCGplayer groups, already clean |
+| 2026-12-15 | Pre-release / release-event cards left where they are | OP-02–OP-12 and OP-18 have their own "Pre-Release / Release Event Cards" sets (stamped versions are separate products and prices); OP-13–OP-17's were filed into the main set when they arrived. Moving ~375 cards collectors may have logged costs more than the inconsistency, and the Cardex's "Pre-Release & Release Events" group already gathers the separate ones. New sets keep getting their own release-event set |
 
 ## 13. Where the code lives
 
