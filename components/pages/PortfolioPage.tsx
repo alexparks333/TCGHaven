@@ -251,7 +251,7 @@ export default function PortfolioPage() {
   const replayRoll = () => {
     if (demoTimer.current) clearTimeout(demoTimer.current)
     setDemoFactor(Math.random() < 0.5 ? 0.96 : 1.04)
-    demoTimer.current = setTimeout(() => setDemoFactor(null), 1600)
+    demoTimer.current = setTimeout(() => setDemoFactor(null), 2600)
   }
   const shown = demoFactor === null ? totals : {
     ...totals,
@@ -343,14 +343,14 @@ export default function PortfolioPage() {
       <div>
 
         {/* Header — stacks on phones so the update status doesn't crush the title */}
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between mb-6">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between mb-4 md:mb-6">
           {/* On desktop this row dissolves (md:contents) so Filters lands far right, after the status */}
           <div className="flex items-start justify-between gap-3 md:contents">
             <div className="min-w-0 md:mr-auto flex flex-col items-start gap-1">
               <h1 className="text-2xl font-bold text-ink">Portfolio</h1>
               {/* Phone: the update status on its own line under the title, one line high whatever it says —
-                  beside the title, the short "Checking prices…" fit but "Prices updated today 8:01 AM"
-                  wrapped below and pushed the page down (2026-12-15) */}
+                  beside the title, "Checking prices…" fit but "Prices updated today 8:01 AM" wrapped below
+                  and pushed the page down (2026-12-15) */}
               <div className="md:hidden h-5 flex items-center"><PriceUpdateStatus status={priceStatus} refreshing={pricesRefreshing || demoUpdating} onReplay={replayRoll} compact /></div>
             </div>
             {/* Opens the FilterPanel above the page (ClientWrapper) */}
@@ -735,15 +735,15 @@ export default function PortfolioPage() {
 // (failed, or overdue) so a broken sync can't go unnoticed. See lib/api/priceStatus.ts.
 function PriceUpdateStatus({ status, refreshing, onReplay, compact }: { status: PriceStatus | null; refreshing?: boolean; onReplay?: () => void; compact?: boolean }) {
   const when = status?.updatedAt ? formatUpdatedAt(status.updatedAt) : null
-  // compact: the phone's copy beside the title — smaller text, icon and padding
+  // compact: the phone's copy beside the title — smaller text, icon and padding, shorter words
   const size = compact ? 'gap-1 text-[0.625rem] rounded-md px-1.5 py-0.5' : 'gap-1.5 text-[0.6875rem] rounded-lg px-2.5 py-1.5'
   const icon = compact ? 11 : 13
   // Fresh prices on their way: the totals show the last known ones and roll to the new (2026-12-15)
   if (refreshing) {
     return (
-      <div className={`flex items-center whitespace-nowrap font-semibold text-violet-700 bg-violet-500/10 border border-violet-500/30 ${size}`} role="status">
+      <div className={`flex items-center whitespace-nowrap text-slate-500 bg-slate-800/60 border border-slate-700/50 ${size}`} role="status">
         <RefreshCw size={icon} className="shrink-0 animate-spin" />
-        <span>Updating prices…</span>
+        <span className="truncate">Updating prices…</span>
       </div>
     )
   }
@@ -762,7 +762,7 @@ function PriceUpdateStatus({ status, refreshing, onReplay, compact }: { status: 
   return (
     <button type="button" onClick={onReplay} title="Tap to replay the price update" className={`flex items-center whitespace-nowrap text-slate-400 bg-slate-800/60 border border-slate-700/50 ${size}`}>
       <Clock size={icon} className="shrink-0" />
-      <span>{status === null ? 'Checking prices…' : when ? `Prices updated ${when}` : 'Prices not synced yet'}</span>
+      <span className="truncate">{status === null ? 'Checking prices…' : when ? `Prices updated ${when}` : 'Prices not synced yet'}</span>
     </button>
   )
 }
