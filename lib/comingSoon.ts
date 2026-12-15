@@ -10,8 +10,8 @@ const IN_DEVELOPMENT: Record<DevFeature, boolean> = {
   communities: true,  // Communities: /c/… pages, the Friends page's communities, a profile's community counts
   premium: true,      // Haven Premium for sale (2026-12-10, until payments are set up): no "Buy Premium" link, no
                       // prices — /premium shows the panel and the Premium sheet never opens
-  mlp: true,          // Kayou My Little Pony (2026-12-14): built and synced, but not offered as a game (Inventory's
-                      // "+" and the Cardex) until Kayou US says yes to showing its images — docs/individualgames/mlp-kayou.md
+  mlp: false,         // Kayou My Little Pony — launched 2026-12-15 (the Owner). While true, the game isn't offered
+                      // (Inventory's "+", the Cardex bubbles) — docs/individualgames/mlp-kayou.md
 }
 
 /** The dev server shows everything (NODE_ENV is fixed when the site is built) */

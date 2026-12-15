@@ -1,6 +1,6 @@
 # Kayou My Little Pony — case study
 
-**Catalog key(s):** `mlp` — one game, two lines (the TCG and Friendship Eternal) as Cardex groups · **Status:** Live on the dev server since 2026-12-14; hidden on the live site (`lib/comingSoon.ts` `mlp`) until Kayou US OKs showing its images
+**Catalog key(s):** `mlp` — one game, two lines (the TCG and Friendship Eternal) as Cardex groups · **Status:** Live since 2026-12-15 (built 2026-12-14; `lib/comingSoon.ts` `mlp: false`)
 **Source type:** C — no TCGplayer (the first; see README "Source types")
 **Last reviewed:** 2026-12-14 (scorecard 2026-12-14)
 
@@ -12,8 +12,7 @@ cards, sets and pictures from Kayou's site — 2,905 cards in 22 sets, daily —
 PriceCharting only** (the Owner's call, 2026-12-14): 1,636 cards matched, 656 priced (22.6%). **Not yet:**
 the scanner (§10). The Owner confirmed 2026-12-14 that the images are OK to use. **Decided:** one game `mlp` rather than two (simpler for collectors — one "My
 Little Pony" in the game picker; the TCG and Friendship Eternal are separate Cardex groups; rarity
-codes that mean different things in each line show as their codes). **Still open:** who emails Kayou US
-for permission to show images, and launching (set `mlp: false`).
+codes that mean different things in each line show as their codes). **Launched** 2026-12-15 — the Owner confirmed the images are OK to use.
 
 ## 1. At a glance
 
@@ -270,6 +269,7 @@ Eternal's long codes are printed small. Revisit after launch (docs/adding-a-game
 | 2026-12-14 | Nameless records shown by code (`needsName`), not dropped | All 191 Discord!!! cards have blank names on Kayou's site |
 | 2026-12-14 | Prices from PriceCharting only, via its own matcher | The Owner's call; PriceCharting rows carry no TCGplayer id |
 | 2026-12-14 | Images OK to use (the Owner) | Licensing question settled |
+| 2026-12-15 | Launched on the live site and in the apps | The Owner's call |
 
 ## 13. Where the code lives
 
