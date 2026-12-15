@@ -303,6 +303,8 @@ export const CARDEX_RARITY_ORDER: Record<string, number> = {
   // tag them differently — see catalog-sync.mjs's downloadOnePiece() Phase 3 — not a meaningful
   // collector-value distinction), sorted alongside the other promo/special tiers.
   L: 0, C: 1, UC: 2, R: 3, SR: 4, TR: 5, SEC: 90, 'SP CARD': 91, P: 92, PR: 93,
+  // DON!! cards (added 2026-12-15) — resource cards, sorted after everything else
+  'DON!!': 94,
   // MTG: Scryfall's `rarity` field is always lowercase, distinct keys from every other game's
   // capitalized ones (no collision risk). `bonus` (Power 9 reprints, e.g. Vintage Masters) is a
   // real Scryfall value but will never actually appear in this app's synced catalog — those are

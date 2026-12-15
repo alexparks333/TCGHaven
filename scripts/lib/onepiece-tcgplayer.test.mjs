@@ -2,7 +2,7 @@
 // Every case is a real one from the 2026-11-08 source report (names, products and prices from
 // TCGplayer and apitcg, trimmed to the fields the build reads).
 import assert from 'node:assert/strict'
-import { groupCode,
+import { groupCode, productOf,
   cleanOpName, productsFromRows, buildOnePieceCatalog, linkApitcgVersions, groupSetName, promoEvent,
   productIdFromImage, finishOf, versionTier,
 } from './onepiece-tcgplayer.mjs'
@@ -232,5 +232,14 @@ assert.equal(groupCode('EB-06: East Blue'), 'EB06')
 assert.equal(groupCode('PRB02: Premium Booster -The Best- Vol. 2'), 'PRB02')
 assert.equal(groupCode('One Piece Promotion Cards'), null)
 assert.equal(groupCode('Winner Pack 2025 Vol. 1'), null)
+
+// DON!! cards (no card code) are their own cards, number "DON"
+{
+  const row = { productId: '777001', groupId: '24800', name: 'DON!! Card (Alternate Art) (Gold)', extRarity: 'DON!!', extNumber: '', subTypeName: 'Foil', marketPrice: '4.01', imageUrl: 'https://tcgplayer-cdn.tcgplayer.com/product/777001_200w.jpg', imageCount: '1' }
+  const p = productOf([row])
+  assert.equal(p.don, true)
+  assert.equal(p.price, 4.01)
+  assert.equal(productOf([{ ...row, extRarity: 'SR' }]), null, 'a card with no code that isn’t a DON!! is still left out')
+}
 
 console.log('onepiece-tcgplayer: all tests passed')

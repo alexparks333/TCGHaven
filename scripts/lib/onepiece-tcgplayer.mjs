@@ -71,9 +71,15 @@ export function versionTier(name) {
 export const PROMO_POOL = /promotion cards|release event cards|pre-?release cards|tournament cards|demo deck cards|revision pack cards|collection sets/i
 
 /** A product's rows → one product, or null for sealed product / non-cards. */
+/** TCGplayer's rarity for a DON!! card (the resource cards) — they have no card code */
+export const DON_RARITY = 'DON!!'
+
 export function productOf(rows) {
   const first = rows[0]
-  const code = String(first.extNumber ?? '').trim()
+  // DON!! cards have no printed number (2026-12-15, the Owner: add them — 233 products): a placeholder
+  // code keeps them on the same path as every other product; each is still its own card (tcg-{productId})
+  const don = String(first.extRarity ?? '').trim() === DON_RARITY && !String(first.extNumber ?? '').trim()
+  const code = don ? 'DON-0' : String(first.extNumber ?? '').trim()
   if (!CARD_CODE.test(code)) return null
   // One price per finish TCGplayer sells it in (almost always one; 20 products have Normal + Foil)
   const finishes = []
@@ -96,6 +102,7 @@ export function productOf(rows) {
     imageUrl: jpImageUrl(first),
     finishes,
     price: finishes[0]?.price ?? 0, // the product's own finish (Normal before Foil)
+    ...(don ? { don: true } : {}),
   }
 }
 
@@ -343,6 +350,8 @@ export function buildOnePieceCatalog({ apiCards, groups, productsByGroup, existi
   const setOfProduct = (p) => {
     const gName = groupNameOf(p.groupId)
     if (!/promotion cards/i.test(gName)) return setNameOfGroup.get(p.groupId)
+    // A DON!! card's brackets name its art ("(Luffy and Loki)"), not an event — the group's set
+    if (p.don) return known(groupSetName(gName))
     const event = promoEvent(p)
     if (!event) return known(groupSetName(gName))
     const t = tokens(event)
@@ -364,8 +373,8 @@ export function buildOnePieceCatalog({ apiCards, groups, productsByGroup, existi
     const named = groupCode(g.name)
     if (named) { setCodes.set(name, named); continue }
     const prefixes = new Map()
-    const list = productsByGroup.get(g.groupId) ?? []
-    for (const p of list) { const pre = p.code.split('-')[0]; prefixes.set(pre, (prefixes.get(pre) ?? 0) + 1) }
+    const list = (productsByGroup.get(g.groupId) ?? []).filter((p) => !p.don)   // DON!! cards carry no set code
+    for (const p of list) { if (p.don) continue; const pre = p.code.split('-')[0]; prefixes.set(pre, (prefixes.get(pre) ?? 0) + 1) }
     const [top] = [...prefixes].sort((a, b) => b[1] - a[1])
     setCodes.set(name, top && top[1] >= list.length * 0.8 && top[0] !== 'P' ? top[0] : null)
   }
@@ -420,8 +429,9 @@ export function buildOnePieceCatalog({ apiCards, groups, productsByGroup, existi
         || link.has(`tcg-${p.productId}`) || existing.has(`tcg-${p.productId}`)
       const id = second ? `tcg-${p.productId}-${(f.sub || 'other').toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : `tcg-${p.productId}`
       const card = {
-        id, name: second ? `${p.name} (${f.sub})` : p.name, set: p.code.split('-')[0], setName: setOfProduct(p),
-        number: p.code.match(/-(\d+)$/)[1], rarity: p.rarity, imageUrl: p.imageUrl, marketPrice: f.price,
+        id, name: second ? `${p.name} (${f.sub})` : p.name, set: p.don ? 'DON' : p.code.split('-')[0], setName: setOfProduct(p),
+        // a DON!! card shows "DON" where other cards show their number
+        number: p.don ? 'DON' : p.code.match(/-(\d+)$/)[1], rarity: p.rarity, imageUrl: p.imageUrl, marketPrice: f.price,
         tcgProductId: p.productId, tcgSubType: f.sub,
       }
       claim(id, p.productId, f.sub)
