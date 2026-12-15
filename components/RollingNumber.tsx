@@ -60,6 +60,51 @@ function DigitColumn({ digit, direction }: { digit: number; direction: 'up' | 'd
   )
 }
 
+/** The leading sign (+ / − / none) as its own rolling column (2026-12-15, the Owner: signs roll too). A
+ *  strip of [none, +, −] three times over, moved the same way as a digit; the column is as wide as its
+ *  sign and narrows to nothing when there is none, in step with the roll. */
+const SIGNS = ['', '+', '−'] as const
+function SignColumn({ sign, direction }: { sign: string; direction: 'up' | 'down' }) {
+  const idx = Math.max(0, SIGNS.indexOf(sign as typeof SIGNS[number]))
+  const strip = useRef<HTMLSpanElement>(null)
+  const box = useRef<HTMLSpanElement>(null)
+  const shown = useRef(idx)
+  const at = (row: number) => `translateY(${-row * DIGIT_H}em)`
+  const width = (i: number) => (i === 0 ? '0em' : '0.6em')
+
+  useLayoutEffect(() => {
+    const el = strip.current, b = box.current
+    const from = shown.current
+    if (!el || !b || idx === from) return
+    shown.current = idx
+    el.style.transition = 'none'
+    el.style.transform = at(3 + from)
+    if (prefersReducedMotion()) { el.style.transform = at(3 + idx); b.style.width = width(idx); return }
+    void el.offsetHeight
+    const steps = direction === 'up' ? (idx - from + 3) % 3 : -((from - idx + 3) % 3)
+    const ease = `${ROLL_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1)`
+    el.style.transition = `transform ${ease}`
+    el.style.transform = at(3 + from + steps)
+    b.style.transition = `width ${ease}`
+    b.style.width = width(idx)
+  }, [idx, direction])
+
+  return (
+    <span ref={box} aria-hidden className="relative block overflow-hidden" style={{ height: `${DIGIT_H}em`, width: width(idx) }}>
+      <span
+        ref={strip}
+        className="absolute left-0 top-0 flex flex-col"
+        style={{ transform: at(3 + idx) }}
+        onTransitionEnd={(e) => { if (e.propertyName !== 'transform') return; e.currentTarget.style.transition = 'none'; e.currentTarget.style.transform = at(3 + shown.current) }}
+      >
+        {Array.from({ length: 9 }, (_, i) => (
+          <span key={i} className="block text-center" style={{ height: `${DIGIT_H}em`, lineHeight: `${DIGIT_H}em`, width: '0.6em' }}>{SIGNS[i % 3] || '\u00a0'}</span>
+        ))}
+      </span>
+    </span>
+  )
+}
+
 export function RollingNumber({ value, direction, updating = false, className }: {
   value: string
   /** which way the number moved — decides the roll; default: compares the digits */
@@ -78,13 +123,17 @@ export function RollingNumber({ value, direction, updating = false, className }:
     prev.current = value
   }
 
+  // A leading + / − / - rolls in its own column, always there (empty when there's no sign)
+  const signMatch = /^[+\-−]/.exec(value)
+  const sign = signMatch ? (signMatch[0] === '+' ? '+' : '−') : ''
   // Right-aligned: the i-th character from the end keeps its key, so a digit column survives a change in length
-  const chars = Array.from(value)
+  const chars = Array.from(signMatch ? value.slice(1) : value)
   return (
     // Every character sits in a box of the same height and line height, side by side — a clipped digit
     // column on its own sits higher than the text beside it (its baseline is its bottom edge), which made
     // the digits look stuck halfway through a roll next to the $ , . % (fixed 2026-12-15)
     <span className={cn('inline-flex items-start tabular-nums align-[-0.15em] transition-colors duration-500', updating && '!text-slate-500 stale-breathe', className)} aria-label={value} style={{ lineHeight: `${DIGIT_H}em`, height: `${DIGIT_H}em` }}>
+      <SignColumn sign={sign} direction={dir.current} />
       {chars.map((ch, i) => {
         const key = chars.length - i
         return /\d/.test(ch)
