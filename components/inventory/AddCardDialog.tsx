@@ -66,6 +66,27 @@ function emptyForm(game: Game): CardForm {
 // Shorter names for the game tabs, so the row fits without scrolling at today's game count.
 // Shorter names where the full one crowds a game chip
 const GAME_TAB_LABELS: Partial<Record<Game, string>> = { mtg: 'Magic' }
+
+// The form's example hints, one real card per game (2026-12-16, the Owner: a Magic search said
+// "e.g. Charizard 4"). Each `search` was checked against that game's catalog search and finds its
+// card first; `name` / `number` are the same card as its catalog has them. A new game adds a line
+// (Record<Game, …> makes tsc ask for it).
+const HINTS: Record<Game, { search: string; name: string; number: string }> = {
+  pokemon:   { search: 'Charizard 4', name: 'Charizard', number: '4/102' },
+  lorcana:   { search: 'Elsa Spirit of Winter 42', name: 'Elsa - Spirit of Winter', number: '42' },
+  riftbound: { search: 'Jinx Rebel 202', name: 'Jinx - Rebel', number: '202' },
+  onepiece:  { search: 'Luffy OP01-024', name: 'Monkey.D.Luffy', number: 'OP01-024' },
+  mtg:       { search: 'Lightning Bolt 161', name: 'Lightning Bolt', number: '161' },
+  yugioh:    { search: 'Dark Magician LOB-005', name: 'Dark Magician', number: 'LOB-005' },
+  swu:       { search: 'Luke Skywalker 5', name: 'Luke Skywalker - Faithful Friend', number: '005/252' },
+  gundam:    { search: 'Gundam GD01-001', name: 'Gundam', number: 'GD01-001' },
+  fab:       { search: 'Heart of Fyendal WTR', name: 'Heart of Fyendal', number: 'WTR000' },
+  digimon:   { search: 'Agumon BT1-010', name: 'Agumon', number: 'BT1-010' },
+  palworld:  { search: 'Anubis EBP02-049', name: 'Anubis - Noble Reaper', number: 'EBP02-049' },
+  cyberpunk: { search: 'Johnny Silverhand 168', name: 'Johnny Silverhand - Rocking Renegade', number: '168' },
+  mlp:       { search: 'Twilight Sparkle SD01', name: 'Twilight Sparkle', number: 'SD01-RR01' },
+}
+const JAPANESE_HINT = { search: 'Umbreon ex 217', name: 'Umbreon ex', number: '217/187' }
 // Quick grades for a grader lib/grading.ts doesn't describe (HGA, CSG, Other)
 const QUICK_GRADES = ['10', '9.5', '9', '8.5', '8', '7']
 const quickGradesFor = (company: string) => graderOf(company)?.quick ?? QUICK_GRADES
@@ -130,6 +151,7 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
   const [foilLabel, setFoilLabel] = useState<string | undefined>(undefined)
   const japanese = form.game === 'pokemon' && form.language === 'ja'
   const langParam = japanese ? '&lang=ja' : ''
+  const hint = japanese ? JAPANESE_HINT : HINTS[form.game]
 
   const [isSaving, setIsSaving] = useState(false)
   const [dialogError, setDialogError] = useState<string | null>(null)
@@ -579,7 +601,7 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
                     selectCard(cardResults[0])
                   }
                 }}
-                placeholder={japanese ? 'Name, set or number — e.g. Umbreon ex 217' : 'Name, set or number — e.g. Charizard 4'}
+                placeholder={`Name, set or number — e.g. ${hint.search}`}
                 className="input-field pl-9 pr-9"
               />
               {(cardSearching || prefillLoading) && (
@@ -648,7 +670,7 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
               required
               value={form.name}
               onChange={(e) => setField('name', e.target.value)}
-              placeholder="e.g. Charizard ex"
+              placeholder={`e.g. ${hint.name}`}
               className="input-field"
             />
           </div>
@@ -703,7 +725,7 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
                 type="text"
                 value={form.number}
                 onChange={(e) => setField('number', e.target.value)}
-                placeholder="e.g. 006/193"
+                placeholder={`e.g. ${hint.number}`}
                 className="input-field"
               />
             </div>

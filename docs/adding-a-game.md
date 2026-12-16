@@ -389,7 +389,7 @@ without the new game. Work from this list, then **grep** (5.3) — the grep is t
 | `lib/api/catalog.ts` | `CARDEX_RARITY_ORDER` — the game's rarities in Cardex order |
 | `app/api/cardex/route.ts` | how a set's cards load for the Cardex |
 | `components/pages/CardexPage.tsx` | set grouping (`buildGroups()` — automatic grouping for the game, D8), rarity toggles, ownership matching |
-| `components/inventory/AddCardDialog.tsx` | edition/finish pickers for the game (Phase 6), foil toggle rules |
+| `components/inventory/AddCardDialog.tsx` | edition/finish pickers for the game (Phase 6), foil toggle rules; a line in `HINTS` — a real card of the game for the search / name / number hints, whose search finds it first |
 | `components/PrintingTags.tsx` | how a card's printing is labelled |
 | `components/pages/AdminCatalogPage.tsx` | sync button, raw-source lookup, set editor fields |
 | `app/api/admin/catalog/lookup/route.ts`, `…/raw-source/route.ts` | look a card up at the source |
