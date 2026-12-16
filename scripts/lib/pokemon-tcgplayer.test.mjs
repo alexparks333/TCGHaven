@@ -126,6 +126,27 @@ assert.equal(productsFromRows([row(1, 'Delta Reign Booster Box', '', '', '', { e
   assert.equal(c.get('tcg-11').marketPriceFoil, 1.5)
 }
 
+// ── Patterns filed as "Holofoil" (Prismatic Evolutions, Black Bolt) are still reverse holos: never a
+//    phantom "Holo" on a plain common (Eevee 074, 2026-12-16) ──
+{
+  const out = build({
+    ghSets: [ghSet('sv8pt5', 'Prismatic Evolutions'), ghSet('zsv10pt5', 'Black Bolt')],
+    ghCards: [ghCard('sv8pt5', 74, 'Eevee', 'Prismatic Evolutions'), ghCard('zsv10pt5', 62, 'Klang', 'Black Bolt')],
+    groups: [group(14, 'SV: Prismatic Evolutions'), group(13, 'SV: Black Bolt')],
+    rows: [
+      row(14, 'Eevee - 074/131', '074/131', '0.28', 'Normal', { productId: 20 }),
+      row(14, 'Eevee - 074/131', '074/131', '0.29', 'Reverse Holofoil', { productId: 20 }),
+      row(14, 'Eevee (Poke Ball Pattern)', '074/131', '1.33', 'Holofoil', { productId: 21 }),
+      row(13, 'Klang - 062/086', '062/086', '0.10', 'Normal', { productId: 22 }),
+      row(13, 'Klang (Poke Ball Pattern)', '062/086', '0.45', 'Holofoil', { productId: 23 }),
+    ],
+  })
+  const c = byId(out)
+  assert.deepEqual(c.get('sv8pt5-74').variantPrices, { 'unlimited:normal': 0.28, 'unlimited:reverse': 0.29 }, 'no phantom Holo')
+  assert.deepEqual(c.get('zsv10pt5-62').variantPrices, { 'unlimited:normal': 0.1, 'unlimited:reverse': 0.45 }, 'a Holofoil-filed pattern fills Reverse Holo')
+  assert.equal(c.get('tcg-21').marketPriceFoil, 1.33, 'the pattern is still its own card')
+}
+
 // ── Same number, different Pokémon: never linked (Nintendo promos #35) ──
 {
   const out = build({

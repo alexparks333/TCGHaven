@@ -488,6 +488,7 @@ Supported (`lib/scan/scanMatch.ts`, the Riftbound branch; `riftboundParts()` ind
 | 2026-11-23 | Chinese/Korean Exclusives (`CKX`) hand-added | Real cards with no English listing |
 | 2026-11-24 | Hand-added cards auto-link to TCGplayer; stagnant prices page; first set override (UNL "c" runes) | The Owner's call: hand prices hand over to live ones |
 | 2026-11-25 | A failed tcgcsv set leaves its cards unchanged (`keepIds`) | A failed download used to zero prices |
+| 2026-12-16 | Cards priced Normal **and** Foil (Commons / Uncommons) are one search row with Finish chips in Add Card, not a second "✦ Foil" row; Alt Art / Signature / Overnumbered and foil-only Rares stay single rows (`lib/printings.ts`) | The Owner: "Fix Lorcana and Riftbound" |
 
 ## 13. Where the code lives
 

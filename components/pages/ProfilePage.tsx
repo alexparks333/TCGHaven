@@ -587,7 +587,7 @@ type ShowcaseCard = Card & { copies: number; slab?: SlabInfo; printing: string; 
 function printingOf(c: Card): string {
   const parts: string[] = []
   if (c.edition && c.edition !== 'unlimited') parts.push((EDITION_LABELS as Record<string, string>)[c.edition] ?? c.edition)
-  if (c.finish && c.finish !== 'normal') parts.push((FINISH_LABELS as Record<string, string>)[c.finish] ?? c.finish)
+  if (c.finish && c.finish !== 'normal' && c.finish !== 'foil') parts.push(c.finish === 'holofoil' && c.game === 'lorcana' ? 'Holofoil' : (FINISH_LABELS as Record<string, string>)[c.finish] ?? c.finish)
   return parts.join(' ')
 }
 

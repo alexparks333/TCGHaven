@@ -302,14 +302,14 @@ export function ebaySearchUrl(card: Parameters<typeof openEbaySearch>[0]): strin
 // ── A copy's printing, in words ─────────────────────────────────────────────
 
 const PRINTING_EDITION: Record<string, string> = { '1st': '1st Edition', shadowless: 'Shadowless', limited: 'Limited Edition' }
-const PRINTING_FINISH: Record<string, string> = { holofoil: 'Holo', reverse: 'Reverse Holo', rainbow: 'Rainbow Foil', cold: 'Cold Foil' }
+const PRINTING_FINISH: Record<string, string> = { holofoil: 'Holo', reverse: 'Reverse Holo', rainbow: 'Rainbow Foil', cold: 'Cold Foil', foil: 'Foil', etched: 'Foil Etched' }
 
 /** What makes a copy a particular printing, in words — "1st Edition Holo", "Reverse Holo", "Foil";
  *  '' for a plain Unlimited / Normal copy. */
 export function printingText(card: { game?: string; edition?: string; finish?: string; isFoil?: boolean }): string {
   const parts: string[] = []
   if (card.edition && PRINTING_EDITION[card.edition]) parts.push(PRINTING_EDITION[card.edition])
-  if (card.finish) { if (PRINTING_FINISH[card.finish]) parts.push(PRINTING_FINISH[card.finish]) }
+  if (card.finish) { if (card.finish === 'holofoil' && card.game === 'lorcana') parts.push('Holofoil'); else if (PRINTING_FINISH[card.finish]) parts.push(PRINTING_FINISH[card.finish]) }
   else if (card.isFoil) parts.push(card.game === 'pokemon' ? 'Holo' : 'Foil')
   return parts.join(' ')
 }

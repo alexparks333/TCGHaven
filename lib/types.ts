@@ -54,7 +54,7 @@ export function catalogKeyFor(game: Game, language?: Language | string): Catalog
 }
 
 export type Edition = 'unlimited' | 'shadowless' | '1st' | 'limited'   // 'limited': Yu-Gi-Oh!'s Limited Edition
-export type Finish = 'normal' | 'holofoil' | 'reverse' | 'rainbow' | 'cold'   // rainbow / cold: Flesh and Blood
+export type Finish = 'normal' | 'holofoil' | 'reverse' | 'rainbow' | 'cold' | 'foil' | 'etched'   // rainbow / cold: Flesh and Blood (cold: Lorcana too); foil: Magic / Riftbound; etched: Magic
 export type Language = 'en' | 'ja'
 
 export interface SoldCard extends Card {
@@ -126,10 +126,14 @@ export const GAME_COLORS: Record<Game, string> = {
   mlp: '#a0628f',
 }
 
-/** Games whose cards come in priced printings — an edition and/or finish of the one card, kept in
- *  its `variantPrices` (scripts/lib/pokemon-variants.mjs): Pokémon (Unlimited / Shadowless / 1st
- *  Edition × Normal / Holo / Reverse Holo) and Yu-Gi-Oh! (1st Edition / Unlimited / Limited). */
-export const PRINTING_GAMES: readonly Game[] = ['pokemon', 'yugioh', 'fab']
+/** Games whose cards come in priced printings — an edition and/or finish of the one card, picked
+ *  with chips in Add Card (scripts/lib/pokemon-variants.mjs `variantPrices`; lib/printings.ts
+ *  printingsOf): Pokémon (Unlimited / Shadowless / 1st Edition × Normal / Holo / Reverse Holo),
+ *  Yu-Gi-Oh! (1st Edition / Unlimited / Limited), Flesh and Blood (1st Edition / Unlimited × Normal /
+ *  Rainbow / Cold Foil), and since 2026-12-16 Magic (Nonfoil / Foil / Foil Etched), Lorcana (Normal /
+ *  Cold Foil / Holofoil) and Riftbound (Normal / Foil) — which used to be a separate "✦ Foil" search
+ *  row. A copy saved without a printing is priced by the classic regular / foil pair, as always. */
+export const PRINTING_GAMES: readonly Game[] = ['pokemon', 'yugioh', 'fab', 'mtg', 'lorcana', 'riftbound']
 export const hasPrintings = (game: Game): boolean => PRINTING_GAMES.includes(game)
 
 /** Games served by the shared catalog engine: set list in catalog_meta/{game}, one catalog card per

@@ -10,7 +10,7 @@
 |---|---|
 | **Card list from** | Scryfall bulk data, `default_cards` (one object per paper printing) — no second source to check against |
 | **Raw price from** | Scryfall's `prices.usd` / `usd_foil` / `usd_etched` (TCGplayer market prices, refreshed by Scryfall once a day), read by our sync once a day |
-| **Printing prices** | Two fields on one card: `marketPrice` (non-foil) and `marketPriceFoil` (foil, else etched). Every art / frame / promo treatment is its own card |
+| **Printing prices** | Two fields on one card: `marketPrice` (non-foil) and `marketPriceFoil` (foil, else etched), plus `variantPrices` (Nonfoil / Foil / Foil Etched) where those can't say it — picked with Finish chips in Add Card since 2026-12-16 (`scripts/lib/mtg-printings.mjs`). Every art / frame / promo treatment is its own card |
 | **Graded prices** | PriceCharting `magic-cards`, matched by `tcgProductId` (Scryfall's `tcgplayer_id`); set + name + number backup matching is **off** for Magic (suggestions only) |
 | **Images from** | `cards.scryfall.io`, JPG, `normal` (488×680) stored; `cardImage()` swaps to `small` / `large` |
 | **Card id** | Scryfall's UUID for the printing (`c.id`), as-is |
@@ -255,11 +255,17 @@ finish).
 
 ## 11. Known gaps and ideas
 
-- **Etched price lost when a foil price exists** (~210–330 printings, e.g. Strixhaven Mystical
-  Archive, MH2 retro). Store `usd_etched` as its own field (or `variantPrices.etched`) and let a copy
-  choose etched — otherwise etched copies are mispriced.
-- **Etched-only printings never get graded prices** (879): save `tcgplayer_etched_id` as
-  `tcgProductId` when `tcgplayer_id` is empty.
+- ~~Etched price lost when a foil price exists~~ — fixed 2026-12-16: the 285 printings sold etched
+  and foil/nonfoil carry `variantPrices` (`unlimited:normal|foil|etched`) and Add Card offers Nonfoil /
+  Foil / Foil Etched chips. Copies logged before keep the classic pair's price.
+- ~~Etched-only printings never get graded prices~~ — fixed 2026-12-16: `tcgplayer_etched_id` is saved
+  as `tcgProductId` when `tcgplayer_id` is empty; the 879 are labelled `foilLabel: 'Foil Etched'`.
+- ~~Shared-number special foils priced as non-foil~~ — fixed 2026-12-16: ~1,296 Surge / Ripple / Rainbow /
+  Galaxy foils that share a collector number with the nonfoil (TCGplayer sells the foil as its own
+  product, so Scryfall has no `usd_foil`) are priced from that product on tcgcsv category 1
+  (`matchSpecialFoils`, 1,264 matched on the first run); `foilLabel` names the chip ("Ripple Foil").
+- **Treatment labels.** `promo_types`, `frame_effects` and `border_color` aren't stored, so search
+  rows can't say "Borderless" or "Surge Foil" for the many foil-only treatment cards.
 - **$0 on a missing day.** Apply `keepLastPrices()` to Magic too, as the other engines do — a Scryfall
   hiccup on one card currently zeroes its value and its history point.
 - **GitHub Actions schedule.** The main price sync left GitHub schedules on 2026-12-01 because they ran
@@ -291,6 +297,7 @@ finish).
 | 2026-11-18 | Save `tcgplayer_id` as `tcgProductId` | Lets PriceCharting graded prices match Magic |
 | 2026-11-21 | Automatic PriceCharting backup matching off for Magic | Self-check 137 wrong of 3,245 |
 | 2026-11-23 | Magic left out of stagnant prices | ~1,100 cards, mostly with no market |
+| 2026-12-16 | Finish chips (Nonfoil / Foil / Foil Etched) in Add Card; etched price kept (`variantPrices`) where a foil price exists; shared-number Surge / Ripple / Rainbow / Galaxy foils priced from tcgcsv; `tcgplayer_etched_id` read (`scripts/lib/mtg-printings.mjs`, `npm run test:mtg-printings`) | The Owner: "add the etched Magic stuff" — etched copies were priced as foil and ~1,290 special foils as non-foil (`reports/Card variants in the add card flow.md`) |
 
 ## 13. Where the code lives
 

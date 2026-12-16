@@ -13,7 +13,7 @@ import { useAuth } from '@/components/auth/AuthProvider'
 import { newCardRef, saveCard } from '@/lib/firebase/db'
 import { CONDITION_LABELS, hasPrintings, type Card, type Condition, type Edition, type Finish, type Language } from '@/lib/types'
 import {
-  EDITION_LABELS, FINISH_LABELS, editionsOf, finishesOf, defaultEdition, defaultFinish, variantPrice,
+  EDITION_LABELS, editionsOf, finishesOf, defaultEdition, defaultFinish, variantPrice, finishLabel,
 } from '@/scripts/lib/pokemon-variants.mjs'
 import type { CardSearchResult } from '@/lib/api/search'
 import type { ScannedCard } from '@/lib/scan/scanner'
@@ -277,11 +277,13 @@ export function ScanReviewDialog({ scanned, onClose }: { scanned: ScannedCard[];
               // Every printing as a button with its price: Pokémon edition × finish, else Normal / Foil
               const printings: Array<{ id: string; label: string; price: number; on: boolean; set: () => void }> = []
               if (vp) {
-                for (const ed of editionsOf(vp) as Edition[]) {
-                  for (const fin of finishesOf(vp, ed) as Finish[]) {
+                // (printings sold but not yet priced too — "no price", never hidden)
+                const unpriced = loaded?.[0]?.unpricedPrintings
+                for (const ed of editionsOf(vp, unpriced) as Edition[]) {
+                  for (const fin of finishesOf(vp, ed, unpriced) as Finish[]) {
                     printings.push({
                       id: `${ed}:${fin}`,
-                      label: [ed === 'unlimited' ? '' : EDITION_LABELS[ed], FINISH_LABELS[fin]].filter(Boolean).join(' '),
+                      label: [ed === 'unlimited' ? '' : EDITION_LABELS[ed], finishLabel(match.game, fin, loaded?.[0]?.foilLabel)].filter(Boolean).join(' '),
                       price: variantPrice(vp, { edition: ed, finish: fin, isFoil: fin !== 'normal' }),
                       on: row.edition === ed && row.finish === fin,
                       set: () => update(row.rowId, { edition: ed, finish: fin }),

@@ -37,19 +37,19 @@ export interface ScanMatch {
 }
 
 const EDITION_LABEL: Record<string, string> = { unlimited: '', shadowless: 'Shadowless', '1st': '1st Edition', limited: 'Limited Edition' }
-const FINISH_LABEL: Record<string, string> = { normal: 'Normal', holofoil: 'Holo', reverse: 'Reverse Holo', rainbow: 'Rainbow Foil', cold: 'Cold Foil' }
+const FINISH_LABEL: Record<string, string> = { normal: 'Normal', foil: 'Foil', holofoil: 'Holo', reverse: 'Reverse Holo', rainbow: 'Rainbow Foil', cold: 'Cold Foil', etched: 'Foil Etched' }
 
 function printingsOf(card: RawCard, game: Game): ScanMatch['printings'] {
   const vp = card.variantPrices
   if (vp && Object.keys(vp).length) {
-    const order = ['unlimited', 'shadowless', '1st', 'limited'], fin = ['normal', 'holofoil', 'reverse', 'rainbow', 'cold']
+    const order = ['unlimited', 'shadowless', '1st', 'limited'], fin = ['normal', 'foil', 'holofoil', 'reverse', 'rainbow', 'cold', 'etched']
     return Object.entries(vp)
       .map(([key, price]) => {
         const [edition, finish] = key.split(':')
         // Yu-Gi-Oh! has editions only (its foil is the rarity): "1st Edition" / "Unlimited" / "Limited Edition"
         const label = game === 'yugioh'
           ? (edition === 'unlimited' ? 'Unlimited' : EDITION_LABEL[edition] ?? edition)
-          : [EDITION_LABEL[edition] ?? edition, FINISH_LABEL[finish] ?? finish].filter(Boolean).join(' ')
+          : [EDITION_LABEL[edition] ?? edition, finish === 'holofoil' && game === 'lorcana' ? 'Holofoil' : finish === 'normal' && game === 'mtg' ? 'Nonfoil' : FINISH_LABEL[finish] ?? finish].filter(Boolean).join(' ')
         return { key, label, price, o: order.indexOf(edition) * 10 + fin.indexOf(finish) }
       })
       .sort((a, b) => a.o - b.o)

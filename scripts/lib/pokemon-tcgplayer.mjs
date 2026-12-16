@@ -305,6 +305,15 @@ export function matchGroupsByContent(groups, ghCards, productsByGroup, matches, 
 const nameKey = (s) => normSetName(String(s ?? '').replace(/\s*[([][^)\]]*[)\]]/g, ''))
 const hasQualifier = (name) => /[([]/.test(name)
 
+/** A ball / energy-symbol pattern reverse holo ("Eevee (Poke Ball Pattern)", "(Energy Symbol Pattern)") */
+export const isPatternProduct = (name) => /\([^)]*\bpattern\)/i.test(String(name ?? ''))
+/** A pattern row's subtype read as a reverse holo, keeping its edition ("Holofoil" → "Reverse Holofoil") */
+export const patternSubtype = (sub) => {
+  const s = String(sub ?? '').trim()
+  const ed = /^(1st edition|unlimited)\s*/i.exec(s)?.[0] ?? ''
+  return `${ed}Reverse Holofoil`.trim()
+}
+
 // Energy-type words as TCGplayer abbreviates them ("Bubbly W Energy", "Unit Energy FDY", "Fairy
 // Charm L"). The first word is left alone ("Fairy Charm …" is a card name, not a type).
 const TYPE_LETTER = { grass: 'G', fire: 'R', water: 'W', lightning: 'L', psychic: 'P', fighting: 'F', darkness: 'D', metal: 'M', fairy: 'Y', dragon: 'N', colorless: 'C' }
@@ -470,7 +479,13 @@ export function buildPokemonCatalog({ ghSets, ghCards, groups, productsByGroup, 
     // finish fills it; later ones don't overwrite it.
     for (const v of variants.sort((a, b) => a.productId - b.productId)) {
       const filled = new Set()
-      for (const r of v.rows) {
+      // A ball / energy pattern ("(Poke Ball Pattern)") is always a reverse holo, whatever subtype
+      // TCGplayer files it under — Prismatic Evolutions and Black Bolt file theirs as "Holofoil", which
+      // gave plain commons a Holo printing that doesn't exist, priced as the pattern (Eevee 074's
+      // $1.33 "Holo", 2026-12-16). Read as a reverse, it fills only a card with no plain reverse.
+      const pattern = isPatternProduct(v.name)
+      for (const r0 of v.rows) {
+        const r = pattern && r0.subTypeName ? { ...r0, subTypeName: patternSubtype(r0.subTypeName) } : r0
         const c = classifySubtype(r.subTypeName)
         const key = variantKey(c.edition, c.finish)
         if (c.weak || covered.has(key)) continue

@@ -50,6 +50,9 @@ TCGHaven/
 │       ├── pokemon-variants.mjs   ← editions × finishes: subtype classifier, variantPrices,
 │       │                             default printing (individualgames/pokemon.md) — shared with
 │       │                             lib/pricing.ts; tests: `npm run test:variants`
+│       ├── mtg-printings.mjs      ← Magic Nonfoil / Foil / Foil Etched printings, shared-number
+│       │                             special foils priced from tcgcsv (individualgames/mtg.md);
+│       │                             tests: `npm run test:mtg-printings`
 │       ├── pokemon-jp.mjs         ← Japanese catalog building blocks (individualgames/pokemon.md)
 │       ├── onepiece-tcgplayer.mjs ← One Piece: every card = a TCGplayer product (`tcgProductId`),
 │       │                             apitcg secondary; existing cards never change (individualgames/
@@ -98,6 +101,8 @@ TCGHaven/
 │   ├── store.ts                   ← Zustand store — mostly in-memory, persists a small
 │   │                                 filter/display-prefs slice to localStorage (user-data.md)
 │   ├── csv.ts                     ← parseCSVText()/parseCsvRecords() for API routes (quirk #28)
+│   ├── printings.ts               ← printingsOf(): the Edition / Finish chips a card is offered in
+│   │                                 (every PRINTING_GAMES game), edition / finish labels (CLAUDE.md rule 44)
 │   ├── utils.ts                   ← cn(), formatCurrency(), cardIdentityKey()/isFirstCopyOfCard()
 │   │                                 (inventory grouping + "Card Unlocked" detection — user-data.md),
 │   │                                 riftboundVariantFlags()/riftboundInherentFoil() (the shared

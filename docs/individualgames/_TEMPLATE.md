@@ -57,8 +57,18 @@ different things in other games.}
 
 ### Variants and printings
 {Foil / non-foil, reverse holo, editions (1st / Unlimited), alternate arts, parallels, signatures,
-serial numbers, languages — and for each: is it a separate card in our catalog, or a price on the
-same card?}
+serial numbers, stamps, patterns, languages — and for each: is it a separate card in our catalog, or a
+printing (Edition / Finish chip) on the same card? Fill the table from real tcgcsv data, not memory
+(docs/adding-a-game.md Phase 6.1):}
+
+| Version | How the source lists it (`subTypeName` row / separate product "(tag)") | Our model (chip / own card / not carried) | Priced? (source) |
+|---|---|---|---|
+| {Normal / Foil} | {subtypes on one product} | {Finish chip} | {TCGplayer} |
+| {Alt art} | {separate product "(Alternate Art)"} | {own card} | {TCGplayer} |
+
+{TCGplayer's distinct `subTypeName` values across every group, with counts; any set where it files the
+same thing differently; printings sold but never priced (shown "no price"); what collectors
+distinguish that no price source has (languages, stamps) — gaps for §11.}
 
 ## 4. How our catalog models it
 

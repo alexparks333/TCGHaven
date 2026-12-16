@@ -472,6 +472,7 @@ right, prices and rarities thin in places).
 | 2026-11-24 | PriceCharting ungraded price for stagnant cards | Cards nothing else prices |
 | 2026-11-25 | `tcg-` / `jp-` cards keep their last price; failed sources never zero prices | A missing feed row wrote $0 |
 | 2026-12-01 | Vercel Cron becomes the main scheduler, GitHub Actions the backup | GitHub ran schedules hours late |
+| 2026-12-16 | A ball / energy **pattern** product always counts as a reverse holo when it fills a printing the plain card lacks (`isPatternProduct`); printings sold but unpriced are kept as `unpricedPrintings` and offered as "no price" | Prismatic Evolutions / Black Bolt file patterns as "Holofoil": ~150 plain commons showed a Holo priced as the pattern (Eevee 074: $1.33); Base Set 1st Edition Mewtwo couldn't be logged |
 
 ## 13. Where the code lives
 

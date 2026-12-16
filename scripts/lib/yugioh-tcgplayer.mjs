@@ -12,7 +12,7 @@
 // Scope (owner, 2026-11-10): English TCG singles. Sealed products, Speed Duel and Rush Duel sets,
 // and non-English prints (German etc.) are left out.
 
-import { variantPrice, defaultEdition } from './pokemon-variants.mjs'
+import { variantPrice, defaultEdition, unpricedField } from './pokemon-variants.mjs'
 
 export const YUGIOH_CATEGORY = 2
 
@@ -87,10 +87,11 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100
 /** A product's price rows → { variantPrices, lowByKey } (market price per printing; rows without one
  *  skipped). A plain "Normal" row (no edition) never overrides a real edition row for the same key. */
 export function pricesOf(rows) {
-  const variantPrices = {}, lowByKey = {}, fromEdition = new Set()
+  const variantPrices = {}, lowByKey = {}, fromEdition = new Set(), listed = new Set()
   for (const r of rows) {
     const key = printingKeyOf(r.subTypeName)
     if (!key) continue
+    listed.add(key)
     const plain = !/^(1st edition|unlimited|limited)/i.test(String(r.subTypeName ?? '').trim())
     if (plain && fromEdition.has(key)) continue
     if (!plain) fromEdition.add(key)
@@ -99,7 +100,7 @@ export function pricesOf(rows) {
     const low = Number(r.lowPrice) || 0
     if (low > 0) lowByKey[key] = round2(low)
   }
-  return { variantPrices, lowByKey }
+  return { variantPrices, lowByKey, listed }
 }
 
 // ── Sets ─────────────────────────────────────────────────────────────────────
@@ -158,7 +159,7 @@ export function productsFromRows(rows) {
 /** One product → its catalog card (identity fields + prices) */
 export function cardFromProduct(product, group) {
   const { name, variant } = splitName(product.name)
-  const { variantPrices, lowByKey } = pricesOf(product.rows)
+  const { variantPrices, lowByKey, listed } = pricesOf(product.rows)
   const card = {
     id: `tcg-${product.productId}`,
     name,
@@ -173,7 +174,7 @@ export function cardFromProduct(product, group) {
   if (variant) card.variant = variant
   if (product.cardType) card.cardType = product.cardType
   if (product.attribute) card.attribute = product.attribute
-  Object.assign(card, priceFields(variantPrices, lowByKey))
+  Object.assign(card, priceFields(variantPrices, lowByKey), unpricedField(listed, variantPrices))
   return card
 }
 
@@ -230,6 +231,9 @@ export function buildYugiohCatalog({ groups, productsByGroup, existing = new Map
         // Today's low prices too, so the low refreshes; the last one is kept only when today has none
         card = { ...fresh, name: old.name, number: old.number, set: old.set, setName: old.setName, rarity: old.rarity,
           imageUrl: old.imageUrl || fresh.imageUrl, ...priceFields(vp, pricesOf(p.rows).lowByKey) }
+        // Sold but never priced (LOB 1st Edition Blue-Eyes): offered as "no price" in Add Card
+        const unpriced = unpricedField(pricesOf(p.rows).listed, vp)
+        if (unpriced.unpricedPrintings) card.unpricedPrintings = unpriced.unpricedPrintings; else delete card.unpricedPrintings
         if (old.variant !== undefined) card.variant = old.variant; else delete card.variant
         if (!card.lowPriceNM && old.lowPriceNM) card.lowPriceNM = old.lowPriceNM
       } else {

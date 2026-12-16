@@ -38,7 +38,8 @@
     "scanner-index": "node scripts/scanner-index.mjs",
     "stripe-setup": "node scripts/stripe-setup.mjs",
     "game-scorecard": "node scripts/game-scorecard.mjs",
-    "test:kayou-mlp": "node scripts/lib/kayou-mlp.test.mjs"
+    "test:kayou-mlp": "node scripts/lib/kayou-mlp.test.mjs",
+    "test:mtg-printings": "node scripts/lib/mtg-printings.test.mjs"
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^8.6.0",

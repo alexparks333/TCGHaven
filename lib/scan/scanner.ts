@@ -17,6 +17,7 @@ import type { OcrLine } from './scanMatch'
 import type { ScanMatch, ScanSlab } from './server'
 import type { CardSearchResult } from '../api/search'
 import { authFetch } from '../firebase/authFetch'
+import { finishLabel } from '@/scripts/lib/pokemon-variants.mjs'
 
 interface TrayOption {
   key: string      // "catalog:id" — how a pick comes back
@@ -123,10 +124,9 @@ function onlyFinish(m: ScanMatch): string {
 function printingLabel(key: string, game: Game): string {
   const [edition, finish] = key.split(':')
   const ed: Record<string, string> = { unlimited: '', shadowless: 'Shadowless', '1st': '1st Edition', limited: 'Limited Edition' }
-  const fin: Record<string, string> = { normal: 'Normal', holofoil: 'Holo', reverse: 'Reverse Holo', rainbow: 'Rainbow Foil', cold: 'Cold Foil' }
   // Yu-Gi-Oh! has editions only — its foil is the rarity
   if (game === 'yugioh') return edition === 'unlimited' ? 'Unlimited' : ed[edition] ?? edition
-  return [ed[edition] ?? edition, fin[finish] ?? finish].filter(Boolean).join(' ')
+  return [ed[edition] ?? edition, finishLabel(game, finish)].filter(Boolean).join(' ')
 }
 
 // The card sheet's "Search for another card": Add Card's own search, in every game being scanned

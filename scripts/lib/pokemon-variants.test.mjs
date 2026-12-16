@@ -141,4 +141,21 @@ assert.equal(build([]).marketPrice, 0)
   assert.equal(f.lowPriceNMFoil, 20)
 }
 
+// ── A printing sold but never priced is offered as "no price", not hidden (Base Set 1st Ed Mewtwo) ──
+{
+  const f = build([
+    { name: 'Mewtwo', subTypeName: 'Unlimited Holofoil', marketPrice: '120' },
+    { name: 'Mewtwo', subTypeName: '1st Edition Holofoil', marketPrice: '' },
+    { name: 'Mewtwo (Prerelease)', subTypeName: 'Holofoil', marketPrice: '' },
+  ])
+  assert.deepEqual(f.variantPrices, { 'unlimited:holofoil': 120 })
+  assert.deepEqual(f.unpricedPrintings, ['1st:holofoil'], 'only the card\'s own rows, never a "(…)" product')
+  assert.deepEqual(editionsOf(f.variantPrices), ['unlimited'], 'pricing helpers unchanged')
+  assert.deepEqual(editionsOf(f.variantPrices, f.unpricedPrintings), ['unlimited', '1st'])
+  assert.deepEqual(finishesOf(f.variantPrices, '1st', f.unpricedPrintings), ['holofoil'])
+  assert.equal(defaultEdition(f.variantPrices), 'unlimited', 'default stays a priced printing')
+  assert.equal(variantPrice(f.variantPrices, { edition: '1st', finish: 'holofoil' }), 0)
+  assert.equal('unpricedPrintings' in build([{ name: 'Pidgey', subTypeName: 'Normal', marketPrice: '0.2' }]), false, 'absent when none')
+}
+
 console.log('pokemon-variants: all tests passed')

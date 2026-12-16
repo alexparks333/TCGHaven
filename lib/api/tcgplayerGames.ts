@@ -26,6 +26,7 @@ export interface TcgplayerGameCard {
   lowPriceNM?: number
   lowPriceNMFoil?: number
   variantPrices?: Record<string, number>  // Flesh and Blood: "1st:rainbow" / "unlimited:cold"… → price
+  unpricedPrintings?: string[]            // printings sold but never priced (shown as "no price")
   hidden?: boolean
 }
 

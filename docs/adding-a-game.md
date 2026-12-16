@@ -427,25 +427,72 @@ account, never the owner's.
 <a id="phase-6"></a>
 ## Phase 6 — Variations: editions, finishes, alternate arts
 
-Three different things — keep them apart:
+Every game splits its versions differently, and **the source data decides the shape, not taste**
+(the 2026-12-16 study of all 13 games: `reports/Card variants in the add card flow.md`). Three
+different things — keep them apart:
 
-| Kind | Example | How it's stored |
-|---|---|---|
-| **Separate product** (own art / rarity) | Extended Art, Starlight Rare, Parallel | its **own card** (`tcg-{productId}`), `variant` field |
-| **Edition / finish of one product** (same art) | 1st Edition / Unlimited, Normal / Holo / Reverse | **`variantPrices`** on the one card: `"edition:finish" → price` |
-| **Same art, different listing** | reprints, a/b versions | separate cards; the scanner's AI groups them (Phase 8) |
+| Kind | Example | How it's stored | How Add Card shows it |
+|---|---|---|---|
+| **Separate product** (own art / rarity / stamp / pattern) | Extended Art, Starlight Rare, Parallel, Poké Ball pattern, Hyperspace, prerelease stamp | its **own card** (`tcg-{productId}`), `variant` field | its own search row |
+| **Edition / finish of one product** (same art, TCGplayer `subTypeName` rows) | 1st Edition / Unlimited, Normal / Holo / Reverse, Normal / Cold Foil / Holofoil, Nonfoil / Foil / Foil Etched | a **printing** of the one card (`variantPrices`: `"edition:finish" → price`) | **Edition / Finish chips**, each with its price |
+| **Same art, different listing** | reprints, a/b versions | separate cards; the scanner's AI groups them (Phase 8) | separate rows |
 
-- `variantPrices` keys follow Pokémon's scheme (`scripts/lib/pokemon-variants.mjs`:
-  `unlimited|shadowless|1st` × `normal|holofoil|reverse`). For a new game, either map its sub-types
-  onto these keys (e.g. Yu-Gi-Oh! "1st Edition" → `1st:normal`, "Unlimited" → `unlimited:normal`,
-  "Limited" → a new edition key) or extend `pokemon-variants.mjs`'s edition list — and its tests.
-- **Everything that shows printings must understand the keys:** `AddCardDialog` (Edition/Finish
-  pickers), `lib/pricing.ts`, `ScanReviewDialog` (finish buttons), the scanner's card sheet (Finish
-  row: `printingsOf()` in `lib/scan/server.ts` + labels), `PrintingTags`.
-- Price history: `historyNeedsVariants()` decides whether per-printing history is kept.
+### 6.1 Map the game's printings from real data — before writing code
+
+1. Download **every group** of the category (`/{cat}/{group}/ProductsAndPrices.csv`) and count the
+   distinct `subTypeName` values, and how many products carry more than one. That's the printing
+   list. TCGplayer uses few: Pokémon 7, Magic 2 (Normal / Foil), Lorcana 3 (Normal / Cold Foil /
+   Holofoil), Flesh and Blood 8, most others 2 (Normal / Foil or Holofoil).
+2. Count the bracket tags in product names (`"(Surge Foil)"`, `"(Poke Ball Pattern)"`, `"(Hyperspace)"`)
+   — those are separate products (their own cards), never printings.
+3. Watch for TCGplayer filing the **same thing two ways** across sets: SWU's foils are subtypes in its
+   first three sets and separate products later; Pokémon's ball patterns are filed "Holofoil" in
+   Prismatic Evolutions / Black Bolt but "Reverse Holofoil" in Ascended Heroes. Write a test for each.
+4. If the card data comes from elsewhere (Scryfall, lorcast), check whether **it** can price every
+   printing: Scryfall has `usd` / `usd_foil` / `usd_etched` and gives no foil price to a special foil
+   TCGplayer sells as its own product; lorcast has room for only two prices. Fill the gap from tcgcsv.
+5. Record all of it in the case study's "Variants and printings" table (`_TEMPLATE.md` §3).
+
+### 6.2 Model printings with the shared keys
+
+- `variantPrices` keys follow one scheme (`scripts/lib/pokemon-variants.mjs` `EDITIONS` ×
+  `FINISHES`): editions `unlimited | shadowless | 1st | limited`, finishes `normal | foil | holofoil |
+  reverse | rainbow | cold | etched`. Map the game's subtypes onto these (Yu-Gi-Oh! "1st Edition" →
+  `1st:normal`; Lorcana "Cold Foil" → `unlimited:cold`; Magic "Foil Etched" → `unlimited:etched`), or
+  add a key to `EDITIONS` / `FINISHES` / `FINISH_LABELS` — and its tests. A game-specific name for a
+  shared key goes in `finishLabel()` (Magic "Nonfoil", Lorcana "Holofoil").
+- **Sold but not priced is not "doesn't exist".** A printing with a row but no market price goes in
+  `unpricedPrintings` (`unpricedField()`), so Add Card shows it as "no price" and it can still be
+  logged (LOB 1st Edition Blue-Eyes, Base Set 1st Edition Mewtwo were impossible to log before).
+  Never borrow another printing's price for it.
+- **Only the card's own rows mark a printing as existing.** A "(…)" variant product must never fill a
+  printing the plain card isn't sold in (the phantom "Holo" on plain Prismatic commons, 2026-12-16).
+- **Keep the classic pair** (`marketPrice` = default printing, `marketPriceFoil` = its usual foil):
+  every copy saved without a printing is priced by it, so changing what it means re-prices people's
+  collections. Store `variantPrices` only where the pair can't say it, and derive the rest
+  (`lib/printings.ts printingsOf()` does both — add the game there).
+- Add the game to `PRINTING_GAMES` (`lib/types.ts`) once it has a choice of printings. A single-finish
+  card gets no chips (`printingsOf()` returns null) — its search row says what it is.
+- **Everything that shows or prices printings must understand the keys:** `lib/printings.ts`
+  (`printingsOf`, `orderFinishes`, `editionLabel`), `lib/api/search.ts` (one row per card, with its
+  printings), `AddCardDialog` (Edition / Finish chips), `lib/pricing.ts`, the game's price route
+  (`app/api/prices/{game}` — pass `edition` and `finish`) and `PriceAutoUpdater`'s payload,
+  `ScanReviewDialog`, the scanner's card sheet (`printingsOf()` in `lib/scan/server.ts` + labels in
+  `lib/scan/scanner.ts`), `PrintingTags` / `printingText()`, `ProfilePage`'s tile label,
+  `scripts/check-collection.mjs`'s copy of the pricing rule.
+- Price history: `historyNeedsVariants()` decides whether per-printing history is kept — extend it
+  when a printing can't be read off the classic pair.
+
+### 6.3 Before any change to an existing game's printings
+
+Read-only first: count the logged copies the change touches (`shared_cardex/*` — the
+`check-collection.mjs` approach) and show the owner. A copy saved without a printing must price
+exactly as before; only a correction the owner agreed to may move a price.
 
 **Gate 6:** a card with several printings shows each with its own price in Add Card, the scanner's
-card sheet and the review screen; the saved card carries the printing.
+card sheet and the review screen (an unpriced printing as "no price"); the saved card carries the
+printing; its price route and Portfolio price it as that printing; a copy saved without one prices
+exactly as before.
 
 ---
 

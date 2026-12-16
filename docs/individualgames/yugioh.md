@@ -340,6 +340,7 @@ Supported (`lib/scan/scanMatch.ts`):
 | 2026-11-19 | PriceCharting edition versions kept per card | A 1st Edition slab showed the Unlimited/raw price before |
 | 2026-11-21 | Set + name + number backup matching on for Yu-Gi-Oh! | Self-check 0 wrong of 102 |
 | 2026-11-25 | Low prices refresh daily, last kept only when today has none (commit a4f0bed) | The old low price never refreshed |
+| 2026-12-16 | Editions sold but never priced (`unpricedPrintings`) are offered in Add Card as "no price" | LOB 1st Edition Blue-Eyes (listed, no sales) couldn't be logged as 1st Edition |
 
 ## 13. Where the code lives
 

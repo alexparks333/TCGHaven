@@ -20,6 +20,7 @@ export interface YugiohCard {
   marketPrice?: number
   lowPriceNM?: number
   variantPrices?: Record<string, number>  // "1st:normal" / "unlimited:normal" / "limited:normal" → price
+  unpricedPrintings?: string[]            // printings sold but never priced (shown as "no price")
   hidden?: boolean
 }
 

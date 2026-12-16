@@ -34,6 +34,8 @@ assert.deepEqual(pricesOf([{ subTypeName: '1st Edition', marketPrice: 0.15, lowP
 assert.deepEqual(pricesOf([{ subTypeName: 'Unlimited', marketPrice: 3 }, { subTypeName: 'Normal', marketPrice: 9 }]).variantPrices, { 'unlimited:normal': 3 },
   'a plain Normal row never overrides a real edition row')
 assert.deepEqual(pricesOf([{ subTypeName: '1st Edition', marketPrice: null }]).variantPrices, {}, 'no price → no printing price (kept from before on sync)')
+// LOB Blue-Eyes: 1st Edition listed but never sold → offered as "no price" (unpricedPrintings)
+assert.deepEqual([...pricesOf([{ subTypeName: 'Unlimited', marketPrice: 118.91 }, { subTypeName: '1st Edition', marketPrice: null }]).listed].sort(), ['1st:normal', 'unlimited:normal'])
 
 // ── Cardex groups by set name ──
 assert.equal(setTypeOf('Magnificent Maestros'), 'booster')

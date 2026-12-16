@@ -16,6 +16,7 @@ export interface PokemonCard {
   id: string
   name: string
   variantPrices?: Record<string, number>  // every edition × finish — scripts/lib/pokemon-variants.mjs
+  unpricedPrintings?: string[]            // printings sold but never priced (shown as "no price")
   set: { id: string; name: string }
   number: string
   rarity?: string
@@ -56,6 +57,7 @@ interface CatalogCard {
   lowPriceNM: number
   lowPriceNMFoil: number
   variantPrices?: Record<string, number>
+  unpricedPrintings?: string[]
   hidden?: boolean
 }
 
@@ -75,6 +77,7 @@ export async function searchPokemonCards(query: string, onlyId?: string, languag
         number: c.number,
         rarity: c.rarity,
         variantPrices: c.variantPrices,
+        unpricedPrintings: c.unpricedPrintings,
         images: { small: c.imageUrl, large: c.imageUrl },
         // Carry prices from the catalog into the search result
         tcgplayer: {

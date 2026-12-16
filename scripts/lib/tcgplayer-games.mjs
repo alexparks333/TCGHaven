@@ -17,7 +17,7 @@
 //
 // Scope (owner, 2026-11-10): English singles from each game's TCGplayer category.
 
-import { variantPrice, defaultEdition } from './pokemon-variants.mjs'
+import { variantPrice, defaultEdition, unpricedField } from './pokemon-variants.mjs'
 import { MLP_SET_TYPE_LABELS } from './kayou-mlp.mjs'
 
 // ── The games ────────────────────────────────────────────────────────────────
@@ -236,8 +236,8 @@ export function isFoilSubtype(subTypeName) {
 export function priceFieldsOf(game, rows) {
   const cfg = cfgOf(game)
   if (cfg.priceModel === 'printings') {
-    const { variantPrices, lowByKey } = printingPricesOf(rows)
-    return printingFields(variantPrices, lowByKey)
+    const { variantPrices, lowByKey, listed } = printingPricesOf(rows)
+    return { ...printingFields(variantPrices, lowByKey), ...unpricedField(listed, variantPrices) }
   }
   const out = { marketPrice: 0, marketPriceFoil: 0, lowPriceNM: 0, lowPriceNMFoil: 0 }
   for (const r of rows) {
@@ -251,16 +251,17 @@ export function priceFieldsOf(game, rows) {
 
 /** Flesh and Blood price rows → { variantPrices, lowByKey } (market and low price per printing) */
 export function printingPricesOf(rows = []) {
-  const variantPrices = {}, lowByKey = {}
+  const variantPrices = {}, lowByKey = {}, listed = new Set()
   for (const r of rows) {
     const key = printingKeyOf(r.subTypeName)
     if (!key) continue
+    listed.add(key)   // sold in this printing, priced or not (unpricedPrintings)
     const market = Number(r.marketPrice) || 0
     if (market > 0) variantPrices[key] = round2(market)
     const low = Number(r.lowPrice) || 0
     if (low > 0) lowByKey[key] = round2(low)
   }
-  return { variantPrices, lowByKey }
+  return { variantPrices, lowByKey, listed }
 }
 
 /** variantPrices + the classic fields for the default printing (Flesh and Blood) */

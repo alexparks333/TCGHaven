@@ -14,6 +14,8 @@ export interface LorcanaCard {
   set: { id: string; name: string; code: string }
   image_uris?: { digital?: { small?: string; normal?: string; large?: string } }
   prices?: { usd?: number; usd_foil?: number | null }
+  /** Normal / Cold Foil / Holofoil, only on cards TCGplayer prices a Holofoil for (the Lorcana sync) */
+  variantPrices?: Record<string, number>
 }
 
 export interface LorcanaSet {
@@ -37,6 +39,7 @@ interface LorcanaCatalogCard {
   imageUrl: string
   marketPrice: number
   marketPriceFoil: number
+  variantPrices?: Record<string, number>
   hidden?: boolean
 }
 
@@ -58,6 +61,7 @@ export async function searchLorcanaCards(query: string, onlyId?: string): Promis
           set: { id: '', code: c.set, name: c.setName },
           image_uris: { digital: { small: c.imageUrl } },
           prices: { usd: c.marketPrice, usd_foil: c.marketPriceFoil },
+          ...(c.variantPrices && { variantPrices: c.variantPrices }),
         }
       })
   }

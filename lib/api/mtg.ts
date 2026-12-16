@@ -27,6 +27,11 @@ export interface MtgCard {
   imageUrl?: string
   marketPrice?: number
   marketPriceFoil?: number
+  // Only where the pair above can't say it (scripts/lib/mtg-printings.mjs): Foil Etched beside
+  // Foil / Nonfoil, a shared-number special foil; foilLabel names an etched-only or special foil
+  variantPrices?: Record<string, number>
+  unpricedPrintings?: string[]
+  foilLabel?: string
   hidden?: boolean
 }
 

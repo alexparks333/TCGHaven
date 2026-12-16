@@ -32,12 +32,13 @@ const CHECK_EVERY_MS = 15 * 60 * 1000
 const PRICE_ROUTES: Record<Game, { url: string; payload: (c: Card) => object }> = {
   // edition/finish pick the exact printing; language 'ja' prices from the Japanese catalog
   pokemon:   { url: '/api/prices/pokemon',   payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil, edition: c.edition, finish: c.finish, language: c.language }) },
-  lorcana:   { url: '/api/prices/lorcana',   payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil }) },
-  riftbound: { url: '/api/prices/riftbound', payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil }) },
+  lorcana:   { url: '/api/prices/lorcana',   payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil, edition: c.edition, finish: c.finish }) },
+  riftbound: { url: '/api/prices/riftbound', payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil, edition: c.edition, finish: c.finish }) },
+  // (Lorcana / Riftbound / Magic: finish picks the exact printing — Cold Foil / Holofoil / Foil Etched)
   // No isFoil — a One Piece "Parallel" print is its own catalog id, not a foil toggle of the
   // base card (see app/api/prices/onepiece/route.ts).
   onepiece:  { url: '/api/prices/onepiece',  payload: (c) => ({ id: c.id, apiId: c.apiId }) },
-  mtg:       { url: '/api/prices/mtg',       payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil }) },
+  mtg:       { url: '/api/prices/mtg',       payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil, edition: c.edition, finish: c.finish }) },
   // edition picks the exact printing (1st Edition / Unlimited / Limited)
   yugioh:    { url: '/api/prices/yugioh',    payload: (c) => ({ id: c.id, apiId: c.apiId, isFoil: c.isFoil, edition: c.edition, finish: c.finish }) },
   // The TCGplayer-sourced games (lib/api/tcgplayerGameRoutes.ts); Flesh and Blood uses edition + finish

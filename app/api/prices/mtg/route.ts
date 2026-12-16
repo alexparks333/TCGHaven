@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { loadCatalogMap } from '@/lib/api/catalog'
 import { copyPrice, gradingOf } from '@/lib/pricing'
+import type { Edition, Finish } from '@/lib/types'
 import { gradedFor, withGraded, noteGradedSource, priceReply, type GradingInput, type GradedSource } from '@/lib/api/gradedPrices'
 
 export const dynamic = 'force-dynamic'
@@ -9,12 +10,15 @@ interface CardInput extends GradingInput {
   id: string
   apiId: string
   isFoil: boolean
+  edition?: Edition   // a printing picked in Add Card (lib/printings.ts) — always 'unlimited' here
+  finish?: Finish     // Magic Nonfoil / Foil / Foil Etched; Lorcana Normal / Cold Foil / Holofoil; Riftbound Normal / Foil
 }
 
 interface CatalogCard {
   id: string
   marketPrice: number
   marketPriceFoil: number
+  variantPrices?: Record<string, number>
 }
 
 // Reads prices straight from the catalog (kept fresh by the 6-hourly cron — see CLAUDE.md "Price
@@ -36,7 +40,7 @@ export async function POST(req: NextRequest) {
     const raw = card.apiId ? byId.get(card.apiId) : undefined
     if (!raw) continue
     const cat = withGraded(raw, graded)
-    const choice = { isFoil: card.isFoil, grading: gradingOf(card), condition: card.condition }
+    const choice = { isFoil: card.isFoil, edition: card.edition, finish: card.finish, grading: gradingOf(card), condition: card.condition }
     const price = copyPrice('mtg', cat, choice)
     if (price > 0) results[card.id] = price
     noteGradedSource(sources, card.id, 'mtg', cat, choice, graded)

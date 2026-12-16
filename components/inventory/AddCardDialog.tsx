@@ -9,8 +9,9 @@ import { newCardRef, saveCard, editCard as editCardInFirestore } from '@/lib/fir
 import { CONDITION_LABELS, GAME_LABELS, GAME_COLORS, hasPrintings, type Game, type Card, type Condition, type Edition, type Finish, type Language } from '@/lib/types'
 import { conditionPrice } from '@/lib/pricing'
 import {
-  EDITION_LABELS, FINISH_LABELS, editionsOf, finishesOf, defaultEdition, defaultFinish, variantPrice,
+  editionsOf, finishesOf, defaultEdition, defaultFinish, variantPrice, finishLabel,
 } from '@/scripts/lib/pokemon-variants.mjs'
+import { orderFinishes, editionLabel } from '@/lib/printings'
 import type { CardSearchResult, SetOption } from '@/lib/api/search'
 import { cn, localDateString, isFirstCopyOfCard, printingText, nameWithPrinting, formatCurrency } from '@/lib/utils'
 import { useScrollLock } from '@/lib/useScrollLock'
@@ -123,6 +124,10 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
   // Edition / Finish pickers and the shown market price. null = no per-printing prices (other
   // games, manual entry, a backup-priced card): the classic regular / foil pair applies instead.
   const [variantPrices, setVariantPrices] = useState<Record<string, number> | null>(null)
+  // …the printings it's sold in that have no price yet (offered as "no price", not hidden), and a
+  // Magic special foil's own name for its Foil chip ("Surge Foil") — lib/printings.ts
+  const [unpriced, setUnpriced] = useState<string[]>([])
+  const [foilLabel, setFoilLabel] = useState<string | undefined>(undefined)
   const japanese = form.game === 'pokemon' && form.language === 'ja'
   const langParam = japanese ? '&lang=ja' : ''
 
@@ -196,18 +201,21 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Editing a Pokémon card picked from the catalog: load its printing prices so the Edition /
-  // Finish pickers work (the form itself keeps the card's saved values).
+  // Editing a card of a printing game picked from the catalog: load its printing prices so the
+  // Edition / Finish pickers work (the form itself keeps the card's saved values).
   useEffect(() => {
-    if (!editCard || editCard.game !== 'pokemon' || !editCard.apiId) return
+    if (!editCard || !hasPrintings(editCard.game) || !editCard.apiId) return
     let stale = false
-    fetch(`/api/cards/search?game=pokemon&id=${encodeURIComponent(editCard.apiId)}&q=${encodeURIComponent(editCard.name)}${editCard.language === 'ja' ? '&lang=ja' : ''}`)
+    fetch(`/api/cards/search?game=${editCard.game}&id=${encodeURIComponent(editCard.apiId)}&q=${encodeURIComponent(editCard.name)}${editCard.language === 'ja' ? '&lang=ja' : ''}`)
       .then((r) => (r.ok ? r.json() : []))
       .catch(() => [])
       .then((rows: CardSearchResult[]) => {
-        const vp = rows[0]?.variantPrices
-        if (stale || !vp || !Object.keys(vp).length) return
+        const row = rows.find((r) => r.variantPrices && Object.keys(r.variantPrices).length)
+        const vp = row?.variantPrices
+        if (stale || !vp) return
         setVariantPrices(vp)
+        setUnpriced(row?.unpricedPrintings ?? [])
+        setFoilLabel(row?.foilLabel)
         // A card saved before editions existed: show the printing it's actually priced as.
         setForm((f) => {
           const edition = (f.edition ?? defaultEdition(vp)) as Edition
@@ -289,6 +297,8 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
     setMarketPrices({ regular, foil })
     const vp = result.variantPrices && Object.keys(result.variantPrices).length ? result.variantPrices : null
     setVariantPrices(vp)
+    setUnpriced(vp ? result.unpricedPrintings ?? [] : [])
+    setFoilLabel(result.foilLabel)
     // Start on the printing most copies are (Unlimited; Normal unless the card only comes foil).
     const edition = vp ? (defaultEdition(vp) as Edition) : undefined
     const finish = vp && edition ? (defaultFinish(vp, edition, result.isFoil) as Finish) : undefined
@@ -341,7 +351,11 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
   function pickEdition(edition: Edition) {
     if (!variantPrices) return
     setForm((f) => {
-      const finish = (f.finish && finishesOf(variantPrices, edition).includes(f.finish) ? f.finish : defaultFinish(variantPrices, edition, f.isFoil)) as Finish
+      // Keep the finish when this edition has it; else its usual one — an edition sold but never
+      // priced (LOB 1st Edition) has no priced finish, so take the first it's sold in
+      const sold = finishesOf(variantPrices, edition, unpriced)
+      const finish = (f.finish && sold.includes(f.finish) ? f.finish
+        : finishesOf(variantPrices, edition).length ? defaultFinish(variantPrices, edition, f.isFoil) : sold[0] ?? 'normal') as Finish
       return { ...f, edition, finish, isFoil: finish !== 'normal' }
     })
   }
@@ -782,14 +796,16 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
             </div>
           </div>
 
-          {/* Pokémon cards picked from the catalog choose an exact printing instead: Edition (only
-              for cards TCGplayer prices in more than one — WotC-era sets, early Japanese sets) and
-              Finish (Normal / Holo / Reverse Holo — only the ones that card actually comes in). */}
+          {/* Cards of a printing game picked from the catalog choose an exact printing: Edition (only
+              for cards sold in more than one — WotC-era Pokémon, Yu-Gi-Oh!, Flesh and Blood) and
+              Finish (Pokémon Normal / Holo / Reverse Holo, Magic Nonfoil / Foil / Foil Etched,
+              Lorcana Normal / Cold Foil / Holofoil, Riftbound Normal / Foil… — only the ones that
+              card comes in). A printing sold but never priced shows "no price" instead of hiding. */}
           {hasPrintings(form.game) && variantPrices && (() => {
             const vp = variantPrices
             const edition = (form.edition ?? defaultEdition(vp)) as Edition
-            const editions = editionsOf(vp) as Edition[]
-            const finishes = finishesOf(vp, edition) as Finish[]
+            const editions = editionsOf(vp, unpriced) as Edition[]
+            const finishes = orderFinishes(form.game, finishesOf(vp, edition, unpriced) as Finish[])
             const priceTag = (p: number) => p > 0 ? <span className="block text-[0.625rem] opacity-80">{formatCurrency(p)}</span> : <span className="block text-[0.625rem] opacity-60">no price</span>
             const chip = (active: boolean) => cn(
               'flex-1 py-1.5 px-2 rounded-lg text-xs font-medium transition-all border leading-tight',
@@ -802,10 +818,10 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
                     <label className="field-label">Edition</label>
                     <div className="flex gap-1.5">
                       {editions.map((e) => {
-                        const f = form.finish && finishesOf(vp, e).includes(form.finish) ? form.finish : undefined
+                        const f = form.finish && finishesOf(vp, e, unpriced).includes(form.finish) ? form.finish : undefined
                         return (
                           <button key={e} type="button" onClick={() => pickEdition(e)} className={chip(e === edition)}>
-                            {EDITION_LABELS[e]}
+                            {editionLabel(form.game, e, form.set)}
                             {priceTag(variantPrice(vp, { edition: e, finish: f }))}
                           </button>
                         )
@@ -819,7 +835,7 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
                     <div className="flex gap-1.5">
                       {finishes.map((f) => (
                         <button key={f} type="button" onClick={() => pickFinish(f)} className={chip(f === form.finish)}>
-                          {FINISH_LABELS[f]}
+                          {finishLabel(form.game, f, foilLabel)}
                           {priceTag(variantPrice(vp, { edition, finish: f }))}
                         </button>
                       ))}
@@ -830,9 +846,9 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
             )
           })()}
 
-          {/* No Foil checkbox for any game (owner, 2026-11-10): a foil copy is picked from the search —
-              its own "✦ Foil" / "✦ Holo" row, or the version's own card (Hyperspace Foil, a parallel) —
-              and printing games use the pickers above. A saved card's isFoil is kept as is. */}
+          {/* No Foil checkbox for any game (owner, 2026-11-10): printing games pick the finish with the
+              chips above; the others pick a foil from the search — its own "✦ Foil" row, or the
+              version's own card (Hyperspace Foil, a parallel). A saved card's isFoil is kept as is. */}
 
           {/* No Nexus Night toggle either: Nexus Night promos are their own catalog cards. A saved
               card's nexus flag is kept as is. */}
@@ -1077,7 +1093,7 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
                 {hasPrintings(form.game) && (japanese || (variantPrices && (form.edition !== 'unlimited' || form.finish === 'reverse'))) && (
                   <div className="mt-1 flex flex-wrap gap-1">
                     {variantPrices && form.edition && form.edition !== 'unlimited' && (
-                      <span className="text-[0.625rem] font-bold uppercase text-amber-700 border border-amber-400 rounded px-1 py-0.5">{EDITION_LABELS[form.edition]}</span>
+                      <span className="text-[0.625rem] font-bold uppercase text-amber-700 border border-amber-400 rounded px-1 py-0.5">{editionLabel(form.game, form.edition, form.set)}</span>
                     )}
                     {variantPrices && form.finish === 'reverse' && (
                       <span className="text-[0.625rem] font-bold uppercase text-violet-600 border border-violet-300 rounded px-1 py-0.5">Reverse Holo</span>

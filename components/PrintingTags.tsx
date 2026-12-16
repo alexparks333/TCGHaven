@@ -21,7 +21,8 @@ export function printingType(card: Pick<Card, 'finish' | 'isFoil'>): string {
   if (card.finish === 'reverse') return 'Reverse Holo'
   if (card.finish === 'rainbow') return 'Rainbow Foil'
   if (card.finish === 'cold') return 'Cold Foil'
-  if (card.finish === 'holofoil' || (!card.finish && card.isFoil)) return 'Foil'
+  if (card.finish === 'etched') return 'Foil Etched'   // Magic
+  if (card.finish === 'holofoil' || card.finish === 'foil' || (!card.finish && card.isFoil)) return 'Foil'
   return 'Regular'
 }
 
@@ -29,7 +30,7 @@ export function printingType(card: Pick<Card, 'finish' | 'isFoil'>): string {
  *  old tag (Reverse Holo violet, Cold Foil sky) and plain Foil gold, so they stand out. */
 export function printingTypeTone(type: string): string {
   if (type === 'Reverse Holo' || type === 'Rainbow Foil') return 'text-violet-600 font-semibold'
-  if (type === 'Cold Foil') return 'text-sky-700 font-semibold'
+  if (type === 'Cold Foil' || type === 'Foil Etched') return 'text-sky-700 font-semibold'
   if (type === 'Foil') return 'text-amber-700 font-semibold'
   return 'text-slate-300'
 }
@@ -45,6 +46,8 @@ export function PrintingTags({ card, className = '', finishClassName = '' }: { c
   // Flesh and Blood's foils (its editions use the 1st Ed tag above)
   if (card.finish === 'rainbow') tags.push({ label: 'Rainbow Foil', tone: 'bg-violet-500/15 text-violet-600 border-violet-500/30', finish: true })
   if (card.finish === 'cold') tags.push({ label: 'Cold Foil', tone: 'bg-sky-500/15 text-sky-700 border-sky-500/30', finish: true })
+  // Magic's Foil Etched (2026-12-16)
+  if (card.finish === 'etched') tags.push({ label: 'Foil Etched', tone: 'bg-sky-500/15 text-sky-700 border-sky-500/30', finish: true })
   if (!tags.length) return null
   return (
     <>

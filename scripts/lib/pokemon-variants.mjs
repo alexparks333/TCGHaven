@@ -13,10 +13,20 @@
 
 // also the default-edition order. 'limited' is Yu-Gi-Oh!'s Limited Edition (yugioh-tcgplayer.mjs)
 export const EDITIONS = ['unlimited', 'shadowless', '1st', 'limited']
-export const FINISHES = ['normal', 'holofoil', 'reverse', 'rainbow', 'cold']   // rainbow / cold: Flesh and Blood
+// rainbow / cold: Flesh and Blood (cold: Lorcana's Cold Foil too); foil: Magic / Riftbound; etched: Magic
+export const FINISHES = ['normal', 'foil', 'holofoil', 'reverse', 'rainbow', 'cold', 'etched']
 
 export const EDITION_LABELS = { unlimited: 'Unlimited', shadowless: 'Shadowless', '1st': '1st Edition', limited: 'Limited Edition' }
-export const FINISH_LABELS = { normal: 'Normal', holofoil: 'Holo', reverse: 'Reverse Holo', rainbow: 'Rainbow Foil', cold: 'Cold Foil' }
+export const FINISH_LABELS = { normal: 'Normal', foil: 'Foil', holofoil: 'Holo', reverse: 'Reverse Holo', rainbow: 'Rainbow Foil', cold: 'Cold Foil', etched: 'Foil Etched' }
+
+/** A finish's name in one game: Magic's plain copy is "Nonfoil", Lorcana's holofoil is "Holofoil";
+ *  a Magic special foil's own name ("Surge Foil") when the card has one (`foilLabel`) */
+export function finishLabel(game, finish, foilLabel) {
+  if (finish === 'normal' && game === 'mtg') return 'Nonfoil'
+  if (finish === 'holofoil' && game === 'lorcana') return 'Holofoil'
+  if (finish === 'foil' && foilLabel && foilLabel !== 'Foil Etched') return foilLabel
+  return FINISH_LABELS[finish] ?? finish
+}
 
 export function variantKey(edition, finish) {
   return `${edition}:${finish}`
@@ -56,7 +66,7 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100
  * printing, a "(...)" variant row never overwrites it.
  */
 export function newPriceEntry() {
-  return { market: {}, low: {}, plain: new Set(), weak: { market: 0, low: 0 } }
+  return { market: {}, low: {}, plain: new Set(), exists: new Set(), weak: { market: 0, low: 0 } }
 }
 
 // A bare number in brackets TCGplayer adds to tell same-named cards apart ("Pikachu (1)",
@@ -75,6 +85,9 @@ export function addPriceRow(entry, row, opts = {}) {
   }
   const key = variantKey(v.edition, v.finish)
   const isVariantProduct = /\(/.test(String(row.name ?? '').replace(NUMBER_TAG, ''))
+  // A printing the card itself is sold in, priced or not (Base Set 1st Edition Mewtwo has a row but
+  // no sales) — shown in Add Card as "no price" rather than hidden (unpricedOf)
+  if (!isVariantProduct) entry.exists.add(key)
   if (isVariantProduct && entry.plain.has(key)) return
   if (!isVariantProduct && price > 0) entry.plain.add(key)
   if (price > 0) entry.market[key] = price
@@ -89,16 +102,41 @@ export function entryVariantPrices(entry) {
   return out
 }
 
-/** @param {Record<string, number> | undefined} vp @returns {string[]} */
-export function editionsOf(vp) {
-  if (!vp) return []
-  return EDITIONS.filter((e) => FINISHES.some((f) => (vp[variantKey(e, f)] ?? 0) > 0))
+/**
+ * The printings a card is sold in that have no market price yet, sorted — stored on the catalog card
+ * as `unpricedPrintings` (only when there are some) so Add Card can offer them as "no price" instead
+ * of hiding them (2026-12-16: LOB 1st Edition Blue-Eyes, Base Set 1st Edition Mewtwo couldn't be
+ * logged). Never a price: a copy of one is worth $0 until TCGplayer has a sale.
+ * @param {Iterable<string>} keys every printing the card's own rows list
+ * @param {Record<string, number> | undefined} vp its priced printings
+ * @returns {string[]}
+ */
+export function unpricedOf(keys, vp) {
+  return [...new Set(keys)].filter((k) => !((vp?.[k] ?? 0) > 0)).sort()
 }
 
-/** @param {Record<string, number> | undefined} vp @param {string} edition @returns {string[]} */
-export function finishesOf(vp, edition) {
+/** `{ unpricedPrintings }` when there are any, else nothing — spread into a catalog card */
+export function unpricedField(keys, vp) {
+  const u = unpricedOf(keys, vp)
+  return u.length ? { unpricedPrintings: u } : {}
+}
+
+/** Is this printing on offer: priced, or listed as sold-but-unpriced */
+const offered = (vp, unpriced, key) => (vp?.[key] ?? 0) > 0 || (unpriced?.includes(key) ?? false)
+
+/**
+ * Editions with a price — or, given the card's `unpricedPrintings`, every edition it's sold in.
+ * @param {Record<string, number> | undefined} vp @param {string[]} [unpriced] @returns {string[]}
+ */
+export function editionsOf(vp, unpriced) {
   if (!vp) return []
-  return FINISHES.filter((f) => (vp[variantKey(edition, f)] ?? 0) > 0)
+  return EDITIONS.filter((e) => FINISHES.some((f) => offered(vp, unpriced, variantKey(e, f))))
+}
+
+/** @param {Record<string, number> | undefined} vp @param {string} edition @param {string[]} [unpriced] @returns {string[]} */
+export function finishesOf(vp, edition, unpriced) {
+  if (!vp) return []
+  return FINISHES.filter((f) => offered(vp, unpriced, variantKey(edition, f)))
 }
 
 /**
@@ -115,7 +153,9 @@ export function defaultEdition(vp) {
  * @returns {string}
  */
 export function defaultFinish(vp, edition, isFoil = false) {
-  const order = isFoil ? ['holofoil', 'rainbow', 'cold', 'reverse', 'normal'] : ['normal', 'holofoil', 'rainbow', 'cold', 'reverse']
+  // A foil copy: the game's usual foil first (Lorcana's Cold Foil before its rarer Holofoil, Magic's
+  // Foil before Foil Etched) — the one its classic foil price is
+  const order = isFoil ? ['foil', 'rainbow', 'cold', 'holofoil', 'etched', 'reverse', 'normal'] : ['normal', 'holofoil', 'foil', 'rainbow', 'cold', 'etched', 'reverse']
   const have = finishesOf(vp, edition)
   return order.find((f) => have.includes(f)) ?? (isFoil ? 'holofoil' : 'normal')
 }
@@ -152,6 +192,7 @@ export function legacyFields(entry) {
   const foil = pick(['holofoil', 'reverse'])
   return {
     variantPrices: vp,
+    ...unpricedField(entry.exists, vp),
     marketPrice: round2(regular ? m(regular) : weakM),
     marketPriceFoil: round2(foil ? m(foil) : 0),
     lowPriceNM: round2(regular ? l(regular) : weakL),
@@ -180,5 +221,7 @@ export function keepLastPrices(fresh, old) {
 export function historyNeedsVariants(vp) {
   if (!vp) return false
   if (editionsOf(vp).some((e) => e !== 'unlimited')) return true
-  return (vp[variantKey('unlimited', 'holofoil')] ?? 0) > 0 && (vp[variantKey('unlimited', 'reverse')] ?? 0) > 0
+  const has = (f) => (vp[variantKey('unlimited', f)] ?? 0) > 0
+  // Magic's Foil Etched; Lorcana's Holofoil beside its Cold Foil — the foil slot holds only one
+  return (has('holofoil') && has('reverse')) || has('etched') || (has('holofoil') && has('cold'))
 }

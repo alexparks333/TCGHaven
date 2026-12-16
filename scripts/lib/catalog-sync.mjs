@@ -35,6 +35,7 @@ import { keepHandPrice, hasPrice, livePriceFromPriceCharting } from './stagnant.
 import { applyHandOverrides } from './rarity-override.mjs'
 import { keepLastPrices } from './pokemon-variants.mjs'
 import { matchHandAdded, linkedHandCard } from './hand-added-tcgplayer.mjs'
+import { mtgPrintingFields, specialFoilOf, matchSpecialFoils } from './mtg-printings.mjs'
 import { productIdOf } from './pricecharting.mjs'
 import { buildPokemonCatalog, productsFromRows, resolveIdCollisions, collidingIds } from './pokemon-tcgplayer.mjs'
 import { buildOnePieceCatalog, productsFromRows as opProductsFromRows } from './onepiece-tcgplayer.mjs'
@@ -1032,6 +1033,11 @@ export async function downloadLorcana() {
   const heldGroups = []
 
   const promoByProductId = new Map() // productId → card (merges Normal + Foil rows)
+  // Every TCGplayer product's price per finish (Normal / Cold Foil / Holofoil), from every group —
+  // lorcast has room for two prices, but from Fabled on some cards also sell a Holofoil printing
+  // (Minnie Mouse - Urban Visionary: $0.43 / $1.19 / $5.01), which Add Card now offers (2026-12-16)
+  const finishesByProduct = new Map() // productId → { normal, cold, holofoil }
+  const lorcanaFinishOf = (subTypeName) => /cold/i.test(subTypeName) ? 'cold' : /holo/i.test(subTypeName) ? 'holofoil' : /foil/i.test(subTypeName) ? 'cold' : 'normal'
 
   // Only trust "lorcast doesn't have this group's cards" when lorcast actually answered. Each lorcast
   // query above swallows its own error (returns 0), so an outage used to leave `seen` empty or thin —
@@ -1096,6 +1102,12 @@ export async function downloadLorcana() {
         candidates.push({ productId, name, imageUrl, extRarity, extNumber, marketPrice, subTypeName })
       }
       if (candidates.length === 0) return // sealed-goods-only group (e.g. a pure booster-box listing)
+      for (const c of candidates) {
+        if (!(c.marketPrice > 0)) continue
+        const f = finishesByProduct.get(c.productId) ?? {}
+        f[lorcanaFinishOf(c.subTypeName)] = c.marketPrice
+        finishesByProduct.set(c.productId, f)
+      }
 
       const unmatched = candidates.filter((c) => !lorcastProductIds.has(c.productId) && !seenByNameSet.has(`${c.name}|${setName}`))
       if (unmatched.length / candidates.length < UNMATCHED_RATIO_THRESHOLD) {
@@ -1169,6 +1181,25 @@ export async function downloadLorcana() {
   // card — its tcg- copy is never offered as a second card (it's hidden below). Since 2026-12-14; until
   // then the Hunny Rescue quest set showed twice, the lorcast set and TCGplayer's group.
   for (const id of lorcastProductIds) promoByProductId.delete(`tcg-${id}`)
+
+  // Cards TCGplayer sells in three finishes — Normal and/or Cold Foil plus a Holofoil — get all of
+  // them as printings (variantPrices, lib/printings.ts). The classic pair stays as it was (lorcast's
+  // Normal / foil; a promo's higher foil), so copies logged before are priced exactly as before.
+  let threeFinish = 0
+  for (const card of [...seen.values(), ...promoByProductId.values()]) {
+    const pid = card.id.startsWith('tcg-') ? card.id.slice(4) : String(card.tcgProductId ?? '')
+    const f = finishesByProduct.get(pid)
+    if (!f?.holofoil || !(f.cold > 0 || f.normal > 0)) continue
+    const vp = {}
+    const normal = card.id.startsWith('tcg-') ? f.normal : card.marketPrice || f.normal
+    const cold = card.id.startsWith('tcg-') ? f.cold : (card.marketPriceFoil && card.marketPriceFoil !== f.holofoil ? card.marketPriceFoil : f.cold)
+    if (normal > 0) vp['unlimited:normal'] = Math.round(normal * 100) / 100
+    if (cold > 0) vp['unlimited:cold'] = Math.round(cold * 100) / 100
+    vp['unlimited:holofoil'] = Math.round(f.holofoil * 100) / 100
+    card.variantPrices = vp
+    threeFinish++
+  }
+  if (threeFinish) console.log(`   ${threeFinish} cards also sold in Holofoil — offered as a third finish`)
 
   // Promo cards go through Needs Review (accept / ignore / deny / move / rename) before they're
   // merged into the main seen map.
@@ -2353,6 +2384,7 @@ export async function planMtgCatalog() {
   const rl = readline.createInterface({ input: gunzip, crlfDelay: Infinity })
 
   const all = []
+  const specialRaw = []
   let total = 0
   let skipped = 0
   for await (const line of rl) {
@@ -2387,14 +2419,39 @@ export async function planMtgCatalog() {
       number: String(c.collector_number),
       rarity: c.rarity ?? '',
       imageUrl,
-      marketPrice: parseFloat(c.prices?.usd) || 0,
-      // usd_etched covers etched-only foil treatments that have no usd_foil price at all
-      marketPriceFoil: parseFloat(c.prices?.usd_foil) || parseFloat(c.prices?.usd_etched) || 0,
-      // TCGplayer product — how PriceCharting's graded prices find the card (docs/PriceCharting.md)
-      ...(Number(c.tcgplayer_id) > 0 && { tcgProductId: Number(c.tcgplayer_id) }),
+      // Prices: nonfoil / foil (else etched — etched-only treatments have no usd_foil), plus the
+      // Finish chips where that pair can't say it (etched + foil; shared-number special foils) and
+      // the TCGplayer product (how PriceCharting's graded prices find the card) — mtg-printings.mjs
+      ...mtgPrintingFields(c),
     })
+    // A shared-number Surge / Ripple / Rainbow / Galaxy foil: priced from TCGplayer below
+    if (specialFoilOf(c)) specialRaw.push({ id: c.id, name: c.name, set: c.set, collector_number: c.collector_number, finishes: c.finishes, promo_types: c.promo_types, prices: c.prices, tcgplayer_id: c.tcgplayer_id, tcgplayer_etched_id: c.tcgplayer_etched_id })
   }
   if (streamError) throw streamError
+
+  // Shared-number special foils: TCGplayer sells the foil as its own product ("Brawn (Ripple Foil)"),
+  // which Scryfall doesn't price — read it from tcgcsv category 1 for just the sets that have them.
+  // A failure leaves those foils unpriced (as before), never fails the sync.
+  if (specialRaw.length) {
+    try {
+      const groups = (await fetchJSON('https://tcgcsv.com/tcgplayer/1/groups', TCGCSV_HEADERS)).results ?? []
+      const productsOf = async (groupId) => {
+        const rows = parseCsv(await fetchText(`https://tcgcsv.com/tcgplayer/1/${groupId}/ProductsAndPrices.csv`, TCGCSV_HEADERS))
+        return rows.filter((r) => /foil/i.test(r.subTypeName ?? '')).map((r) => ({ productId: Number(r.productId), name: r.name, number: r.extNumber, foilPrice: parseFloat(r.marketPrice) || 0 }))
+      }
+      const found = await matchSpecialFoils(specialRaw, groups, productsOf)
+      const byId = new Map(all.map((card) => [card.id, card]))
+      for (const raw of specialRaw) {
+        const card = byId.get(raw.id)
+        if (!card) continue
+        delete card.unpricedPrintings   // recomputed with the TCGplayer price
+        Object.assign(card, mtgPrintingFields(raw, found.get(raw.id)))
+      }
+      console.log(`   Special foils (Surge / Ripple / Rainbow / Galaxy) sharing a number: ${specialRaw.length}, priced from TCGplayer: ${found.size}`)
+    } catch (err) {
+      console.warn(`   Special foil prices skipped (tcgcsv): ${err.message}`)
+    }
+  }
   console.log(`   ${total} total printings from Scryfall, ${all.length} kept after filtering (excluded digital-only/token/art/memorabilia)${skipped ? `, ${skipped} unparseable line(s) skipped` : ''}`)
 
   all.sort((a, b) => a.set.localeCompare(b.set) || a.number.localeCompare(b.number, undefined, { numeric: true }))

@@ -81,7 +81,7 @@ reprints. There is no `RARITY_LABELS_BY_GAME.fab`, so these strings appear as-is
 
 | Edition | Real meaning | TCGplayer | Our `edition` |
 |---|---|---|---|
-| **Alpha** | Welcome to Rathe's first print run (2019) | Listed as **"1st Edition"**. There is no separate Alpha group in category 62 (checked 2026-12-13) | `1st` (shown "1st Edition") |
+| **Alpha** | Welcome to Rathe's first print run (2019) | Listed as **"1st Edition"**. There is no separate Alpha group in category 62 (checked 2026-12-13) | `1st` — shown "Alpha (1st Ed)" on Welcome to Rathe cards since 2026-12-16 (`lib/printings.ts editionLabel`) |
 | **1st Edition** | First print of Arcane Rising → Everfest | "1st Edition …" sub-types | `1st` |
 | **Unlimited** | Later reprint of those sets | "Unlimited Edition …" | `unlimited` |
 | *(none)* | Uprising (2022) onward: one print run | Plain "Normal" / "Rainbow Foil" / "Cold Foil" | `unlimited` |
@@ -249,6 +249,7 @@ FaB scans are in `scripts/scanner-realscans.json`.
 | 2026-11-10 | Pitch "(Red)/(Yellow)/(Blue)" stays in the name (`keepInName`) | They are different cards, not versions |
 | 2026-11-18 | No PriceCharting list for FaB | Every slug tried returned the video-game list |
 | 2026-11-25 | Low prices taken from the same printing as the market price; missing printings keep their last price (`a4f0bed`) | Lows were coming from a different printing than the headline |
+| 2026-12-16 | Welcome to Rathe's 1st Edition labelled "Alpha (1st Ed)"; printings sold but unpriced (an unsold Cold Foil) offered as "no price" instead of hidden | Variant study (`reports/Card variants in the add card flow.md`) |
 
 ## 13. Where the code lives
 

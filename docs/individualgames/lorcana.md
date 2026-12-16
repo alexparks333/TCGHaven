@@ -10,7 +10,7 @@
 |---|---|
 | **Card list from** | lorcast (`api.lorcast.com/v0/cards/search`) for every numbered set and the promo sets lorcast knows. TCGplayer's Lorcana category (tcgcsv category 71) adds the groups lorcast lacks (D23, Disney Lorcana Promo Cards, Illumineer's Quest). There is no separate check source: the two lists are matched only to avoid adding a card twice |
 | **Raw price from** | lorcast's `prices.usd` / `prices.usd_foil`, which follow TCGplayer's market price (spot check 2026-12-13: Aladdin – Heroic Outlaw Enchanted, lorcast $112.31 vs tcgcsv $111.32). `tcg-` cards take tcgcsv `marketPrice`, falling back to `midPrice`. The cron runs twice a day |
-| **Printing prices** | One card per printing number. Normal and foil are two prices on the same card (`marketPrice` / `marketPriceFoil`). Epic, Enchanted and Iconic exist only in foil, so their price is in `marketPriceFoil` |
+| **Printing prices** | One card per printing number. Normal and foil are two prices on the same card (`marketPrice` / `marketPriceFoil`), picked with Finish chips (Normal / Cold Foil, plus Holofoil where TCGplayer sells one — `variantPrices`) in Add Card since 2026-12-16. Epic, Enchanted and Iconic exist only in foil, so their price is in `marketPriceFoil` |
 | **Graded prices** | PriceCharting `lorcana-cards`, matched by `tcgProductId` (lorcast's `tcgplayer_id`), plus automatic set + name + number backup matching (on for Lorcana). "[Foil]" rows are kept as the foil version |
 | **Images from** | `cards.lorcast.io`, AVIF, `digital/large` (~50 KB). `tcg-` cards use TCGplayer photos (JPG) |
 | **Card id** | lorcast's card id (`crd_…`) for lorcast cards; `tcg-{productId}` for TCGplayer-only cards. Never changes |
@@ -330,8 +330,14 @@ Supported (`lib/scan/scanMatch.ts`):
   `scripts/lib/lorcana-*.mjs` with a test would protect rule 4 and the duplicate guard.
 - **The duplicate Hunny Rescue set:** resolved 2026-12-14 (the Owner's call) — the lorcast set stays,
   TCGplayer's 37 copies are hidden; its 6 TCGplayer-only extras stay in TCGplayer's group.
-- **`FOIL_ONLY_RARITIES` lacks `Iconic`** (`lib/api/search.ts`). Iconic still works through the "no
-  normal price" fallback, but would show a wrong normal row if TCGplayer ever listed a normal price.
+- ~~`FOIL_ONLY_RARITIES` lacks `Iconic`~~ — fixed 2026-12-16 (`lib/printings.ts`
+  `LORCANA_FOIL_ONLY_RARITIES`).
+- **The Holofoil printing** (from Fabled on, a few cards per set — Ariel, Max Goof, Powerline and Mulan in
+  Fabled): TCGplayer prices Normal, Cold Foil **and** Holofoil; since 2026-12-16 those cards carry
+  all three in `variantPrices` and Add Card offers a Holofoil chip. What this printing physically is
+  hasn't been confirmed with a card in hand. Note lorcast's `usd_foil` can be the Holofoil price, not
+  the Cold Foil one (Ariel 15/204: $1.19 = Holofoil; Cold Foil $0.53) — the sync takes Cold Foil from
+  TCGplayer when they match; the classic foil price (old copies) stays lorcast's.
 - **Lost lorcast prices go to $0** instead of keeping the last price, which could make a collection's
   value dip for a day.
 - **Ink colour isn't stored**, although lorcast provides `ink`/`inks`. It would allow filtering by
@@ -354,6 +360,7 @@ Supported (`lib/scan/scanMatch.ts`):
 | 2026-11-24 | The 2,942 hidden duplicates deleted (Owner's OK; a JSON backup of them is in `~/Developer/TCGHaven-backups/` on the Mac) | No collector held one |
 | 2026-11-25 | Unpriced lorcast cards linked to the matching TCGplayer product | Illumineer's Quest cards had no price |
 | 2026-12-14 | Exact product-id dedup, main-set hold, `Super Rare` → `Super_rare`; 43 duplicates hidden by the sync | The Owner asked to clean up duplicates for good (Hunny Rescue, Palace Heist, promos) |
+| 2026-12-16 | One search row per card with Finish chips (Normal / Cold Foil / Holofoil) instead of a separate "✦ Foil" row; a Cold Foil with no sale yet is offered as "no price"; Holofoil third price kept from TCGplayer; Iconic foil-only | The Owner: "Fix Lorcana and Riftbound" (`reports/Card variants in the add card flow.md`) |
 
 ## 13. Where the code lives
 

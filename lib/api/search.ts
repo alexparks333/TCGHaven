@@ -14,6 +14,7 @@ import { riftboundDisplayNumber, riftboundVariantFlags } from '../utils'
 import { parseQuery, buildSearchIndex, type SearchableCard } from './cardSearch'
 import { loadVisibleCatalog } from './catalog'
 import { searchOptionsFor } from './searchTerms'
+import { printingsOf, LORCANA_FOIL_ONLY_RARITIES } from '../printings'
 
 export interface CardSearchResult {
   id: string
@@ -29,8 +30,10 @@ export interface CardSearchResult {
   isFoil: boolean
   game: Game
   rarity?: string
-  // Pokémon: every printing's price (edition × finish) — Add Card's Edition/Finish pickers
+  // A printing game's printings (lib/printings.ts printingsOf) — Add Card's Edition/Finish chips
   variantPrices?: Record<string, number>
+  unpricedPrintings?: string[]   // printings sold but never priced: chips that say "no price"
+  foilLabel?: string             // a Magic special foil's name ("Surge Foil") for its Foil chip
   language?: Language   // 'ja' for a Japanese Pokémon card
 }
 
@@ -123,8 +126,9 @@ async function searchCardsUncapped(game: Game, query: string, onlyId?: string, l
       // A card with per-printing prices is ONE row — Add Card's Edition/Finish pickers choose the
       // printing (and its price). Only cards without them (backup-priced) keep a separate
       // "✦ Holo" row the old way.
-      if (c.variantPrices && Object.keys(c.variantPrices).length) {
-        results.push({ ...base, variantPrices: c.variantPrices, marketPrice: normalPrice, marketPriceFoil: foilPrice, isFoil: false })
+      const printings = printingsOf('pokemon', c)
+      if (printings) {
+        results.push({ ...base, ...printings, marketPrice: normalPrice, marketPriceFoil: foilPrice, isFoil: false })
         continue
       }
       results.push({ ...base, marketPrice: normalPrice, marketPriceFoil: foilPrice, isFoil: false })
@@ -137,14 +141,13 @@ async function searchCardsUncapped(game: Game, query: string, onlyId?: string, l
 
   if (game === 'lorcana') {
     const cards = await searchLorcanaCards(query, onlyId)
-    // These rarities are always foil-only — no non-foil version exists
-    const FOIL_ONLY_RARITIES = new Set(['Epic', 'Enchanted', 'Mythic', 'Special'])
     const results: CardSearchResult[] = []
     for (const c of cards) {
       const name = c.version ? `${c.name} - ${c.version}` : c.name
       const regularPrice = parseFloat(c.prices?.usd as unknown as string) || 0
       const foilPrice = parseFloat(c.prices?.usd_foil as unknown as string) || 0
-      const isFoilOnly = FOIL_ONLY_RARITIES.has(c.rarity) || (regularPrice === 0 && foilPrice > 0)
+      // Enchanted / Epic / Iconic… are always foil-only — no non-foil version exists
+      const isFoilOnly = LORCANA_FOIL_ONLY_RARITIES.has(c.rarity) || (regularPrice === 0 && foilPrice > 0)
       const base = {
         id: c.id,
         set: c.set?.code ?? '',
@@ -153,6 +156,13 @@ async function searchCardsUncapped(game: Game, query: string, onlyId?: string, l
         imageUrl: c.image_uris?.digital?.large ?? c.image_uris?.digital?.normal ?? c.image_uris?.digital?.small ?? '',
         game: 'lorcana' as Game,
         rarity: c.rarity || undefined,
+      }
+      // Normal / Cold Foil (/ Holofoil): one row, the finish picked with chips in Add Card (2026-12-16 —
+      // it used to be a second "✦ Foil" row)
+      const printings = isFoilOnly ? null : printingsOf('lorcana', { rarity: c.rarity, marketPrice: regularPrice, marketPriceFoil: foilPrice, variantPrices: c.variantPrices })
+      if (printings) {
+        results.push({ ...base, name, ...printings, marketPrice: regularPrice, marketPriceFoil: foilPrice, isFoil: false })
+        continue
       }
       if (isFoilOnly) {
         // Show one foil-only entry with rarity label so it's distinguishable from the regular version
@@ -209,6 +219,12 @@ async function searchCardsUncapped(game: Game, query: string, onlyId?: string, l
         rarity: c.rarity || undefined,
       }
 
+      // Normal / Foil: one row, the finish picked with chips in Add Card (2026-12-16)
+      const printings = printingsOf('riftbound', c)
+      if (printings) {
+        results.push({ ...base, ...printings, marketPrice: normalPrice, marketPriceFoil: foilPrice, isFoil: false })
+        continue
+      }
       if (isSpecial) {
         // Alt-art Showcase / Star are foil-only — one entry
         results.push({ ...base, marketPrice: normalPrice, marketPriceFoil: normalPrice, isFoil: true })
@@ -278,9 +294,15 @@ async function searchCardsUncapped(game: Game, query: string, onlyId?: string, l
         game: 'mtg' as Game,
         rarity: c.rarity || undefined,
       }
+      // Nonfoil / Foil / Foil Etched: one row, the finish picked with chips in Add Card (2026-12-16)
+      const printings = printingsOf('mtg', c)
+      if (printings) {
+        results.push({ ...base, name: c.name, ...printings, marketPrice: regularPrice, marketPriceFoil: foilPrice, isFoil: false })
+        continue
+      }
       if (isFoilOnly) {
         const rarityLabel = c.rarity ? ` · ${c.rarity}` : ' ✦ Foil'
-        results.push({ ...base, name: `${c.name}${rarityLabel}`, marketPrice: foilPrice, marketPriceFoil: foilPrice, isFoil: true })
+        results.push({ ...base, name: `${c.name}${rarityLabel}`, marketPrice: foilPrice, marketPriceFoil: foilPrice, isFoil: true, ...(c.foilLabel && { foilLabel: c.foilLabel }) })
       } else {
         results.push({ ...base, name: c.name, marketPrice: regularPrice, marketPriceFoil: foilPrice, isFoil: false })
         if (foilPrice > 0 && foilPrice !== regularPrice) {
@@ -309,7 +331,7 @@ async function searchCardsUncapped(game: Game, query: string, onlyId?: string, l
       marketPriceFoil: 0,
       lowPriceNM: c.lowPriceNM ?? 0,
       isFoil: false,
-      ...(c.variantPrices && Object.keys(c.variantPrices).length ? { variantPrices: c.variantPrices } : {}),
+      ...printingsOf('yugioh', c),
     }))
   }
 
@@ -332,7 +354,7 @@ async function searchCardsUncapped(game: Game, query: string, onlyId?: string, l
       if (hasPrintings(game)) {
         results.push({
           ...base, name, marketPrice: c.marketPrice ?? 0, marketPriceFoil: c.marketPriceFoil ?? 0, lowPriceNM: c.lowPriceNM ?? 0, isFoil: false,
-          ...(c.variantPrices && Object.keys(c.variantPrices).length ? { variantPrices: c.variantPrices } : {}),
+          ...printingsOf(game, c),
         })
         continue
       }
