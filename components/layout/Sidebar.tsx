@@ -22,8 +22,8 @@ import { SoonTag } from '@/components/ComingSoon'
 const BASE_NAV = [
   { href: '/', label: 'Portfolio', icon: TrendingUp },
   { href: '/inventory', label: 'Inventory', icon: Package },
-  { href: '/sold', label: 'Sold', icon: Banknote },
   { href: '/cardex', label: 'Cardex', icon: BookOpen },
+  { href: '/sold', label: 'Sold', icon: Banknote },   // below Cardex (the Owner, 2026-12-16)
   { href: '/badges', label: 'Badges', icon: Award },
 ]
 // Phone bottom bar, in display order. Profile holds Settings (the ⚙️ on its banner — account,
