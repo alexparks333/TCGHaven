@@ -59,9 +59,15 @@ export type Language = 'en' | 'ja'
 
 export interface SoldCard extends Card {
   soldDate: string    // YYYY-MM-DD
-  soldPrice: number   // total amount received for this lot
+  soldPrice: number   // total amount received for this lot (USD) — `quantity` is how many were sold
   soldAt: string      // ISO timestamp of the sale
+  // Optional, since 2026-12-16 (lib/sold.ts) — sales logged before have none
+  soldVia?: SoldVia   // where it sold
+  fees?: number       // fees + shipping paid on the sale, USD — profit is what was kept
+  soldNote?: string
 }
+
+export type SoldVia = 'ebay' | 'tcgplayer' | 'local' | 'trade' | 'other'
 
 export interface PricePoint {
   date: string

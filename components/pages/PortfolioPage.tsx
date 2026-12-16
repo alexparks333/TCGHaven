@@ -60,7 +60,7 @@ export default function PortfolioPage() {
   const [cardSearch, setCardSearch] = useState('')
 
   const totalSoldRevenue = useMemo(
-    () => soldCards.filter((c) => activeGames.includes(c.game) && (!c.group || !hiddenGroups.includes(c.group))).reduce((s, c) => s + c.soldPrice, 0),
+    () => soldCards.filter((c) => activeGames.includes(c.game) && (!c.group || !hiddenGroups.includes(c.group))).reduce((s, c) => s + c.soldPrice - (c.fees ?? 0), 0),   // what was kept (fees + shipping out, 2026-12-16)
     [soldCards, activeGames, hiddenGroups],
   )
 

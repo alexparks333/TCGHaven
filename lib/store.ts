@@ -77,6 +77,7 @@ interface TCGStore {
   deleteCard: (id: string) => void
   addSoldCard: (card: SoldCard) => void
   removeSoldCard: (id: string) => void
+  updateSoldCard: (id: string, updates: Partial<SoldCard>) => void
   setActiveGame: (game: Game) => void
   applyLivePrices: (prices: Record<string, number>) => void
   setGradedSources: (sources: Record<string, GradedSource>, on: boolean) => void
@@ -190,6 +191,9 @@ export const useStore = create<TCGStore>()(
 
   removeSoldCard: (id) =>
     set((state) => ({ soldCards: state.soldCards.filter((c) => c.id !== id) })),
+
+  updateSoldCard: (id, updates) =>
+    set((state) => ({ soldCards: state.soldCards.map((c) => (c.id === id ? { ...c, ...updates } : c)) })),
 
   setActiveGame: (game) => set({ activeGame: game }),
 

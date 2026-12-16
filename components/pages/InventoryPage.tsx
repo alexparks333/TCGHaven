@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation'
 import { useStore } from '@/lib/store'
 import { useShallow } from 'zustand/react/shallow'
 import { formatCurrency, openEbaySearch, localDateString, cardIdentityKey, RARITY_LABELS_BY_GAME, cardexHref } from '@/lib/utils'
-import { conditionLabel, GAME_COLORS, GAME_LABELS, type Game, type Card, type SoldCard } from '@/lib/types'
+import { conditionLabel, GAME_COLORS, GAME_LABELS, type Game, type Card, type SoldCard, type SoldVia } from '@/lib/types'
 import { CARDEX_RARITY_ORDER } from '@/lib/api/catalog'
 import { GamePicker } from '@/components/GamePicker'
 import { AddCardDialog } from '@/components/inventory/AddCardDialog'
@@ -17,7 +17,8 @@ import { inApp } from '@/lib/nativeApp'
 import type { ScannedCard } from '@/lib/scan/scanner'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { useAuth } from '@/components/auth/AuthProvider'
-import { removeCard, removeCards, editCard as editCardInFirestore, saveSoldCard } from '@/lib/firebase/db'
+import { removeCard, removeCards, editCard as editCardInFirestore, saveSoldCard, newCardRef } from '@/lib/firebase/db'
+import { SOLD_VIA } from '@/lib/sold'
 import { saveTrackedGames } from '@/lib/firebase/preferences'
 import { cn } from '@/lib/utils'
 
@@ -132,6 +133,14 @@ export default function InventoryPage() {
   useScrollLock(sellCard !== null)
   const [salePrice, setSalePrice] = useState('')
   const [saleDate, setSaleDate] = useState(todayISO)
+  // How many of the lot are sold (a lot of 3 can sell 1 — the rest stay in Inventory), where, the
+  // fees + shipping paid, a note (2026-12-16). salePriceTyped: the price was typed, so changing the
+  // quantity no longer refills it.
+  const [sellQty, setSellQty] = useState(1)
+  const [sellVia, setSellVia] = useState<SoldVia | undefined>(undefined)
+  const [sellFees, setSellFees] = useState('')
+  const [sellNote, setSellNote] = useState('')
+  const [salePriceTyped, setSalePriceTyped] = useState(false)
   const [sellError, setSellError] = useState<string | null>(null)
   const [isSelling, setIsSelling] = useState(false)
   const [soldCelebration, setSoldCelebration] = useState<string | null>(null)
@@ -252,11 +261,31 @@ export default function InventoryPage() {
 
   function openSell(card: Card) {
     setSellCard(card)
-    setSalePrice(card.currentPrice ? String(toDisplay(card.currentPrice)) : card.purchasePrice ? String(toDisplay(card.purchasePrice)) : '') // typed in the collector's currency
+    const qty = Math.max(1, card.quantity || 1)
+    setSellQty(qty)   // the whole lot, as before — fewer with the − button
+    setSalePrice(suggestedSalePrice(card, qty))
+    setSalePriceTyped(false)
+    setSellVia(undefined)
+    setSellFees('')
+    setSellNote('')
     setSaleDate(todayISO())
     setHoldProgress(0)
     setSellError(null)
     setIsSelling(false)
+  }
+
+  // The sale price box starts on the cards' value (market, else what was paid) × how many — the
+  // price is the total for the lot, in the collector's currency
+  function suggestedSalePrice(card: Card, qty: number): string {
+    const each = card.currentPrice || card.purchasePrice || 0
+    return each > 0 ? String(Math.round(toDisplay(each * qty) * 100) / 100) : ''
+  }
+
+  function changeSellQty(qty: number) {
+    if (!sellCard) return
+    const q = Math.min(Math.max(1, qty), Math.max(1, sellCard.quantity || 1))
+    setSellQty(q)
+    if (!salePriceTyped) setSalePrice(suggestedSalePrice(sellCard, q))
   }
 
   function startHold() {
@@ -290,24 +319,38 @@ export default function InventoryPage() {
     setIsSelling(true)
     setSellError(null)
     const soldAt = new Date().toISOString()
+    const lotQty = Math.max(1, sellCard.quantity || 1)
+    const qty = Math.min(Math.max(1, sellQty), lotQty)
+    const partial = qty < lotQty
+    const fees = toUSD(parseFloat(sellFees) || 0)
+    // Part of a lot: the sold cards get their own id, the rest stay in Inventory under the old one
+    const soldId = partial ? newCardRef(user.uid).id : sellCard.id
     const soldCard: SoldCard = {
       ...sellCard,
+      id: soldId,
+      quantity: qty,
       soldDate: saleDate,
       soldPrice: toUSD(parseFloat(salePrice) || 0), // stored in USD
       soldAt,
+      ...(sellVia && { soldVia: sellVia }),
+      ...(fees > 0 && { fees }),
+      ...(sellNote.trim() && { soldNote: sellNote.trim() }),
     }
-    const { id: cardId, ...soldCardData } = soldCard
+    const { id: _soldId, ...soldCardData } = soldCard
+    const cardId = sellCard.id
 
     const timeout = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('timeout')), 10000)
     )
 
     try {
-      await Promise.race([saveSoldCard(user.uid, cardId, soldCardData), timeout])
-      await Promise.race([removeCard(user.uid, cardId), timeout])
+      await Promise.race([saveSoldCard(user.uid, soldId, soldCardData), timeout])
+      if (partial) await Promise.race([editCardInFirestore(user.uid, cardId, { quantity: lotQty - qty }), timeout])
+      else await Promise.race([removeCard(user.uid, cardId), timeout])
       // Both writes confirmed — now update local state
       addSoldCard(soldCard)
-      deleteCard(cardId)
+      if (partial) updateCard(cardId, { quantity: lotQty - qty })
+      else deleteCard(cardId)
       setSellCard(null)
       setHoldProgress(0)
       // Celebration overlay
@@ -1088,10 +1131,13 @@ export default function InventoryPage() {
 
         {/* ── Sell Card Modal ── */}
         {sellCard && (() => {
-          const paid = sellCard.purchasePrice
-          const market = sellCard.currentPrice ?? 0
+          const lotQty = Math.max(1, sellCard.quantity || 1)
+          const paid = sellCard.purchasePrice * sellQty       // for the cards being sold
+          const market = (sellCard.currentPrice ?? 0) * sellQty
           const salePriceNum = toUSD(parseFloat(salePrice) || 0) // USD, like paid
-          const pnl = salePriceNum > 0 ? salePriceNum - paid : null
+          const feesNum = toUSD(parseFloat(sellFees) || 0)
+          // Profit = what's kept after fees − what they cost; unknown with no price paid (lib/sold.ts)
+          const pnl = salePriceNum > 0 && sellCard.purchasePrice > 0 ? salePriceNum - feesNum - paid : null
           return (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
               <div className="absolute inset-0 bg-black/60 backdrop-blur-sm touch-none" onClick={() => setSellCard(null)} />
@@ -1126,11 +1172,26 @@ export default function InventoryPage() {
                   </div>
                 </div>
 
+                {/* How many — only for a lot of more than one */}
+                {lotQty > 1 && (
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="field-label !mb-0">How many</div>
+                      <div className="text-[0.6875rem] text-slate-500">{sellQty < lotQty ? `${lotQty - sellQty} stay in your Inventory` : `all ${lotQty}`}</div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button type="button" onClick={() => changeSellQty(sellQty - 1)} disabled={sellQty <= 1} className="w-8 h-8 rounded-lg border border-slate-700 text-ink disabled:opacity-30" aria-label="One fewer">−</button>
+                      <span className="w-12 text-center font-semibold text-ink tabular-nums">{sellQty} / {lotQty}</span>
+                      <button type="button" onClick={() => changeSellQty(sellQty + 1)} disabled={sellQty >= lotQty} className="w-8 h-8 rounded-lg border border-slate-700 text-ink disabled:opacity-30" aria-label="One more">+</button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Paid / Market value */}
                 <div className="grid grid-cols-2 gap-2 mb-4">
                   <div className="bg-slate-800/40 rounded-xl p-3 border border-slate-700/30">
                     <div className="text-slate-500 text-[0.625rem] uppercase tracking-wide mb-1">You Paid</div>
-                    <div className="text-ink font-semibold text-sm">{formatCurrency(paid)}</div>
+                    <div className="text-ink font-semibold text-sm">{sellCard.purchasePrice > 0 ? formatCurrency(paid) : '—'}</div>
                   </div>
                   <div className="bg-slate-800/40 rounded-xl p-3 border border-slate-700/30">
                     <div className="text-slate-500 text-[0.625rem] uppercase tracking-wide mb-1">Market Value</div>
@@ -1141,26 +1202,47 @@ export default function InventoryPage() {
 
                 {/* Sale Price */}
                 <div className="mb-3">
-                  <label className="field-label">Sale Price ({displayCurrency().code})</label>
+                  <label className="field-label">Sale Price ({displayCurrency().code}){sellQty > 1 ? ` · total for ${sellQty}` : ''}</label>
                   <input
                     type="number"
                     min={0}
                     step={0.01}
                     value={salePrice}
-                    onChange={(e) => setSalePrice(e.target.value)}
+                    onChange={(e) => { setSalePrice(e.target.value); setSalePriceTyped(true) }}
                     className="input-field"
                     placeholder="0.00"
                     autoFocus
                   />
-                  {pnl !== null && (
-                    <div className={`mt-1.5 text-xs font-medium ${pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                      {pnl >= 0 ? '+' : ''}{formatCurrency(pnl)} P&L
+                </div>
+
+                {/* Fees + shipping (optional) */}
+                <div className="mb-3">
+                  <label className="field-label">Fees & shipping ({displayCurrency().code}) · optional</label>
+                  <input type="number" min={0} step={0.01} value={sellFees} onChange={(e) => setSellFees(e.target.value)} className="input-field" placeholder="0.00" />
+                  {salePriceNum > 0 && (
+                    <div className={`mt-1.5 text-xs font-medium ${pnl === null ? 'text-slate-500' : pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                      {pnl === null
+                        ? `You keep ${formatCurrency(salePriceNum - feesNum)} · no price paid, so no profit figure`
+                        : `You keep ${formatCurrency(salePriceNum - feesNum)} · ${pnl >= 0 ? '+' : ''}${formatCurrency(pnl)} profit`}
                     </div>
                   )}
                 </div>
 
+                {/* Sold on (optional) */}
+                <div className="mb-3">
+                  <label className="field-label">Sold on · optional</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SOLD_VIA.map((o) => (
+                      <button key={o.id} type="button" onClick={() => setSellVia(sellVia === o.id ? undefined : o.id)}
+                        className={cn('px-2.5 py-1 rounded-full text-xs font-medium border transition-colors', sellVia === o.id ? 'bg-violet-600 border-violet-500 text-white' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-ink')}>
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Date Sold */}
-                <div className="mb-5">
+                <div className="mb-3">
                   <label className="field-label">Date Sold</label>
                   <input
                     type="date"
@@ -1168,6 +1250,12 @@ export default function InventoryPage() {
                     onChange={(e) => setSaleDate(e.target.value)}
                     className="input-field cursor-pointer [&::-webkit-calendar-picker-indicator]:invert [&::-webkit-calendar-picker-indicator]:opacity-50"
                   />
+                </div>
+
+                {/* Note (optional) */}
+                <div className="mb-5">
+                  <label className="field-label">Note · optional</label>
+                  <input type="text" value={sellNote} onChange={(e) => setSellNote(e.target.value)} maxLength={200} className="input-field" placeholder="e.g. Sold to Sam at the Saturday show" />
                 </div>
 
                 {/* Error */}
