@@ -134,11 +134,10 @@ export default function InventoryPage() {
   const [salePrice, setSalePrice] = useState('')
   const [saleDate, setSaleDate] = useState(todayISO)
   // How many of the lot are sold (a lot of 3 can sell 1 — the rest stay in Inventory), where, the
-  // fees + shipping paid, a note (2026-12-16). salePriceTyped: the price was typed, so changing the
+  // a note (2026-12-16; the sale price is what they got, fees already out). salePriceTyped: the price was typed, so changing the
   // quantity no longer refills it.
   const [sellQty, setSellQty] = useState(1)
   const [sellVia, setSellVia] = useState<SoldVia | undefined>(undefined)
-  const [sellFees, setSellFees] = useState('')
   const [sellNote, setSellNote] = useState('')
   const [salePriceTyped, setSalePriceTyped] = useState(false)
   const [sellError, setSellError] = useState<string | null>(null)
@@ -266,7 +265,6 @@ export default function InventoryPage() {
     setSalePrice(suggestedSalePrice(card, qty))
     setSalePriceTyped(false)
     setSellVia(undefined)
-    setSellFees('')
     setSellNote('')
     setSaleDate(todayISO())
     setHoldProgress(0)
@@ -322,7 +320,6 @@ export default function InventoryPage() {
     const lotQty = Math.max(1, sellCard.quantity || 1)
     const qty = Math.min(Math.max(1, sellQty), lotQty)
     const partial = qty < lotQty
-    const fees = toUSD(parseFloat(sellFees) || 0)
     // Part of a lot: the sold cards get their own id, the rest stay in Inventory under the old one
     const soldId = partial ? newCardRef(user.uid).id : sellCard.id
     const soldCard: SoldCard = {
@@ -333,7 +330,6 @@ export default function InventoryPage() {
       soldPrice: toUSD(parseFloat(salePrice) || 0), // stored in USD
       soldAt,
       ...(sellVia && { soldVia: sellVia }),
-      ...(fees > 0 && { fees }),
       ...(sellNote.trim() && { soldNote: sellNote.trim() }),
     }
     const { id: _soldId, ...soldCardData } = soldCard
@@ -1135,9 +1131,8 @@ export default function InventoryPage() {
           const paid = sellCard.purchasePrice * sellQty       // for the cards being sold
           const market = (sellCard.currentPrice ?? 0) * sellQty
           const salePriceNum = toUSD(parseFloat(salePrice) || 0) // USD, like paid
-          const feesNum = toUSD(parseFloat(sellFees) || 0)
-          // Profit = what's kept after fees − what they cost; unknown with no price paid (lib/sold.ts)
-          const pnl = salePriceNum > 0 && sellCard.purchasePrice > 0 ? salePriceNum - feesNum - paid : null
+          // Profit = sale price (fees already out) − what they cost; unknown with no price paid (lib/sold.ts)
+          const pnl = salePriceNum > 0 && sellCard.purchasePrice > 0 ? salePriceNum - paid : null
           return (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
               <div className="absolute inset-0 bg-black/60 backdrop-blur-sm touch-none" onClick={() => setSellCard(null)} />
@@ -1215,18 +1210,11 @@ export default function InventoryPage() {
                   />
                 </div>
 
-                {/* Fees + shipping (optional) */}
-                <div className="mb-3">
-                  <label className="field-label">Fees & shipping ({displayCurrency().code}) · optional</label>
-                  <input type="number" min={0} step={0.01} value={sellFees} onChange={(e) => setSellFees(e.target.value)} className="input-field" placeholder="0.00" />
-                  {salePriceNum > 0 && (
-                    <div className={`mt-1.5 text-xs font-medium ${pnl === null ? 'text-slate-500' : pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                      {pnl === null
-                        ? `You keep ${formatCurrency(salePriceNum - feesNum)} · no price paid, so no profit figure`
-                        : `You keep ${formatCurrency(salePriceNum - feesNum)} · ${pnl >= 0 ? '+' : ''}${formatCurrency(pnl)} profit`}
-                    </div>
-                  )}
-                </div>
+                {salePriceNum > 0 && (
+                  <div className={`-mt-1.5 mb-3 text-xs font-medium ${pnl === null ? 'text-slate-500' : pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                    {pnl === null ? 'No price paid, so no profit figure' : `${pnl >= 0 ? '+' : ''}${formatCurrency(pnl)} profit`}
+                  </div>
+                )}
 
                 {/* Sold on (optional) */}
                 <div className="mb-3">

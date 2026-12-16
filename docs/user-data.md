@@ -15,7 +15,7 @@ sync_status/{game|"mtg-new-set-check"} — Last-run status per sync job, admin-w
 users/{uid}/
   cards/{cardId}        — Card objects (this user's inventory)
   soldCards/{cardId}     — Sold-card records (see "Sold Cards" below) — same shape as Card plus
-                            soldDate/soldPrice/soldAt (+ optional soldVia/fees/soldNote)
+                            soldDate/soldPrice/soldAt (+ optional soldVia/soldNote)
   priceHistory/{cardId} — retired per-user price history; no longer read or written (shared history: price_history/{game})
   purchases/{id}        — Legacy pack purchase records from the removed Spending page —
                             no longer read or written
@@ -106,10 +106,10 @@ as a "new card unlock" — see "Card Unlocked" celebration under [Zustand Store]
 
 **Since 2026-12-16** (the Sold page rework): part of a lot can be sold — the sold cards get a new id with
 `quantity` = how many, and the rest stay in Inventory under the old id (`InventoryPage.tsx` `handleSold`);
-optional `soldVia` (eBay / TCGplayer / Local / Trade / Other), `fees` (fees + shipping, USD) and
-`soldNote`; a sale can be edited (rewritten whole) or put back after a confirm. The money rules are in
-`lib/sold.ts`: kept = soldPrice − fees; profit = kept − purchasePrice × quantity, and **unknown** (not
-counted) when no price was paid. Portfolio's "include sold" adds what was kept.
+optional `soldVia` (eBay / TCGplayer / Local / Trade / Other) and `soldNote` — no fees field: the sale
+price is entered with fees already out (the Owner); a sale can be edited (rewritten whole) or put back after a confirm. The money rules are in
+`lib/sold.ts`: profit = soldPrice − purchasePrice × quantity, and **unknown** (not counted) when no
+price was paid.
 
 **Loaded on first need (2026-11-30), not at sign-in:** `lib/soldCards.ts` `ensureSoldCards` /
 `useSoldCards(uid, when)` — the Sold page, Portfolio while "include sold" is on, and the delete-account

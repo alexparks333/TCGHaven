@@ -16,7 +16,7 @@ import { GamePicker } from '@/components/GamePicker'
 import { LogoLoader } from '@/components/LogoLoader'
 import { useSoldCards } from '@/lib/soldCards'
 import { displayCurrency, toDisplay, toUSD } from '@/lib/currency'
-import { SOLD_VIA, soldViaLabel, saleMoney, soldTotals, startOf, localDay, monthlyKept, type TimeFilter } from '@/lib/sold'
+import { SOLD_VIA, soldViaLabel, saleMoney, soldTotals, startOf, localDay, monthlySales, type TimeFilter } from '@/lib/sold'
 import { SalesChart } from '@/components/sold/SalesChart'
 
 // The Sold page (reworked 2026-12-16 — the Owner: "this sold page has not been worked on in a long time").
@@ -78,7 +78,7 @@ export default function SoldPage() {
   const soldGames = useMemo(() => new Set(soldCards.map((c) => c.game)), [soldCards])
 
   // The chart: by month for a year or all time (shorter windows have too few months to chart)
-  const months = useMemo(() => (timeFilter === 'all' || timeFilter === 'year' ? monthlyKept(inView, 12) : []), [inView, timeFilter])
+  const months = useMemo(() => (timeFilter === 'all' || timeFilter === 'year' ? monthlySales(inView, 12) : []), [inView, timeFilter])
 
   // Best and worst flips — sales with a known cost only
   const flips = useMemo(() => {
@@ -94,7 +94,7 @@ export default function SoldPage() {
     const map = new Map<Game, SoldCard[]>()
     for (const c of inView) map.set(c.game, [...(map.get(c.game) ?? []), c])
     if (map.size < 2) return []
-    return Array.from(map.entries(), ([game, list]) => ({ game, ...soldTotals(list) })).sort((a, b) => b.kept - a.kept)
+    return Array.from(map.entries(), ([game, list]) => ({ game, ...soldTotals(list) })).sort((a, b) => b.soldFor - a.soldFor)
   }, [inView, gameFilter])
 
   const list = useMemo(() => {
@@ -116,7 +116,7 @@ export default function SoldPage() {
     if (!user) return
     setBusy(true)
     try {
-      const { soldDate: _sd, soldPrice: _sp, soldAt: _sa, soldVia: _sv, fees: _f, soldNote: _sn, id, ...cardData } = card
+      const { soldDate: _sd, soldPrice: _sp, soldAt: _sa, soldVia: _sv, soldNote: _sn, id, ...cardData } = card
       addCard({ id, ...cardData })
       removeSoldCard(id)
       await saveCard(user.uid, id, cardData)
@@ -129,16 +129,16 @@ export default function SoldPage() {
     }
   }
 
-  async function saveEdit(card: SoldCard, updates: Pick<SoldCard, 'soldPrice' | 'soldDate'> & { soldVia?: SoldVia; fees?: number; soldNote?: string }) {
+  async function saveEdit(card: SoldCard, updates: Pick<SoldCard, 'soldPrice' | 'soldDate'> & { soldVia?: SoldVia; soldNote?: string }) {
     if (!user) return
     setBusy(true)
     try {
       // The whole sale is rewritten, so a cleared fee / place / note goes away
-      const { id, soldVia: _sv, fees: _f, soldNote: _sn, ...rest } = card
+      const { id, soldVia: _sv, soldNote: _sn, ...rest } = card
       const next: SoldCard = { id, ...rest, ...updates }
       const { id: _id, ...doc } = next
       await saveSoldCard(user.uid, id, doc)
-      updateSoldCard(id, { ...updates, soldVia: updates.soldVia, fees: updates.fees, soldNote: updates.soldNote })
+      updateSoldCard(id, { ...updates, soldVia: updates.soldVia, soldNote: updates.soldNote })
       setEditing(null)
     } catch (err) {
       console.error('Failed to save the sale:', err)
@@ -182,12 +182,11 @@ export default function SoldPage() {
         />
 
         {/* Tiles */}
-        <div className="grid grid-cols-2 wide:grid-cols-4 gap-2 wide:gap-3 mt-4 mb-5">
+        <div className="grid grid-cols-3 gap-2 wide:gap-3 mt-4 mb-5">
           <Tile label="Sold for" value={formatCurrency(totals.soldFor)} />
-          <Tile label="You kept" value={formatCurrency(totals.kept)} note={totals.fees > 0 ? `${formatCurrency(totals.fees)} in fees` : 'after fees'} />
           <Tile label="Profit" value={totals.cards - totals.unknownCostCards > 0 ? signed(totals.profit) : '—'} valueClass={totals.cards - totals.unknownCostCards > 0 ? tone(totals.profit) : 'text-slate-500'}
             note={totals.unknownCostCards > 0 ? `${totals.unknownCostCards} card${totals.unknownCostCards === 1 ? '' : 's'} with no price paid not counted` : 'on what you paid'} />
-          <Tile label="Cards sold" value={String(totals.cards)} note={totals.cards > 0 ? `${formatCurrency(totals.kept / totals.cards)} kept per card` : undefined} />
+          <Tile label="Cards sold" value={String(totals.cards)} note={totals.cards > 0 ? `${formatCurrency(totals.soldFor / totals.cards)} per card` : undefined} />
         </div>
 
         <SalesChart data={months} />
@@ -210,7 +209,7 @@ export default function SoldPage() {
                       <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: GAME_COLORS[g.game] }} />
                       <button onClick={() => setGameFilter(g.game)} className="text-ink hover:underline truncate text-left flex-1">{GAME_LABELS[g.game]}</button>
                       <span className="text-slate-500 text-xs tabular-nums">{g.cards} card{g.cards === 1 ? '' : 's'}</span>
-                      <span className="text-ink font-medium tabular-nums w-20 text-right">{formatCurrency(g.kept)}</span>
+                      <span className="text-ink font-medium tabular-nums w-20 text-right">{formatCurrency(g.soldFor)}</span>
                       <span className={cn('text-xs font-medium tabular-nums w-20 text-right', g.cards - g.unknownCostCards > 0 ? tone(g.profit) : 'text-slate-400')}>
                         {g.cards - g.unknownCostCards > 0 ? signed(g.profit) : '—'}
                       </span>
@@ -345,10 +344,9 @@ function SoldRow({ card, onEdit, onRestore }: { card: SoldCard; onEdit: () => vo
       </div>
       <div className="hidden wide:flex items-center text-sm text-slate-300">{m.cost !== null ? formatCurrency(m.cost) : <span className="text-slate-500">—</span>}</div>
 
-      {/* Sold for (fees under it); on a phone the profit sits under it too */}
+      {/* Sold for; on a phone the profit sits under it */}
       <div className="flex flex-col items-end wide:items-start self-end wide:self-auto">
         <span className="text-[0.9375rem] wide:text-sm text-ink font-semibold wide:font-medium tabular-nums">{formatCurrency(m.soldFor)}</span>
-        {m.fees > 0 && <span className="text-[0.6875rem] text-slate-500 tabular-nums">−{formatCurrency(m.fees)} fees</span>}
         <span className={cn('wide:hidden text-xs font-medium tabular-nums', tone(m.profit))}>{m.profit === null ? 'no price paid' : signed(m.profit)}</span>
       </div>
       <div className={cn('hidden wide:flex items-center text-sm font-semibold tabular-nums', tone(m.profit))}>
@@ -376,14 +374,13 @@ function Modal({ children, onClose }: { children: React.ReactNode; onClose: () =
   )
 }
 
-/** Fix a sale: its price, fees, date, where it sold, its note (amounts typed in the collector's currency) */
+/** Fix a sale: its price, date, where it sold, its note (amounts typed in the collector's currency) */
 function EditSaleDialog({ card, busy, onClose, onSave }: {
   card: SoldCard; busy: boolean; onClose: () => void
-  onSave: (u: Pick<SoldCard, 'soldPrice' | 'soldDate'> & { soldVia?: SoldVia; fees?: number; soldNote?: string }) => void
+  onSave: (u: Pick<SoldCard, 'soldPrice' | 'soldDate'> & { soldVia?: SoldVia; soldNote?: string }) => void
 }) {
   const round = (n: number) => String(Math.round(toDisplay(n) * 100) / 100)
   const [price, setPrice] = useState(round(card.soldPrice))
-  const [fees, setFees] = useState(card.fees ? round(card.fees) : '')
   const [date, setDate] = useState(card.soldDate)
   const [via, setVia] = useState<SoldVia | undefined>(card.soldVia)
   const [note, setNote] = useState(card.soldNote ?? '')
@@ -396,15 +393,9 @@ function EditSaleDialog({ card, busy, onClose, onSave }: {
         <button onClick={onClose} className="p-1.5 rounded-lg text-slate-500 hover:text-ink" aria-label="Close"><X size={18} /></button>
       </div>
       <div className="text-sm text-ink font-medium mb-4 truncate">{card.quantity > 1 ? `${card.quantity}× ` : ''}<CardName name={card.name} /></div>
-      <div className="grid grid-cols-2 gap-3 mb-3">
-        <div>
-          <label className="field-label">Sold for ({cur}){card.quantity > 1 ? ' · total' : ''}</label>
-          <input type="number" min={0} step={0.01} value={price} onChange={(e) => setPrice(e.target.value)} className="input-field" />
-        </div>
-        <div>
-          <label className="field-label">Fees & shipping ({cur})</label>
-          <input type="number" min={0} step={0.01} value={fees} onChange={(e) => setFees(e.target.value)} className="input-field" placeholder="0.00" />
-        </div>
+      <div className="mb-3">
+        <label className="field-label">Sold for ({cur}){card.quantity > 1 ? ' · total' : ''}</label>
+        <input type="number" min={0} step={0.01} value={price} onChange={(e) => setPrice(e.target.value)} className="input-field" />
       </div>
       <div className="mb-3">
         <label className="field-label">Date sold</label>
@@ -430,8 +421,7 @@ function EditSaleDialog({ card, busy, onClose, onSave }: {
         <button
           disabled={!ok || busy}
           onClick={() => {
-            const f = toUSD(parseFloat(fees) || 0)
-            onSave({ soldPrice: toUSD(parseFloat(price) || 0), soldDate: date, soldVia: via, fees: f > 0 ? f : undefined, soldNote: note.trim() || undefined })
+            onSave({ soldPrice: toUSD(parseFloat(price) || 0), soldDate: date, soldVia: via, soldNote: note.trim() || undefined })
           }}
           className="btn-primary flex-1 justify-center disabled:opacity-50"
         >

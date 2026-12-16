@@ -752,6 +752,16 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
       {games.length > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 mb-5">
           <div className="flex gap-1.5 overflow-x-auto pb-1 sm:pb-0 [scrollbar-width:none]">
+            {/* Just the cards added in the last week — first, before the games (the Owner, 2026-12-16) */}
+            {newCount > 0 && (
+              <button
+                onClick={() => setOnlyNew((v) => !v)}
+                className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-all', onlyNew ? 'bg-slate-800 border-slate-600 text-ink shadow-sm' : 'bg-slate-900 border-slate-800 text-slate-500 hover:text-ink')}
+              >
+                New
+                <span className="opacity-70">{newCount}</span>
+              </button>
+            )}
             {(['all', ...games] as const).map((g) => {
               const active = game === g
               const color = g === 'all' ? '#8a5d36' : GAME_COLORS[g]
@@ -768,16 +778,6 @@ function CardexTab({ profile, isMe, isFriend, view, onCount }: { profile: Profil
                 </button>
               )
             })}
-            {/* Just the cards added in the last week */}
-            {newCount > 0 && (
-              <button
-                onClick={() => setOnlyNew((v) => !v)}
-                className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-all', onlyNew ? 'bg-slate-800 border-slate-600 text-ink shadow-sm' : 'bg-slate-900 border-slate-800 text-slate-500 hover:text-ink')}
-              >
-                New
-                <span className="opacity-70">{newCount}</span>
-              </button>
-            )}
           </div>
           {sets.length > 1 && (
             <div className="relative sm:ml-auto">
