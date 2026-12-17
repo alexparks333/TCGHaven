@@ -2,8 +2,9 @@
 """HavenRelief server — the staff portal's Relief Studio sends pin art here and gets the relief
 kit back (see havenrelief.py for what's in it). Runs on the machine with the GPU:
 
-    python server.py                       # http://127.0.0.1:7861, models load on the first request
-    python server.py --warm                # load the models now, so the first pin is quick too
+    python server.py                       # http://127.0.0.1:7861 — the fal engine (hosted models, FAL_KEY)
+    python server.py --engine local        # SAM 2.1 + Marigold on this computer's GPU instead
+    python server.py --engine local --warm # load the local models now, so the first pin is quick too
 
   GET  /health                -> { ok, device, version }
   POST /analyze?quality=high  body: the image file -> { meta, files: { "layers.png": base64, ... } }
@@ -57,7 +58,15 @@ def ticket_ok(ticket):
         return False
 CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
 models = None
-gpu = threading.Lock()  # one analysis at a time — the models share one GPU
+gpu = threading.Lock()  # one local analysis at a time — the models share one GPU (fal runs side by side)
+
+
+class _NoLock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -87,7 +96,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if urlparse(self.path).path == "/health":
-            return self.reply(200, {"ok": True, "device": models.device, "version": hr.KIT_VERSION})
+            return self.reply(200, {"ok": True, "device": models.device if models else "fal", "engine": hr.ENGINE, "version": hr.KIT_VERSION})
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -107,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": f"quality must be one of {list(hr.QUALITY)}"})
         use_alpha = parse_qs(url.query).get("alpha", ["1"])[0] != "0"
         data = self.rfile.read(size)
-        cached = os.path.join(CACHE, f"{hashlib.sha256(data).hexdigest()}-{quality}{'' if use_alpha else '-noalpha'}{'-normals' if just_normals else ''}-v{hr.KIT_VERSION}r{hr.ANALYSIS_REV}.json")
+        cached = os.path.join(CACHE, f"{hashlib.sha256(data).hexdigest()}-{quality}{'' if use_alpha else '-noalpha'}{'-normals' if just_normals else ''}-v{hr.KIT_VERSION}{hr.ENGINE}{hr.ENGINES[hr.ENGINE]}.json")
         if os.path.exists(cached):
             hr.log("same art as before: answered from the cache")
             with open(cached, encoding="utf-8") as f:
@@ -118,18 +127,17 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return self.reply(400, {"error": "that isn't an image"})
         try:
-            with gpu:
+            with (gpu if hr.ENGINE == "local" else _NoLock()):
                 if os.path.exists(cached):  # finished by another request while this one waited
                     with open(cached, encoding="utf-8") as f:
                         return self.reply(200, json.load(f))
                 t0 = time.time()
                 img, on_white, mask = hr.prepare(src, use_alpha)
                 if just_normals:
-                    hr.log("normals again (Marigold)")
+                    hr.log(f"normals again ({hr.ENGINE})")
                     images, meta = hr.renormal(models, img, mask, quality), {"version": hr.KIT_VERSION, "size": hr.MAX_SIDE}
                 else:
-                    layers, detail, normals, pieces = hr.analyze(models, img, mask, quality)
-                    images, meta = hr.kit_images(on_white, mask, layers, detail, normals, pieces)
+                    images, meta, _ = hr.make_kit(models, src, img, on_white, mask, quality, use_alpha)
             files = {}
             for name, im in images.items():
                 buf = io.BytesIO()
@@ -154,15 +162,21 @@ def main():
     global models
     ap = argparse.ArgumentParser(description="HavenRelief server for the staff portal's Relief Studio")
     ap.add_argument("--port", type=int, default=7861)
-    ap.add_argument("--warm", action="store_true", help="load the models at start-up")
+    ap.add_argument("--warm", action="store_true", help="load the local models at start-up")
+    ap.add_argument("--engine", choices=list(hr.ENGINES), default=hr.ENGINE,
+                    help="fal = hosted models (default; FAL_KEY in the environment or .env.local); local = this GPU")
     args = ap.parse_args()
-    models = hr.Models()
-    if args.warm:
+    hr.ENGINE = args.engine
+    if hr.ENGINE == "fal":
+        import fal_engine
+        fal_engine.fal_key()  # fail now, not on the first pin, when the key is missing
+    models = hr.Models() if hr.ENGINE == "local" else None
+    if args.warm and models:
         hr.log("loading models…")
         img, _, mask = hr.prepare(Image.new("RGB", (64, 64), "white"))
         mask[16:48, 16:48] = True
         hr.analyze(models, img, mask, "fast")
-    hr.log(f"ready on http://127.0.0.1:{args.port} ({models.device}); pages allowed: {', '.join(sorted(ORIGINS))}")
+    hr.log(f"ready on http://127.0.0.1:{args.port} ({models.device if models else 'fal engine'}); pages allowed: {', '.join(sorted(ORIGINS))}")
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 
 

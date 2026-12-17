@@ -1,8 +1,13 @@
-"""HavenRelief in the cloud — the same analysis as server.py, on a pay-per-second GPU at Modal
-(docs/creators.md "The 3D maker's GPU"). Nothing runs (or bills) while nobody is making a pin.
+"""HavenRelief in the cloud — the same analysis as server.py, at Modal (docs/creators.md "The 3D
+maker's GPU"). Nothing runs (or bills) while nobody is making a pin.
+
+ENGINE "fal" (since 2026-12-17): the worker is a small CPU container that calls the hosted models on
+fal.ai (fal_engine.py) — no GPU, no model download, no long cold start. ENGINE "local": the old
+SAM 2.1 + Marigold analysis on an L40S.
 
     uv tool install modal && modal setup          # once: the Modal CLI + sign in (browser)
     modal secret create havenrelief HAVENRELIEF_SECRET=… HAVENRELIEF_ORIGINS=https://www.tcghaven.org,https://tcghaven.org
+    modal secret create havenrelief-fal FAL_KEY=…  # the fal engine's key (from 1Password)
     modal deploy modal_app.py                     # from tools/havenrelief → prints the web address
 
 The web address goes in Vercel as HAVENRELIEF_URL, the same secret as HAVENRELIEF_SECRET.
@@ -29,7 +34,8 @@ from pathlib import Path
 
 import modal
 
-GPU = "L40S"          # 48 GB: one pass for the normals (big_gpu), ~2½ min a pin. "L4" is cheaper an hour but ~2× slower
+ENGINE = "fal"        # "fal" = hosted models (fal_engine.py); "local" = SAM 2.1 + Marigold on the GPU below
+GPU = "L40S"          # local engine only — 48 GB: one pass for the normals (big_gpu), ~2½ min a pin
 MAX_GPUS = 3          # the most pins analysed at once — the bill's ceiling (more wait in the queue)
 IDLE_SECONDS = 5      # the GPU is let go almost at once after a pin (idle time is billed); the Studio works in the browser from there
 
@@ -39,37 +45,52 @@ store = modal.Volume.from_name("havenrelief-store", create_if_missing=True)  # m
 STORE = "/store"
 secret = modal.Secret.from_name("havenrelief")
 
-gpu_image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .pip_install("torch==2.6.0", "torchvision==0.21.0", index_url="https://download.pytorch.org/whl/cu124")
-    .pip_install_from_requirements(str(here / "requirements.txt"))
-    .env({"HF_HOME": f"{STORE}/hf", "HF_HUB_DISABLE_PROGRESS_BARS": "1"})
-    .add_local_file(str(here / "havenrelief.py"), "/root/havenrelief.py")
-)
+if ENGINE == "fal":
+    gpu_image = (
+        modal.Image.debian_slim(python_version="3.11")
+        .pip_install_from_requirements(str(here / "requirements-fal.txt"))
+        .env({"HAVENRELIEF_ENGINE": "fal"})
+        .add_local_file(str(here / "havenrelief.py"), "/root/havenrelief.py")
+        .add_local_file(str(here / "fal_engine.py"), "/root/fal_engine.py")
+    )
+    worker = dict(cpu=2.0, memory=6144, secrets=[modal.Secret.from_name("havenrelief-fal")])
+else:
+    gpu_image = (
+        modal.Image.debian_slim(python_version="3.11")
+        .pip_install("torch==2.6.0", "torchvision==0.21.0", index_url="https://download.pytorch.org/whl/cu124")
+        .pip_install_from_requirements(str(here / "requirements.txt"))
+        .env({"HF_HOME": f"{STORE}/hf", "HF_HUB_DISABLE_PROGRESS_BARS": "1", "HAVENRELIEF_ENGINE": "local"})
+        .add_local_file(str(here / "havenrelief.py"), "/root/havenrelief.py")
+    )
+    worker = dict(gpu=GPU)
 web_image = modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]==0.115.12")
 
 
 def cache_path(digest, quality, use_alpha, just_normals, kit_version, rev):
-    return f"{STORE}/cache/{digest}-{quality}{'' if use_alpha else '-noalpha'}{'-normals' if just_normals else ''}-v{kit_version}r{rev}.json"
+    """rev: the engine and its analysis revision, e.g. "fal1" (the old GPU analysis was "r3")."""
+    return f"{STORE}/cache/{digest}-{quality}{'' if use_alpha else '-noalpha'}{'-normals' if just_normals else ''}-v{kit_version}{rev}.json"
+
+
+REV = "fal1" if ENGINE == "fal" else "r3"  # keep in step with havenrelief.py ENGINES
 
 
 # ── The GPU half ────────────────────────────────────────────────────────────────────────────
 
-@app.cls(image=gpu_image, gpu=GPU, volumes={STORE: store}, timeout=20 * 60,
-         max_containers=MAX_GPUS, scaledown_window=IDLE_SECONDS)
+@app.cls(image=gpu_image, volumes={STORE: store}, timeout=20 * 60,
+         max_containers=MAX_GPUS, scaledown_window=IDLE_SECONDS, **worker)
 class Relief:
     @modal.enter()
     def load(self):
         import havenrelief as hr
         self.hr = hr
-        self.models = hr.Models()
+        self.models = hr.Models() if hr.ENGINE == "local" else None
 
     @modal.method()
     def run(self, data: bytes, quality: str, use_alpha: bool, just_normals: bool) -> dict:
         import base64
         from PIL import Image
         hr = self.hr
-        cached = cache_path(hashlib.sha256(data).hexdigest(), quality, use_alpha, just_normals, hr.KIT_VERSION, hr.ANALYSIS_REV)
+        cached = cache_path(hashlib.sha256(data).hexdigest(), quality, use_alpha, just_normals, hr.KIT_VERSION, REV)
         store.reload()
         if os.path.exists(cached):
             with open(cached, encoding="utf-8") as f:
@@ -84,8 +105,7 @@ class Relief:
         if just_normals:
             images, meta = hr.renormal(self.models, img, mask, quality), {"version": hr.KIT_VERSION, "size": hr.MAX_SIDE}
         else:
-            layers, detail, normals, pieces = hr.analyze(self.models, img, mask, quality)
-            images, meta = hr.kit_images(on_white, mask, layers, detail, normals, pieces)
+            images, meta, _ = hr.make_kit(self.models, src, img, on_white, mask, quality, use_alpha)
         files = {}
         for name, im in images.items():
             buf = io.BytesIO()
@@ -111,7 +131,7 @@ def web():
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.responses import JSONResponse
 
-    KIT_VERSION, ANALYSIS_REV, QUALITY = 1, 3, ("fast", "normal", "high")  # keep in step with havenrelief.py
+    KIT_VERSION, QUALITY = 1, ("fast", "normal", "high")  # keep in step with havenrelief.py
     SECRET = os.environ.get("HAVENRELIEF_SECRET", "")
     # + the dev server, like server.py: the ticket (signed with the secret) is the real lock
     ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"] + [o.strip().rstrip("/") for o in os.environ.get("HAVENRELIEF_ORIGINS", "").split(",") if o.strip()]
@@ -153,7 +173,7 @@ def web():
         data = await request.body()
         if not 0 < len(data) <= MAX_UPLOAD:
             return JSONResponse({"error": "send the image as the body (max 40MB)"}, 413)
-        cached = cache_path(hashlib.sha256(data).hexdigest(), quality, use_alpha, just_normals, KIT_VERSION, ANALYSIS_REV)
+        cached = cache_path(hashlib.sha256(data).hexdigest(), quality, use_alpha, just_normals, KIT_VERSION, REV)
         try:
             await store.reload.aio()  # see analyses finished by other containers
         except Exception:

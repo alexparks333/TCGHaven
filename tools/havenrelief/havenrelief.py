@@ -43,6 +43,10 @@ from scipy import ndimage
 MAX_SIDE = 2048
 KIT_VERSION = 1
 ANALYSIS_REV = 3  # in the server's cache key: bumped when the analysis itself changes (2: Marigold in 768 tiles; 3: SAM 2.1 + Marigold Depth)
+# Which AI makes the kit: "fal" (hosted models — fal_engine.py, chosen in the 2026-12-17 bake-off) or
+# "local" (SAM 2.1 + Marigold on our own GPU, below). The cache key carries it: f"{ENGINE}{rev}".
+ENGINES = {"fal": 1, "local": ANALYSIS_REV}
+ENGINE = os.environ.get("HAVENRELIEF_ENGINE", "fal")
 QUALITY = {"fast": (1, 2), "normal": (3, 4), "high": (6, 6)}  # Marigold (ensemble, steps)
 
 
@@ -66,9 +70,7 @@ def prepare(src, use_alpha=True):
     floats, the pin's mask). use_alpha=False ignores the art's transparency: it's laid on white and
     only the backdrop around the pin is cut out, as for any picture on white."""
     rgba = src.convert("RGBA")
-    # An alpha channel only counts when it's used: a fully opaque RGBA picture on white is cut out
-    # like any other picture on white
-    has_alpha = use_alpha and np.asarray(rgba)[..., 3].min() < 128
+    has_alpha = uses_alpha(src, use_alpha)
     if max(rgba.size) != MAX_SIDE or rgba.size[0] != rgba.size[1]:
         canvas = Image.new("RGBA", (MAX_SIDE, MAX_SIDE), (255, 255, 255, 0 if has_alpha else 255))
         rgba.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
@@ -81,6 +83,12 @@ def prepare(src, use_alpha=True):
     else:
         mask = cutout(on_white)
     return Image.fromarray((on_white * 255).astype(np.uint8)), on_white, mask
+
+
+def uses_alpha(src, use_alpha=True):
+    """An alpha channel only counts when it's used: a fully opaque RGBA picture on white is cut out
+    like any other picture on white."""
+    return bool(use_alpha and np.asarray(src.convert("RGBA"))[..., 3].min() < 128)
 
 
 def cutout(a):
@@ -409,14 +417,18 @@ def fine_detail(normals, mask):
     return detail
 
 
-def renormal(models, img, mask, quality="high"):
+def renormal(models, img, mask, quality="high", engine=None):
     """Just the normals again, and the fine detail made from them (the Studio's "Recalculate
     Normals"): the kit's normal.png and detail.png, as images — its pieces and layers stay."""
-    normals = models.normals(img, quality)
-    free_gpu()
-    detail = fine_detail(normals, mask)
-    normals = normals.copy()
-    normals[~mask] = (0, 0, 1)
+    if (engine or ENGINE) == "fal":
+        import fal_engine
+        normals, detail = fal_engine.renormal(sys.modules[__name__], img, mask)
+    else:
+        normals = models.normals(img, quality)
+        free_gpu()
+        detail = fine_detail(normals, mask)
+        normals = normals.copy()
+        normals[~mask] = (0, 0, 1)
     return {
         "normal.png": Image.fromarray(((normals * 0.5 + 0.5) * 255).round().astype(np.uint8), "RGB"),
         "detail.png": pack16((detail + 1) / 2),
@@ -427,6 +439,24 @@ def pack16(v):
     """0..1 floats -> an RGB PNG image carrying 16 bits: R = high byte, G = low byte."""
     q = np.round(np.clip(v, 0, 1) * 65535).astype(np.uint32)
     return Image.fromarray(np.dstack([q >> 8, q & 255, np.zeros_like(q)]).astype(np.uint8), "RGB")
+
+
+def make_kit(models, src, img, on_white, mask, quality="normal", use_alpha=True, engine=None):
+    """Picture -> the kit, with either engine: (images, meta, raw arrays). The fal engine draws the
+    pin's outline itself for art on white (BiRefNet), so the mask can change here."""
+    extras = {}
+    if (engine or ENGINE) == "fal":
+        import fal_engine
+        layers, detail, normals, pieces, mask, extras = fal_engine.analyze(sys.modules[__name__], img, mask, uses_alpha(src, use_alpha))
+    else:
+        layers, detail, normals, pieces = analyze(models, img, mask, quality)
+    images, meta = kit_images(on_white, mask, layers, detail, normals, pieces)
+    if "material.png" in extras:
+        images["material.png"] = extras.pop("material.png")
+    meta["engine"] = engine or ENGINE
+    if extras:
+        meta["ai"] = extras
+    return images, meta, (layers, detail, normals, pieces, mask)
 
 
 def kit_images(on_white, mask, layers, detail, normals, pieces):
@@ -606,25 +636,29 @@ def main():
     ap.add_argument("--levels", type=int, default=8,
                     help="the default pin stepped in N evenly spaced levels (2-8, as the Studio starts: 8); 0 = smooth")
     ap.add_argument("--reuse", action="store_true", help="reuse this art's saved kit instead of re-running the AI")
+    ap.add_argument("--engine", choices=list(ENGINES), default=ENGINE,
+                    help="fal = hosted models (default; needs FAL_KEY); local = SAM 2.1 + Marigold on this GPU")
     args = ap.parse_args()
 
     name = os.path.splitext(os.path.basename(args.art))[0]
     out = os.path.join(args.out, name)
     os.makedirs(out, exist_ok=True)
     t0 = time.time()
-    img, on_white, mask = prepare(Image.open(args.art), not args.no_alpha)
-    raw = os.path.join(out, "raw.npz")
+    src = Image.open(args.art)
+    img, on_white, mask = prepare(src, not args.no_alpha)
+    raw = os.path.join(out, f"raw-{args.engine}.npz")
     if args.reuse and os.path.exists(raw):
         log("reusing the saved analysis")
         r = np.load(raw)
-        layers, detail, normals, pieces = r["layers"], r["detail"], r["normals"], r["pieces"]
+        layers, detail, normals, pieces, mask = r["layers"], r["detail"], r["normals"], r["pieces"], r["mask"]
+        images, meta = kit_images(on_white, mask, layers, detail, normals, pieces)
     else:
-        models = Models()
-        log(f"{args.art} on {models.device}, quality {args.quality}")
-        layers, detail, normals, pieces = analyze(models, img, mask, args.quality)
-        np.savez_compressed(raw, layers=layers, detail=detail, normals=normals.astype(np.float32), pieces=pieces)
+        models = Models() if args.engine == "local" else None
+        log(f"{args.art}: {args.engine} engine" + (f" on {models.device}, quality {args.quality}" if models else ""))
+        images, meta, (layers, detail, normals, pieces, mask) = make_kit(models, src, img, on_white, mask, args.quality,
+                                                                         not args.no_alpha, args.engine)
+        np.savez_compressed(raw, layers=layers, detail=detail, normals=normals.astype(np.float32), pieces=pieces, mask=mask)
 
-    images, meta = kit_images(on_white, mask, layers, detail, normals, pieces)
     for fname, im in images.items():
         save_image(im, os.path.join(out, fname), fname)
     with open(os.path.join(out, "kit.json"), "w") as f:

@@ -1,0 +1,7 @@
+# HavenRelief, fal engine only (fal_engine.py): no torch, no GPU — the models run on fal.ai.
+# pip install -r requirements-fal.txt   (FAL_KEY in the environment or the repo's .env.local)
+numpy>=1.26,<2.3
+scipy>=1.11
+scikit-image>=0.24
+pillow>=10.0
+certifi

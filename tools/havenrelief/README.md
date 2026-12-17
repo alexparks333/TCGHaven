@@ -1,17 +1,34 @@
 # HavenRelief
 
-Turns flat pin art into a sculpted bas-relief pin for TCG Haven: open models only (commercially
-licensed), running on your own machine. No per-pin fees.
+Turns flat pin art into a sculpted bas-relief pin for TCG Haven. Two engines make the same kit:
+
+**fal (the default, 2026-12-17)** — hosted models on fal.ai, no GPU (`fal_engine.py`); ~$0.50 and
+~2½ min a pin. Needs `FAL_KEY` (in the repo's `.env.local`, or the environment).
+
+- **Normals:** Nano Banana 3 dense perception (surface normals).
+- **Layers:** Hi3D image to relief (16-bit).
+- **Pieces:** Nano Banana 3 instance segmentation, snapped to the art's edges, plus a colour split.
+- **Outline:** BiRefNet v2 (art on white). **material.png:** PATINA metalness + roughness.
+
+```bash
+pip install -r requirements-fal.txt        # no torch needed
+python server.py                           # the Studio's server, fal engine
+python havenrelief.py art.png              # one pin from the command line
+```
+
+**local (`--engine local`)** — open models (commercially licensed) on your own GPU. No per-pin fees.
 
 - **Pieces:** Segment Anything 2.1 Large (Apache-2.0), plus a colour split for what it leaves.
 - **Layers:** Marigold Depth v1.1 (Open-RAIL++), at two sizes combined.
 - **Detail:** Marigold Normals v1.1 (Open-RAIL++).
 
+The bake-off that chose the fal models, and its scripts, are in `bakeoff/`.
+
 The AI makes a **relief kit** (raw results, no styling choices); the staff portal's **Relief
 Studio** turns it into a pin with live controls. Run the server for the Studio:
 
 ```powershell
-.venv\Scripts\python server.py          # http://127.0.0.1:7861 — the Studio analyzes through it
+.venv\Scripts\python server.py --engine local   # http://127.0.0.1:7861 — the Studio analyzes through it
 ```
 
 Every analysis is cached in `cache/` by the image's bytes, so the same art again is instant.

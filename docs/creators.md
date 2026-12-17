@@ -371,8 +371,13 @@ with `permission-denied`, and the Studio now says so instead of looking saved.
 ## The 3D maker's GPU
 
 **How it's wired (built 2026-11-11):**
-- The Relief Studio's AI step (`tools/havenrelief/server.py`: Segment Anything 2.1 Large, Marigold
-  Depth and Normals) needs an NVIDIA GPU. Creators must never need one.
+- The Relief Studio's AI step (`tools/havenrelief/server.py`). Since 2026-12-17 its default **fal
+  engine** calls hosted models on fal.ai and needs no GPU (`community-and-badges.md` "HavenRelief fal
+  engine"); the **local** engine (Segment Anything 2.1 Large, Marigold Depth and Normals) needs an
+  NVIDIA GPU. Creators must never need one.
+- **Modal with the fal engine** (`ENGINE = "fal"` in `modal_app.py`): the worker is a CPU container
+  (`requirements-fal.txt`) with the `havenrelief-fal` secret (`FAL_KEY`). Costs move from Modal GPU
+  time (~$0.08 a pin) to fal (~$0.50 a pin). Until it's redeployed, the live Modal app runs the old GPU analysis.
 - The Creator Studio asks **`POST /api/relief/ticket`**, which checks the caller is a Creator or
   staff (`verifyCreatorRequest`).
 - The answer is the GPU server's address (`HAVENRELIEF_URL`) and a **2-hour ticket**,

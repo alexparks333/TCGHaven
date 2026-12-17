@@ -360,6 +360,24 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
   plate), a blur-based depth blend (halos round letters), k-means on raw heights (one tall group
   takes the top level). MoGe-2 (MIT) and Depth Anything 3 Mono-Large (Apache-2.0) are untested —
   they only install from GitHub. About 2½ min a pin at `high` on the 4090.
+- **HavenRelief fal engine** (2026-12-17, now the default — `tools/havenrelief/fal_engine.py`). A
+  bake-off on the 30th Anniversary Classic Collection pin (`tools/havenrelief/bakeoff/`, report
+  https://claude.ai/artifact/8ht8KX3L1VVq3rBLh9qEVc) ran our analysis against every fal.ai model for
+  heights, normals and pieces, each lit the same way and measured for how far it sits off the art.
+  The kit is made the same way, with the same files (the Studio didn't change), from five calls run at once:
+  **normals** = Nano Banana 3 dense perception `surface_normals` (crisp; 0.5 px off; its x axis
+  points the other way, so it's flipped); **layers** = Hi3D image-to-relief (16-bit bas-relief,
+  0.4 px off); **pieces** = Nano Banana 3 `instance_segmentation` (whole objects: the 3, each wave;
+  ~3 px off, so each piece keeps its inside and regrows along the art's edges — a watershed —
+  then the colour split fills the rest); **outline** = BiRefNet v2 for art on white, keeping a hole
+  only where the art shows white through it; **material.png** = PATINA metalness (R) + roughness
+  (G), not read by the Studio yet (meant for automatic finishes). ~$0.50 a pin (local GPU ~$0.08),
+  ~2½ min (Hi3D sets the pace), no GPU or cold start. fal answers are cached in
+  `tools/havenrelief/cache/fal/`. Watch: Nano Banana 3 is generative — two runs of the same pin gave
+  234 and 451 pieces. Rejected: Meshy Relief ($0.80, 2 px off), MoGe-2/3 (non-commercial weights
+  despite fal's badge), Iris-Z (soft), SAM 3.1 text prompts (missed most parts), Marigold V2 (gone
+  from fal). The old white flood-fill `cutout()` cut the white "3" out of that pin (white strokes
+  touching the border) — the fal engine's BiRefNet outline fixes it; the local engine still has it.
 - **Relief Studio** (staff portal → Badges → edit badge → Relief Studio, 2026-10-29) —
   `components/admin/ReliefStudio.tsx` + `lib/reliefStudio.ts`. The AI runs **once per picture**
   on `tools/havenrelief/server.py` (`http://127.0.0.1:7861`, this PC's GPU for now —

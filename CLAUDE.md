@@ -67,8 +67,9 @@ npm run test:realscans -- http://localhost:3000   # the scanner on 64 real phone
   emergency override. CI uses only the six public `NEXT_PUBLIC_FIREBASE_*` repo variables — never real secrets.
 - A change to any `route.ts`'s exports or handler signature needs a real `npm run build` too:
   `tsc` alone won't catch an invalid Next.js route export (quirk 24).
-- HavenRelief (the pin AI) runs on the Windows PC: `tools/havenrelief/` (README there);
-  `.venv\Scripts\python server.py` serves the Relief Studio at `http://127.0.0.1:7861`.
+- HavenRelief (the pin AI): `tools/havenrelief/` (README there). `python server.py` serves the Relief
+  Studio at `http://127.0.0.1:7861`; its default **fal engine** (hosted models, `FAL_KEY` in `.env.local`)
+  runs on any machine with no GPU; `--engine local` is the old SAM + Marigold run on the Windows PC.
 
 ## The big picture
 
@@ -147,8 +148,11 @@ npm run test:realscans -- http://localhost:3000   # the scanner on 64 real phone
   per picture (HavenRelief server, cached); all sculpting and finishes are live in the browser.
   "Save relief to badge" saves the badge in the same click; unsaved work is kept per badge in
   localStorage. Kits are stored in Storage under `badges/{id}/kit-*/` (rules allow subfolders).
-- **HavenRelief models** (2026-11-08): Segment Anything 2.1 Large (pieces), Marigold Depth v1.1
-  (layers), Marigold Normals v1.1 — all licensed for commercial use. Check a model's licence before
+- **HavenRelief engines** (2026-12-17 bake-off, `tools/havenrelief/fal_engine.py`): default **fal** =
+  Nano Banana 3 surface normals (x flipped to the kit's axes), Hi3D image-to-relief (layers),
+  Nano Banana 3 instances snapped to the art's edges (pieces), BiRefNet outline, PATINA
+  `material.png`; ~$0.50 and ~2½ min a pin. **local** = Segment Anything 2.1 Large (pieces), Marigold
+  Depth v1.1 (layers), Marigold Normals v1.1 — all licensed for commercial use. Check a model's licence before
   swapping one in (Depth Anything V2 Base/Large and Depth Anything 3 Large/Giant are
   non-commercial). Stepped levels are ranked by borders (`lib/reliefLevels.ts`, Python twin
   `piece_heights()` — keep the two in step; `npm run test:relief`).
