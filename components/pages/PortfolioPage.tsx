@@ -300,6 +300,16 @@ export default function PortfolioPage() {
   const periodLabel = TIME_LABELS[timeFrame]
   const showHistoryNote = timeFrame !== 'entry'
   const periodCardCount = filtered.filter((c) => c.hasPeriodData).length
+  // A window no card has a price that far back for (2026-12-17, the Owner: "1 Year" showed $0.00 and an
+  // empty Top Performers with no word why). Daily prices are only kept since late November 2026, so a
+  // window longer than that has nothing to compare with yet — say so, and point at the longest window
+  // that does have history.
+  const windowHasHistory = (tf: typeof timeFrame) => tf === 'entry' || Object.values(priceBaselines).some((b) => b?.[BASELINE_KEY[tf]] != null)
+  const noWindowHistory = showHistoryNote && periodCardCount === 0
+  const windowAgo = { entry: '', '1d': '24 hours', '7d': 'a week', '30d': 'a month', '365d': 'a year' }[timeFrame]
+  const longestWithHistory = (['30d', '7d', '1d'] as const).find((tf) => windowHasHistory(tf))
+  const tryInstead = longestWithHistory ? TIME_FRAME_OPTIONS.find((o) => o.value === longestWithHistory)!.label : 'Since Entry'
+  const noHistoryText = `No prices from ${windowAgo} ago yet — TCG Haven saves every card's price once a day, so ${TIME_FRAME_OPTIONS.find((o) => o.value === timeFrame)!.label} fills in by itself as that history builds up. Try ${tryInstead} for now.`
 
   // Same logo loader every page uses, held until this session's prices and window baselines have
   // actually arrived (components/PriceAutoUpdater.tsx) — so the page never shows stale values or
@@ -423,11 +433,13 @@ export default function PortfolioPage() {
             <span className="text-xs text-slate-500 uppercase tracking-wide font-semibold">
               {periodLabel} P&L
             </span>
-            <span className={`text-xl md:text-2xl font-bold ${totals.pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-              <RollingNumber value={`${shown.pnl > 0 ? '+' : ''}${formatCurrency(shown.pnl)}`} updating={pricesRefreshing || demoUpdating} />
-            </span>
+            {noWindowHistory
+              ? <span className="text-xl md:text-2xl font-bold text-slate-500">—</span>
+              : <span className={`text-xl md:text-2xl font-bold ${totals.pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                  <RollingNumber value={`${shown.pnl > 0 ? '+' : ''}${formatCurrency(shown.pnl)}`} updating={pricesRefreshing || demoUpdating} />
+                </span>}
             {showHistoryNote
-              ? <span className="text-[0.625rem] text-slate-500">{periodCardCount} card{periodCardCount !== 1 ? 's' : ''} w/ history</span>
+              ? <span className="text-[0.625rem] text-slate-500">{noWindowHistory ? `No prices from ${windowAgo} ago yet` : `${periodCardCount} card${periodCardCount !== 1 ? 's' : ''} w/ history`}</span>
               : (totals.pnl >= 0 ? <TrendingUp size={14} className="text-emerald-500" /> : <TrendingDown size={14} className="text-red-500" />)
             }
           </div>
@@ -438,16 +450,14 @@ export default function PortfolioPage() {
             <span className="text-xs text-slate-500 uppercase tracking-wide font-semibold">
               {periodLabel} Return
             </span>
-            <span className={`text-xl md:text-2xl font-bold ${
-              showHistoryNote && periodCardCount === 0
-                ? 'text-slate-600'
-                : totals.pnlPct >= 0 ? 'text-emerald-600' : 'text-red-600'
-            }`}>
-              <RollingNumber value={formatPercent(shown.pnlPct)} updating={pricesRefreshing || demoUpdating} />
-            </span>
+            {noWindowHistory
+              ? <span className="text-xl md:text-2xl font-bold text-slate-500">—</span>
+              : <span className={`text-xl md:text-2xl font-bold ${totals.pnlPct >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                  <RollingNumber value={formatPercent(shown.pnlPct)} updating={pricesRefreshing || demoUpdating} />
+                </span>}
             {showHistoryNote && (
               <span className="text-[0.625rem] text-slate-500">
-                {periodCardCount} card{periodCardCount !== 1 ? 's' : ''} w/ history
+                {noWindowHistory ? `No prices from ${windowAgo} ago yet` : `${periodCardCount} card${periodCardCount !== 1 ? 's' : ''} w/ history`}
               </span>
             )}
           </div>
@@ -463,11 +473,12 @@ export default function PortfolioPage() {
               key={value}
               onClick={() => setTimeFrame(value)}
               aria-label={label}
+              title={windowHasHistory(value) ? undefined : `Not enough price history for ${label} yet`}
               className={`flex-1 min-w-0 lg:flex-none whitespace-nowrap text-xs px-1 lg:px-3 py-1.5 rounded-full border font-medium transition-all ${
                 timeFrame === value
                   ? 'bg-violet-600/20 border-violet-500/40 text-violet-700'
                   : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200 hover:border-slate-600'
-              }`}
+              } ${windowHasHistory(value) ? '' : 'border-dashed opacity-70'}`}
             >
               <span className="lg:hidden">{short}</span>
               <span className="hidden lg:inline">{label}</span>
@@ -476,6 +487,15 @@ export default function PortfolioPage() {
         </div>
         {sortControl('hidden lg:flex phoneland:flex')}
         </div>
+        {noWindowHistory && (
+          <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-400/50 bg-amber-100/40 px-3 py-2.5 text-xs text-amber-800">
+            <Clock size={14} className="shrink-0 mt-0.5" />
+            <span>
+              {noHistoryText}{' '}
+              <button onClick={() => setTimeFrame(longestWithHistory ?? 'entry')} className="font-semibold underline underline-offset-2">Show {tryInstead}</button>
+            </span>
+          </div>
+        )}
 
         {/* Circle chart: the collection's value by game (it replaced the By Game cards, 2026-11-15) —
             beside Top Performers on wide screens and on a phone turned sideways (phoneland), above
@@ -574,7 +594,7 @@ export default function PortfolioPage() {
             )}
             {showHistoryNote && performerRows.filter((c) => c.hasPeriodData).length === 0 && performerRows.length > 0 && (
               <div className="text-center text-slate-600 py-8 text-sm">
-                No price history for this window yet — it builds up as prices update automatically each day.
+                {noHistoryText}
               </div>
             )}
           </div>
@@ -633,7 +653,7 @@ export default function PortfolioPage() {
           {showHistoryNote && periodCardCount === 0 && displayRows.length > 0 && (
             <div className="px-5 py-3 bg-slate-900/60 border-b border-slate-800 text-xs text-slate-500 flex items-center gap-2">
               <span className="text-amber-600">⚠</span>
-              No price history yet for the {periodLabel} window — prices update automatically, so check back after {timeFrame === '1d' ? '24 hours' : timeFrame === '7d' ? '7 days' : timeFrame === '30d' ? '30 days' : 'a year'}.
+              {noHistoryText}
             </div>
           )}
           <div className="hidden md:grid grid-cols-[2fr_1fr_1fr_1fr_40px] gap-4 px-5 py-3 border-b border-slate-800 text-xs font-semibold text-slate-500 uppercase tracking-wide">
