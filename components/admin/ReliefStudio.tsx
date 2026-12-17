@@ -1210,14 +1210,17 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
   renderer.setClearColor(0x15120f)
   mount.appendChild(renderer.domElement)
   // If the graphics card drops the 3D view (out of memory, a driver reset), say so rather than
-  // leaving an empty stage — the work itself is kept in the draft
-  renderer.domElement.addEventListener('webglcontextlost', () => {
+  // leaving an empty stage — the work itself is kept in the draft. Not for our own dispose():
+  // its forceContextLoss() fires this too, and in development React mounts the stage twice, so
+  // every Studio opened with a false "lost" note over the working second stage (2026-12-17).
+  const onContextLost = () => {
     console.error('Relief Studio: the WebGL context was lost')
     const note = document.createElement('div')
     note.className = 'absolute inset-0 flex items-center justify-center p-8 text-center text-sm text-amber-300'
     note.textContent = 'The 3D view lost its graphics context. Close and reopen the Relief Studio — your unsaved changes are kept.'
     mount.appendChild(note)
-  })
+  }
+  renderer.domElement.addEventListener('webglcontextlost', onContextLost)
 
   const scene = new THREE.Scene()
   const pmrem = new THREE.PMREMGenerator(renderer)
@@ -1488,6 +1491,7 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
       controls.dispose()
       envTex.dispose()
       pmrem.dispose()
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost) // (ours on purpose, not a failure)
       renderer.dispose()
       renderer.forceContextLoss() // give the GPU context back now, not whenever it's collected
       renderer.domElement.remove()
