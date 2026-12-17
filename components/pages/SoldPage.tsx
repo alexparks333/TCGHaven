@@ -44,7 +44,7 @@ const TIME_FILTERS: { key: TimeFilter; label: string; short: string }[] = [
 ]
 
 const signed = (n: number) => `${n >= 0 ? '+' : ''}${formatCurrency(n)}`
-const tone = (n: number | null) => (n === null ? 'text-slate-500' : n >= 0 ? 'text-emerald-600' : 'text-red-600')
+const tone = (n: number) => (n >= 0 ? 'text-emerald-600' : 'text-red-600')
 const dayLabel = (ymd: string) => localDay(ymd).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
 export default function SoldPage() {
@@ -80,9 +80,9 @@ export default function SoldPage() {
   // The chart: by month for a year or all time (shorter windows have too few months to chart)
   const months = useMemo(() => (timeFilter === 'all' || timeFilter === 'year' ? monthlySales(inView, 12) : []), [inView, timeFilter])
 
-  // Best and worst flips — sales with a known cost only
+  // Best and worst flips (no price paid = $0 cost, so the whole sale is profit)
   const flips = useMemo(() => {
-    const known = inView.map((c) => ({ c, p: saleMoney(c).profit })).filter((x): x is { c: SoldCard; p: number } => x.p !== null)
+    const known = inView.map((c) => ({ c, p: saleMoney(c).profit }))
     const best = [...known].filter((x) => x.p > 0).sort((a, b) => b.p - a.p).slice(0, 3)
     const worst = [...known].filter((x) => x.p < 0).sort((a, b) => a.p - b.p).slice(0, 3)
     return { best, worst }
@@ -105,9 +105,8 @@ export default function SoldPage() {
       newest: (a, b) => b.soldDate.localeCompare(a.soldDate) || b.soldAt.localeCompare(a.soldAt),
       oldest: (a, b) => a.soldDate.localeCompare(b.soldDate) || a.soldAt.localeCompare(b.soldAt),
       soldFor: (a, b) => b.soldPrice - a.soldPrice,
-      // unknown profit sorts last either way
-      profit: (a, b) => (profit(b) ?? -Infinity) - (profit(a) ?? -Infinity),
-      loss: (a, b) => (profit(a) ?? Infinity) - (profit(b) ?? Infinity),
+      profit: (a, b) => profit(b) - profit(a),
+      loss: (a, b) => profit(a) - profit(b),
     }
     return rows.sort(by[sort])
   }, [inView, query, sort])
@@ -184,8 +183,7 @@ export default function SoldPage() {
         {/* Tiles */}
         <div className="grid grid-cols-3 gap-2 wide:gap-3 mt-4 mb-5">
           <Tile label="Sold for" value={formatCurrency(totals.soldFor)} />
-          <Tile label="Profit" value={totals.cards - totals.unknownCostCards > 0 ? signed(totals.profit) : '—'} valueClass={totals.cards - totals.unknownCostCards > 0 ? tone(totals.profit) : 'text-slate-500'}
-            note={totals.unknownCostCards > 0 ? `${totals.unknownCostCards} card${totals.unknownCostCards === 1 ? '' : 's'} with no price paid not counted` : 'on what you paid'} />
+          <Tile label="Profit" value={signed(totals.profit)} valueClass={tone(totals.profit)} note="sold for − what you paid" />
           <Tile label="Cards sold" value={String(totals.cards)} note={totals.cards > 0 ? `${formatCurrency(totals.soldFor / totals.cards)} per card` : undefined} />
         </div>
 
@@ -210,8 +208,8 @@ export default function SoldPage() {
                       <button onClick={() => setGameFilter(g.game)} className="text-ink hover:underline truncate text-left flex-1">{GAME_LABELS[g.game]}</button>
                       <span className="text-slate-500 text-xs tabular-nums">{g.cards} card{g.cards === 1 ? '' : 's'}</span>
                       <span className="text-ink font-medium tabular-nums w-20 text-right">{formatCurrency(g.soldFor)}</span>
-                      <span className={cn('text-xs font-medium tabular-nums w-20 text-right', g.cards - g.unknownCostCards > 0 ? tone(g.profit) : 'text-slate-400')}>
-                        {g.cards - g.unknownCostCards > 0 ? signed(g.profit) : '—'}
+                      <span className={cn('text-xs font-medium tabular-nums w-20 text-right', tone(g.profit))}>
+                        {signed(g.profit)}
                       </span>
                     </li>
                   ))}
@@ -295,7 +293,7 @@ function FlipList({ title, icon, rows }: { title: string; icon: React.ReactNode;
             {c.imageUrl ? <img src={cardImage(c.imageUrl, 'thumb')} alt="" className="w-7 h-10 object-contain rounded shrink-0" /> : <div className="w-7 h-10 rounded bg-slate-800 shrink-0" />}
             <div className="min-w-0 flex-1">
               <div className="text-sm text-ink truncate"><CardName name={c.name} /></div>
-              <div className="text-[0.6875rem] text-slate-500 truncate">paid {formatCurrency(saleMoney(c).cost ?? 0)} · sold {formatCurrency(c.soldPrice)}</div>
+              <div className="text-[0.6875rem] text-slate-500 truncate">paid {formatCurrency(saleMoney(c).cost)} · sold {formatCurrency(c.soldPrice)}</div>
             </div>
             <span className={cn('text-sm font-semibold tabular-nums', tone(p))}>{signed(p)}</span>
           </li>
@@ -332,7 +330,7 @@ function SoldRow({ card, onEdit, onRestore }: { card: SoldCard; onEdit: () => vo
             {card.set}{card.number ? ` · #${card.number}` : ''} · {conditionLabel(card)}
           </div>
           <div className="wide:hidden text-[0.6875rem] text-slate-500 mt-0.5 truncate">
-            {dayLabel(card.soldDate)}{via ? ` · ${via}` : ''}{m.cost !== null ? ` · paid ${formatCurrency(m.cost)}` : ''}
+            {dayLabel(card.soldDate)}{via ? ` · ${via}` : ''}{` · paid ${formatCurrency(m.cost)}`}
           </div>
           {card.soldNote && <div className="text-[0.6875rem] text-slate-500 italic mt-0.5 truncate">“{card.soldNote}”</div>}
         </div>
@@ -342,15 +340,15 @@ function SoldRow({ card, onEdit, onRestore }: { card: SoldCard; onEdit: () => vo
         <span>{dayLabel(card.soldDate)}</span>
         {via && <span className="text-[0.6875rem] text-slate-500">{via}</span>}
       </div>
-      <div className="hidden wide:flex items-center text-sm text-slate-300">{m.cost !== null ? formatCurrency(m.cost) : <span className="text-slate-500">—</span>}</div>
+      <div className="hidden wide:flex items-center text-sm text-slate-300">{formatCurrency(m.cost)}</div>
 
       {/* Sold for; on a phone the profit sits under it */}
       <div className="flex flex-col items-end wide:items-start self-end wide:self-auto">
         <span className="text-[0.9375rem] wide:text-sm text-ink font-semibold wide:font-medium tabular-nums">{formatCurrency(m.soldFor)}</span>
-        <span className={cn('wide:hidden text-xs font-medium tabular-nums', tone(m.profit))}>{m.profit === null ? 'no price paid' : signed(m.profit)}</span>
+        <span className={cn('wide:hidden text-xs font-medium tabular-nums', tone(m.profit))}>{signed(m.profit)}</span>
       </div>
       <div className={cn('hidden wide:flex items-center text-sm font-semibold tabular-nums', tone(m.profit))}>
-        {m.profit === null ? <span className="text-xs font-normal text-slate-500">no price paid</span> : signed(m.profit)}
+        {signed(m.profit)}
       </div>
 
       <div className="col-start-2 row-start-1 wide:col-start-auto wide:row-start-auto self-start wide:self-auto flex items-center justify-end gap-0.5 -mr-1.5 wide:mr-0">

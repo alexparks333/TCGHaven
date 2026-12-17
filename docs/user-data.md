@@ -108,8 +108,8 @@ as a "new card unlock" — see "Card Unlocked" celebration under [Zustand Store]
 `quantity` = how many, and the rest stay in Inventory under the old id (`InventoryPage.tsx` `handleSold`);
 optional `soldVia` (eBay / TCGplayer / Local / Trade / Other) and `soldNote` — no fees field: the sale
 price is entered with fees already out (the Owner); a sale can be edited (rewritten whole) or put back after a confirm. The money rules are in
-`lib/sold.ts`: profit = soldPrice − purchasePrice × quantity, and **unknown** (not counted) when no
-price was paid.
+`lib/sold.ts`: profit = soldPrice − purchasePrice × quantity; no price paid means a $0 cost, so
+the whole sale is profit (the Owner, 2026-12-17).
 
 **Loaded on first need (2026-11-30), not at sign-in:** `lib/soldCards.ts` `ensureSoldCards` /
 `useSoldCards(uid, when)` — the Sold page, Portfolio while "include sold" is on, and the delete-account

@@ -5,10 +5,9 @@ import type { SoldCard, SoldVia } from './types'
 //
 //  · sold for  = soldPrice — what the seller got for the lot (`quantity` cards), entered with any fees
 //                already taken out (the Owner, 2026-12-16: no separate fees)
-//  · cost      = purchasePrice × quantity — only when a purchase price was entered; a card with
-//                no price paid has an UNKNOWN cost, never $0 (it used to count as pure profit, so
-//                22 Riftbound cards with no price showed $1,738.78 "P&L" — all of it)
-//  · profit    = sold for − cost, or null when the cost is unknown
+//  · cost      = purchasePrice × quantity — no price paid means $0 (pulled from a pack, a gift), so
+//                the whole sale is profit (the Owner, 2026-12-17)
+//  · profit    = sold for − cost
 
 export const SOLD_VIA: { id: SoldVia; label: string }[] = [
   { id: 'ebay', label: 'eBay' },
@@ -21,14 +20,14 @@ export const soldViaLabel = (v?: SoldVia) => SOLD_VIA.find((o) => o.id === v)?.l
 
 export interface SaleMoney {
   soldFor: number
-  cost: number | null
-  profit: number | null
+  cost: number
+  profit: number
 }
 
 export function saleMoney(c: Pick<SoldCard, 'soldPrice' | 'purchasePrice' | 'quantity'>): SaleMoney {
   const soldFor = c.soldPrice || 0
-  const cost = c.purchasePrice > 0 ? c.purchasePrice * (c.quantity || 1) : null
-  return { soldFor, cost, profit: cost === null ? null : soldFor - cost }
+  const cost = c.purchasePrice > 0 ? c.purchasePrice * (c.quantity || 1) : 0
+  return { soldFor, cost, profit: soldFor - cost }
 }
 
 /** A "YYYY-MM-DD" as that day in the viewer's own time zone. `new Date('2026-12-16')` is midnight UTC —
@@ -51,20 +50,16 @@ export function startOf(filter: TimeFilter, now = new Date()): Date | null {
 export interface SoldTotals {
   soldFor: number
   cards: number
-  /** profit over the sales with a known cost */
   profit: number
-  /** cards sold with no purchase price — left out of `profit` */
-  unknownCostCards: number
 }
 
 export function soldTotals(list: SoldCard[]): SoldTotals {
-  const t: SoldTotals = { soldFor: 0, cards: 0, profit: 0, unknownCostCards: 0 }
+  const t: SoldTotals = { soldFor: 0, cards: 0, profit: 0 }
   for (const c of list) {
     const m = saleMoney(c)
     t.soldFor += m.soldFor
     t.cards += c.quantity || 1
-    if (m.profit === null) t.unknownCostCards += c.quantity || 1
-    else t.profit += m.profit
+    t.profit += m.profit
   }
   return t
 }
@@ -82,7 +77,7 @@ export function monthlySales(list: SoldCard[], max = 12, now = new Date()): { ke
     const m = byMonth.get(k) ?? { soldFor: 0, profit: 0, cards: 0 }
     const money = saleMoney(c)
     m.soldFor += money.soldFor
-    m.profit += money.profit ?? 0
+    m.profit += money.profit
     m.cards += c.quantity || 1
     byMonth.set(k, m)
   }

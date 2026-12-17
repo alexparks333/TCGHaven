@@ -1131,8 +1131,8 @@ export default function InventoryPage() {
           const paid = sellCard.purchasePrice * sellQty       // for the cards being sold
           const market = (sellCard.currentPrice ?? 0) * sellQty
           const salePriceNum = toUSD(parseFloat(salePrice) || 0) // USD, like paid
-          // Profit = sale price (fees already out) − what they cost; unknown with no price paid (lib/sold.ts)
-          const pnl = salePriceNum > 0 && sellCard.purchasePrice > 0 ? salePriceNum - paid : null
+          // Profit = sale price (fees already out) − what they cost; no price paid = $0 (lib/sold.ts)
+          const pnl = salePriceNum > 0 ? salePriceNum - Math.max(0, paid) : null
           return (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
               <div className="absolute inset-0 bg-black/60 backdrop-blur-sm touch-none" onClick={() => setSellCard(null)} />
@@ -1186,7 +1186,7 @@ export default function InventoryPage() {
                 <div className="grid grid-cols-2 gap-2 mb-4">
                   <div className="bg-slate-800/40 rounded-xl p-3 border border-slate-700/30">
                     <div className="text-slate-500 text-[0.625rem] uppercase tracking-wide mb-1">You Paid</div>
-                    <div className="text-ink font-semibold text-sm">{sellCard.purchasePrice > 0 ? formatCurrency(paid) : '—'}</div>
+                    <div className="text-ink font-semibold text-sm">{formatCurrency(Math.max(0, paid))}</div>
                   </div>
                   <div className="bg-slate-800/40 rounded-xl p-3 border border-slate-700/30">
                     <div className="text-slate-500 text-[0.625rem] uppercase tracking-wide mb-1">Market Value</div>
@@ -1212,7 +1212,7 @@ export default function InventoryPage() {
 
                 {salePriceNum > 0 && (
                   <div className={`-mt-1.5 mb-3 text-xs font-medium ${pnl === null ? 'text-slate-500' : pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                    {pnl === null ? 'No price paid, so no profit figure' : `${pnl >= 0 ? '+' : ''}${formatCurrency(pnl)} profit`}
+                    {pnl === null ? '' : `${pnl >= 0 ? '+' : ''}${formatCurrency(pnl)} profit`}
                   </div>
                 )}
 
