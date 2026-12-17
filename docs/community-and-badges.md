@@ -377,7 +377,13 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
   234 and 451 pieces. Rejected: Meshy Relief ($0.80, 2 px off), MoGe-2/3 (non-commercial weights
   despite fal's badge), Iris-Z (soft), SAM 3.1 text prompts (missed most parts), Marigold V2 (gone
   from fal). The old white flood-fill `cutout()` cut the white "3" out of that pin (white strokes
-  touching the border) — the fal engine's BiRefNet outline fixes it; the local engine still has it.
+  touching the border) — BiRefNet's outline fixes it. The old pipeline was then removed from the code
+  (2026-12-17, the owner's call: no fallback). **Comparing (temporary):** Relief Studio → Analyze →
+  "Compare new vs old pipeline" runs the art through both and puts a New / Old switch in the 3D view
+  (piece edits reset on a switch; "Save relief" saves the kit shown). The old kit comes from the
+  Modal app as deployed before the switch, via the PC's `server.py` (`/analyze?engine=old`, signing
+  its own ticket from `.env.local`). Redeploying `modal_app.py` ends it; remove the switch then
+  (`comparePipelines` / `showPipeline` in ReliefStudio.tsx, `ReliefPipeline`, `old_pipeline()`).
 - **Relief Studio** (staff portal → Badges → edit badge → Relief Studio, 2026-10-29) —
   `components/admin/ReliefStudio.tsx` + `lib/reliefStudio.ts`. The AI runs **once per picture**
   on `tools/havenrelief/server.py` (`http://127.0.0.1:7861`, this PC's GPU for now —

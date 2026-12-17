@@ -1,9 +1,8 @@
 # HavenRelief
 
-Turns flat pin art into a sculpted bas-relief pin for TCG Haven. Two engines make the same kit:
-
-**fal (the default, 2026-12-17)** — hosted models on fal.ai, no GPU (`fal_engine.py`); ~$0.50 and
-~2½ min a pin. Needs `FAL_KEY` (in the repo's `.env.local`, or the environment).
+Turns flat pin art into a sculpted bas-relief pin for TCG Haven, with hosted models on fal.ai
+(`fal_engine.py`) — no GPU needed; ~$0.50 and ~2½ min a pin. Needs `FAL_KEY` (in the repo's
+`.env.local`, or the environment).
 
 - **Normals:** Nano Banana 3 dense perception (surface normals).
 - **Layers:** Hi3D image to relief (16-bit).
@@ -11,16 +10,14 @@ Turns flat pin art into a sculpted bas-relief pin for TCG Haven. Two engines mak
 - **Outline:** BiRefNet v2 (art on white). **material.png:** PATINA metalness + roughness.
 
 ```bash
-pip install -r requirements-fal.txt        # no torch needed
-python server.py                           # the Studio's server, fal engine
+pip install -r requirements.txt            # numpy, scipy, scikit-image, Pillow, certifi — no torch
+python server.py                           # the Studio's server
 python havenrelief.py art.png              # one pin from the command line
 ```
 
-**local (`--engine local`)** — open models (commercially licensed) on your own GPU. No per-pin fees.
-
-- **Pieces:** Segment Anything 2.1 Large (Apache-2.0), plus a colour split for what it leaves.
-- **Layers:** Marigold Depth v1.1 (Open-RAIL++), at two sizes combined.
-- **Detail:** Marigold Normals v1.1 (Open-RAIL++).
+The old pipeline (SAM 2.1 + Marigold on our own GPU) was removed on 2026-12-17. Until the comparison
+is done, the Studio's "Compare new vs old pipeline" fetches it from the cloud GPU as it was deployed
+(server.py `engine=old`).
 
 The bake-off that chose the fal models, and its scripts, are in `bakeoff/`.
 
@@ -28,53 +25,29 @@ The AI makes a **relief kit** (raw results, no styling choices); the staff porta
 Studio** turns it into a pin with live controls. Run the server for the Studio:
 
 ```powershell
-.venv\Scripts\python server.py --engine local   # http://127.0.0.1:7861 — the Studio analyzes through it
+.venv\Scripts\python server.py                  # http://127.0.0.1:7861 — the Studio analyzes through it
 ```
 
 Every analysis is cached in `cache/` by the image's bytes, so the same art again is instant.
 
-## Speed
-
-| Machine | One pin (2048px) |
-|---|---|
-| NVIDIA RTX 4090 | about 1–1½ min (about 2½ min at `--quality high`, which the Studio uses) |
-| Apple Silicon | a few minutes |
-| CPU only (e.g. the Intel MacBook) | up to about an hour |
-
-The first run also downloads the models once (about 6 GB).
-
-## Setup: Windows + NVIDIA
-
-1. Install **Python 3.11** from python.org. Tick "Add python.exe to PATH".
-2. Install **Git**, or copy this `tools/havenrelief` folder over.
-3. In PowerShell, inside `tools\havenrelief`:
-
-```powershell
-py -3.11 -m venv .venv
-.venv\Scripts\activate
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
-pip install -r requirements.txt
-python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
-```
-
-The last line should print `True NVIDIA GeForce RTX 4090`.
-
-## Setup: Linux + NVIDIA
+## Setup (Mac, Windows or Linux — any machine)
 
 ```bash
-python3.11 -m venv .venv && source .venv/bin/activate
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+python3 -m venv .venv && source .venv/bin/activate     # Windows: py -m venv .venv; .venv\Scripts\activate
 pip install -r requirements.txt
 ```
+
+`FAL_KEY` goes in the repo's `.env.local` (from 1Password — never in git).
 
 ## Make a pin
 
 ```bash
 python havenrelief.py "C:\path\to\jinx.png"
-python havenrelief.py jinx.png --quality high
+python havenrelief.py jinx.png --levels 0     # the default pin smooth instead of 8 levels
 ```
 
-- **`--quality high`** averages more AI passes, for cleaner detail.
+The five fal calls run at once; Hi3D sets the pace (~2½ min). Every fal answer is kept in
+`cache/fal/`, so the same art again costs nothing.
 
 Output goes to `out/<art name>/`:
 
@@ -100,5 +73,5 @@ Then in the staff portal: **Badges → edit the badge**.
 
 ## Keep in sync with the app
 
-- **Relief height** is set by the app alone (`RELIEF_DEPTH` in `components/badges/pinRelief.ts`). The normal map is Marigold's raw object-space normals, so it fits any height.
+- **Relief height** is set by the app alone (`RELIEF_DEPTH` in `components/badges/pinRelief.ts`). The normal map is Nano Banana 3's object-space normals, so it fits any height.
 - **Height map orientation:** white = high, black = the pin's base. Outside the cutout it's 0.

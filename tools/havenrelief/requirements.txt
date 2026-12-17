@@ -1,9 +1,7 @@
-# HavenRelief — install PyTorch first for your GPU (see README), then: pip install -r requirements.txt
-# transformers 5 for Segment Anything 2.1; diffusers 0.42 for Marigold Depth + Normals alongside it
-diffusers==0.42.1
-transformers==5.22.2
-accelerate>=1.0
+# HavenRelief (fal_engine.py): no torch, no GPU — the models run on fal.ai.
+# pip install -r requirements.txt   (FAL_KEY in the environment or the repo's .env.local)
 numpy>=1.26,<2.3
 scipy>=1.11
 scikit-image>=0.24
 pillow>=10.0
+certifi

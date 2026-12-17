@@ -11,6 +11,7 @@ Chosen in the 2026-12-17 bake-off (tools/havenrelief/bakeoff/, report in docs/co
             (watershed from its inside), and what it leaves is split by colour as before
   Material  PATINA (fal-ai/patina) metalness + roughness -> material.png (R = metal, G = rough),
             the start of automatic finishes; the Studio ignores it until it reads it
+(The engine was HavenRelief's second; the first, SAM 2.1 + Marigold on our own GPU, was removed.)
 
 All five run at once on fal (~2½ min, set by Hi3D; ~$0.55 a pin). Needs FAL_KEY (environment, or
 the repo's .env.local). No GPU, no torch: numpy, scipy, scikit-image and Pillow only.
@@ -337,13 +338,11 @@ def analyze(hr, img, mask, has_alpha):
     t0 = time.time()
     log("fal: " + ", ".join(jobs) + " (all at once)")
     out, errs = parallel(jobs)
-    for need in ("normals", "height", "pieces"):
+    for need in ("normals", "height", "pieces", "outline"):
         if need in errs:
             raise RuntimeError(f"{need} failed: {errs[need]}")
     if "outline" in out:
         mask = outline_mask(out["outline"][0], rgb, size)
-    elif "outline" in errs:
-        log("outline failed — keeping the white cut-out")
     layers = height_layers(out["height"][0], mask, size)
     normals = kit_normals(out["normals"][0], mask, size)
     detail = hr.fine_detail(normals, mask)

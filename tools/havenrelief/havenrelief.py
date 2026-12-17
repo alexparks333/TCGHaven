@@ -2,33 +2,34 @@
 """HavenRelief — the AI half of TCG Haven's pin relief tool.
 
     python havenrelief.py path/to/art.png            # -> out/<name>/ : the relief kit + a default pin
-    python havenrelief.py art.png --quality high     # more AI passes averaged: cleaner detail, slower
     python havenrelief.py art.png --levels 0         # the default pin smooth instead of in 8 levels
     python server.py                                 # the same analysis for the staff portal (see server.py)
 
 The AI runs once per picture and makes no styling choices: it saves a "relief kit" of raw results,
 and the staff portal's Relief Studio turns that into a pin with live controls (depth, smooth or
-stepped, detail, raising/lowering single pieces) — no AI re-run per tweak. Open models only,
-licensed for commercial use:
-  1. Cutout      the art's backdrop (white + its soft drop shadow) is removed from the border inward
-  2. Pieces      Segment Anything 2.1 Large (Apache-2.0), whole picture + overlapping crops: every
-                 letter, gem and figure part; what it leaves is split by colour (scikit-image)
-  3. Layers      Marigold Depth v1.1 (Open-RAIL++) at 768 and 1536, combined piece by piece
-  4. Detail      Marigold Normals v1.1 (Open-RAIL++): the surface direction of every pixel, also
-                 integrated into fine height detail (the heavy maths, done here once)
+stepped, detail, raising/lowering single pieces) — no AI re-run per tweak. The models are hosted on
+fal.ai (fal_engine.py, chosen in the 2026-12-17 bake-off — bakeoff/): no GPU needed here.
+  1. Outline   BiRefNet v2 for art on white; art with transparency keeps its own alpha
+  2. Pieces    Nano Banana 3 instance segmentation, snapped to the art's edges; what it leaves is
+               split by colour (scikit-image)
+  3. Layers    Hi3D image to relief (16-bit)
+  4. Detail    Nano Banana 3 surface normals, also integrated into fine height detail
+  5. Material  PATINA metalness + roughness (material.png)
 
 The kit (all 2048², 16-bit values split across two 8-bit channels since browsers only read 8-bit
 PNGs: value = (R·256 + G) / 65535):
   art.webp     the colours, transparent around the pin                      -> "Pin art"
   layers.png   depth, 0..1 inside the cutout (0 outside)
   detail.png   fine detail, -1..1 stored as (d + 1) / 2
-  normal.png   Marigold's normals, object space (x right, y up, z out)      -> "Normal map"
+  normal.png   the normals, object space (x right, y up, z out)             -> "Normal map"
   pieces.png   object id per pixel, R + G·256 + B·65536 (0 = no object)
-  kit.json     { version, size, pieces }
+  material.png R = metalness, G = roughness (not read by the Studio yet)
+  kit.json     { version, size, pieces, ai }
 plus a pin made with default settings, for checking or uploading by hand:
   height.png   -> "Depth map"   and   clay.png / color.png previews
 
-Runs on an NVIDIA GPU (about a minute), Apple Silicon (MPS) or CPU (slow: up to an hour).
+Needs FAL_KEY (environment or the repo's .env.local). The previous SAM 2.1 + Marigold analysis
+(our own GPU) was removed on 2026-12-17; it's in git history before that date.
 """
 import argparse
 import json
@@ -42,25 +43,12 @@ from scipy import ndimage
 
 MAX_SIDE = 2048
 KIT_VERSION = 1
-ANALYSIS_REV = 3  # in the server's cache key: bumped when the analysis itself changes (2: Marigold in 768 tiles; 3: SAM 2.1 + Marigold Depth)
-# Which AI makes the kit: "fal" (hosted models — fal_engine.py, chosen in the 2026-12-17 bake-off) or
-# "local" (SAM 2.1 + Marigold on our own GPU, below). The cache key carries it: f"{ENGINE}{rev}".
-ENGINES = {"fal": 1, "local": ANALYSIS_REV}
-ENGINE = os.environ.get("HAVENRELIEF_ENGINE", "fal")
-QUALITY = {"fast": (1, 2), "normal": (3, 4), "high": (6, 6)}  # Marigold (ensemble, steps)
+ANALYSIS_REV = "fal1"  # in the server's cache key: changed when the analysis itself changes (the GPU era ended at r3)
+QUALITY = ("fast", "normal", "high")  # accepted for the Studio's requests; the hosted models have one quality
 
 
 def log(msg):
     print(f"[havenrelief] {msg}", flush=True)
-
-
-def pick_device():
-    import torch
-    if torch.cuda.is_available():
-        return "cuda", torch.float16
-    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
-        return "mps", torch.float32
-    return "cpu", torch.float32
 
 
 # ── Input ───────────────────────────────────────────────────────────────────────────────────
@@ -104,178 +92,7 @@ def cutout(a):
     return ndimage.binary_erosion(mask, iterations=2)
 
 
-# ── The models (each loaded once, on first use — server.py keeps them between requests) ────
-
-class Models:
-    def __init__(self):
-        import torch
-        self.device, self.dtype = pick_device()
-        self.big_gpu = self.device == "cuda" and torch.cuda.get_device_properties(0).total_memory > 20e9
-        self._depth = self._normals = self._sam = None
-
-    def depth(self, img, quality="normal"):
-        """Marigold Depth v1.1 (Open-RAIL++, like the normals) at two sizes: 768, the size it was
-        trained at, gets the big layering right (what's in front of what, the plate flat); 1536
-        picks up the fine raised parts (numbers, small figures). Returns (coarse, fine) nearness,
-        each unscaled (white = near). Replaced Depth Anything V2 Small, which saw every pin tilted
-        (the bottom nearer) and barely saw raised lettering."""
-        import torch
-        from diffusers import MarigoldDepthPipeline
-        if self._depth is None:
-            self._depth = MarigoldDepthPipeline.from_pretrained(
-                "prs-eth/marigold-depth-v1-1", variant="fp16" if self.dtype == torch.float16 else None, dtype=self.dtype
-            ).to(self.device)
-            self._depth.set_progress_bar_config(disable=True)
-        ensemble, steps = QUALITY[quality] if self.device != "cpu" else (1, 2)
-        out = []
-        for res in (768, 1536 if self.device != "cpu" else 1024):
-            p = self._depth(img, num_inference_steps=steps, ensemble_size=ensemble, processing_resolution=res,
-                            match_input_resolution=True, batch_size=1).prediction[0]
-            p = np.asarray(p, np.float32)
-            out.append(1 - (p[..., 0] if p.ndim == 3 else p))  # Marigold: 0 = near → flip to white = near
-        return out
-
-    def normals(self, img, quality="normal", tile=0):
-        """Marigold normals at the art's native resolution. With room on the GPU it runs the whole
-        image in one pass; otherwise overlapping tiles, feather-blended (no seams)."""
-        import torch
-        from diffusers import MarigoldNormalsPipeline
-        if self._normals is None:
-            self._normals = MarigoldNormalsPipeline.from_pretrained(
-                "prs-eth/marigold-normals-v1-1", variant="fp16" if self.dtype == torch.float16 else None, dtype=self.dtype
-            ).to(self.device)
-            self._normals.set_progress_bar_config(disable=True)
-        pipe = self._normals
-        ensemble, steps = QUALITY[quality] if self.device != "cpu" else (1, 2)
-        # Marigold sees 768 px at a time, the size it was trained at: run on the whole 2048 picture
-        # in one pass it came out nearly flat, and partly back to front (left/right swapped)
-        tile = tile or 768
-        W, H = img.size
-
-        def run(im, res=None):
-            out = pipe(im, num_inference_steps=steps, ensemble_size=ensemble, processing_resolution=res or im.size[0],
-                       match_input_resolution=True, batch_size=1)
-            return np.asarray(out.prediction[0], dtype=np.float32)
-
-        if tile >= max(W, H):
-            n = run(img)
-        else:
-            T, OV = tile, tile // 5
-            acc = np.zeros((H, W, 3), np.float32)
-            wsum = np.zeros((H, W, 1), np.float32)
-            xs = list(range(0, W - T, T - OV)) + [W - T]
-            ys = list(range(0, H - T, T - OV)) + [H - T]
-            ramp = np.minimum(1, np.minimum(np.arange(T) + 1, T - np.arange(T)) / OV).astype(np.float32)
-            win = (ramp[None, :] * ramp[:, None])[..., None]
-            k, total, t0 = 0, len(xs) * len(ys), time.time()
-            for y in ys:
-                for x in xs:
-                    acc[y:y + T, x:x + T] += run(img.crop((x, y, x + T, y + T))) * win
-                    wsum[y:y + T, x:x + T] += win
-                    k += 1
-                    log(f"  normals tile {k}/{total} ({time.time() - t0:.0f}s)")
-            n = acc / np.maximum(wsum, 1e-6)
-            # Each tile guesses its own overall tilt, which showed as seams: the broad shape comes
-            # from one pass over the whole picture (at 768), the fine detail from the tiles
-            whole = run(img, tile)
-            s = W / 24
-            for c in range(3):
-                n[..., c] = ndimage.gaussian_filter(whole[..., c], s) + n[..., c] - ndimage.gaussian_filter(n[..., c], s)
-        return n / np.linalg.norm(n, axis=-1, keepdims=True)
-
-    def pieces(self, img, mask):
-        """Segment Anything 2.1 Large (Apache-2.0) cuts the art into its parts — each letter, gem,
-        star, character and frame ornament. It runs on the whole picture and again on 2×2 and 3×3
-        overlapping crops, so small parts get the model's full 1024 px; duplicates are dropped.
-        Masks are painted largest first, so smaller parts sit on top of the ones they belong to.
-        What no mask covers (often a plain plate or backdrop) is split where the art's colour
-        changes — not by depth, which carved plates into diagonal wedges — and every piece ends
-        up one connected area, specks merged into a neighbour. Every pixel of the pin gets a piece."""
-        masks = self._sam_masks(img, mask)
-        seg = np.zeros(mask.shape, np.int32)
-        for i, (box, m) in enumerate(sorted(masks, key=lambda t: -t[1].sum()), 1):
-            x, y = box
-            seg[y:y + m.shape[0], x:x + m.shape[1]][m] = i
-        seg[~mask] = 0
-        seg = fill_gaps(seg, mask, np.asarray(img, np.float32) / 255)
-        return tidy_pieces(seg, mask)
-
-    def _sam_masks(self, img, mask, crops=((1, 48), (2, 32), (3, 24)), overlap=0.25, iou_th=0.78, stab_th=0.88):
-        """[(crop origin (x, y), bool mask in that crop)] from SAM 2.1's automatic point grid."""
-        import torch
-        import torch.nn.functional as F
-        from transformers import Sam2Model, Sam2Processor
-        if self._sam is None:
-            name = "facebook/sam2.1-hiera-large"
-            self._sam = (Sam2Processor.from_pretrained(name), Sam2Model.from_pretrained(name, torch_dtype=torch.float32).to(self.device).eval())
-        proc, model = self._sam
-        W, H = img.size
-        found = []  # (origin, crop mask, score)
-        t0 = time.time()
-        for n, pps in crops:
-            cw = W if n == 1 else int(W / (n - (n - 1) * overlap))
-            ch = H if n == 1 else int(H / (n - (n - 1) * overlap))
-            for y in ([0] if n == 1 else np.linspace(0, H - ch, n).astype(int)):
-                for x in ([0] if n == 1 else np.linspace(0, W - cw, n).astype(int)):
-                    inside = mask[y:y + ch, x:x + cw]
-                    if inside.sum() < 100:
-                        continue
-                    crop = img.crop((x, y, x + cw, y + ch))
-                    g = (np.arange(pps) + 0.5) / pps
-                    pts = np.array([(gx * cw, gy * ch) for gy in g for gx in g])
-                    pts = pts[inside[pts[:, 1].astype(int).clip(0, ch - 1), pts[:, 0].astype(int).clip(0, cw - 1)]]
-                    with torch.no_grad():
-                        emb = model.get_image_embeddings(proc(images=crop, return_tensors="pt")["pixel_values"].to(self.device))
-                        for i in range(0, len(pts), 64):
-                            b = pts[i:i + 64]
-                            ip = proc(images=crop, input_points=[[[list(p)] for p in b]], input_labels=[[[1] for _ in b]], return_tensors="pt").to(self.device)
-                            o = model(image_embeddings=emb, input_points=ip["input_points"], input_labels=ip["input_labels"], multimask_output=True)
-                            lg = o.pred_masks[0].reshape(-1, 1, *o.pred_masks.shape[-2:]).float()
-                            up = F.interpolate(lg, size=(ch, cw), mode="bilinear", align_corners=False)[:, 0]
-                            stab = (up > 1).flatten(1).sum(1).float() / (up > -1).flatten(1).sum(1).float().clamp(min=1)
-                            score = o.iou_scores[0].reshape(-1)
-                            for k in torch.nonzero((score > iou_th) & (stab > stab_th))[:, 0].tolist():
-                                m = (up[k] > 0).cpu().numpy() & inside
-                                if m.sum() <= 32:
-                                    continue
-                                # a crop's mask running into the crop's edge (not the picture's) is cut off
-                                if n > 1 and ((x > 0 and m[:, 0].any()) or (x + cw < W and m[:, -1].any())
-                                              or (y > 0 and m[0].any()) or (y + ch < H and m[-1].any())):
-                                    continue
-                                found.append(((int(x), int(y)), m, float(score[k]) * float(stab[k])))
-            log(f"  pieces: crops {n}x{n}, {len(found)} masks ({time.time() - t0:.0f}s)")
-        # the backdrop (a mask over most of the pin) isn't a piece
-        total = mask.sum()
-        found = [f for f in found if f[1].sum() < 0.5 * total]
-        return [(o, m) for o, m, _ in dedupe_masks(found, mask.shape, self.device)]
-
-
 # ── Pieces: masks -> one piece id per pixel ─────────────────────────────────────────────────
-
-def dedupe_masks(found, shape, device="cpu", iou_max=0.8, step=8):
-    """Best first, dropping any mask that overlaps an already-kept one by IoU > iou_max (compared
-    on an 8× smaller grid, all pairs at once)."""
-    import torch
-    if not found:
-        return []
-    found = sorted(found, key=lambda f: -f[2])
-    H, W = shape
-    small = np.zeros((len(found), (H + step - 1) // step, (W + step - 1) // step), np.float16)
-    for i, ((x, y), m, _) in enumerate(found):
-        full = np.zeros(shape, bool)
-        full[y:y + m.shape[0], x:x + m.shape[1]] = m
-        small[i] = full[::step, ::step]
-    dev = device if device == "cuda" else "cpu"
-    M = torch.from_numpy(small.reshape(len(found), -1)).to(dev, torch.float16 if dev == "cuda" else torch.float32)
-    inter = (M @ M.T).float().cpu().numpy()
-    area = np.diag(inter)
-    iou = inter / np.maximum(area[:, None] + area[None, :] - inter, 1)
-    keep = []
-    for i in range(len(found)):
-        if not keep or iou[i, keep].max() <= iou_max:
-            keep.append(i)
-    return [found[i] for i in keep]
-
 
 def fill_gaps(seg, mask, rgb, min_frac=0.0004):
     """Areas no mask covers become pieces of their own, split where the art's colour changes
@@ -332,24 +149,6 @@ def tidy_pieces(seg, mask, min_frac=0.0003):
     return remap[out]
 
 
-def fuse_depth(coarse, fine, pieces, mask, weight=0.5):
-    """One depth map from Marigold's two passes: the fine pass's shape, with each piece moved
-    (by `weight` of the difference) to the height the coarse pass gives it. The coarse pass layers
-    the pin better (a plate stays flat); the fine one sees small raised parts better — at full
-    weight, small pieces it saw raised (Pikachu on the 151 pin) sank back. 0..1 inside the pin."""
-    A = np.c_[fine[mask], np.ones(mask.sum())]
-    a, b = np.linalg.lstsq(A, coarse[mask], rcond=None)[0]
-    fine = a * fine + b
-    P = pieces.max() + 1
-    off = np.zeros(P, np.float32)
-    off[1:] = ndimage.median(coarse - fine, pieces, np.arange(1, P))
-    d = fine + weight * ndimage.gaussian_filter(off[pieces], 1.5)
-    lo, hi = np.percentile(d[mask], [0.5, 99.5])
-    d = np.clip((d - lo) / max(hi - lo, 1e-6), 0, 1)
-    d[~mask] = 0
-    return d.astype(np.float32)
-
-
 # ── Analysis: picture -> kit ────────────────────────────────────────────────────────────────
 
 def integrate(gx, gy):
@@ -370,38 +169,6 @@ def integrate(gx, gy):
     return np.real(np.fft.ifft2(Z))[:H, :W]
 
 
-def free_gpu():
-    """Hand back the GPU memory a step held on to. With three models resident (server.py keeps them
-    between requests) the card filled to its last GB, and Windows then quietly spills into system
-    RAM — the same analysis took 150s instead of 60."""
-    import torch
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
-
-
-def analyze(models, img, mask, quality="normal"):
-    """Everything the AI contributes, as plain arrays: layers (depth 0..1), detail (-1..1),
-    normals (unit, object space) and pieces (object ids)."""
-    t0 = time.time()
-    log("pieces (Segment Anything 2.1)")
-    pieces = models.pieces(img, mask)
-    free_gpu()
-
-    log(f"layers (Marigold Depth) [{time.time() - t0:.0f}s]")
-    coarse, fine = models.depth(img, quality)
-    free_gpu()
-    layers = fuse_depth(coarse, fine, pieces, mask)
-
-    log(f"detail (Marigold Normals) [{time.time() - t0:.0f}s]")
-    normals = models.normals(img, quality)
-    free_gpu()
-    detail = fine_detail(normals, mask)
-    log(f"AI done [{time.time() - t0:.0f}s] ({pieces.max()} pieces)")
-    normals = normals.copy()
-    normals[~mask] = (0, 0, 1)
-    return layers, detail, normals, pieces
-
-
 def fine_detail(normals, mask):
     """Fine detail (-1..1): the normals' slopes integrated into height. Integrating predicted normals
     always leaves a broad drift (a false tilt across the pin), so it's removed — the layers give the
@@ -417,18 +184,11 @@ def fine_detail(normals, mask):
     return detail
 
 
-def renormal(models, img, mask, quality="high", engine=None):
+def renormal(img, mask):
     """Just the normals again, and the fine detail made from them (the Studio's "Recalculate
     Normals"): the kit's normal.png and detail.png, as images — its pieces and layers stay."""
-    if (engine or ENGINE) == "fal":
-        import fal_engine
-        normals, detail = fal_engine.renormal(sys.modules[__name__], img, mask)
-    else:
-        normals = models.normals(img, quality)
-        free_gpu()
-        detail = fine_detail(normals, mask)
-        normals = normals.copy()
-        normals[~mask] = (0, 0, 1)
+    import fal_engine
+    normals, detail = fal_engine.renormal(sys.modules[__name__], img, mask)
     return {
         "normal.png": Image.fromarray(((normals * 0.5 + 0.5) * 255).round().astype(np.uint8), "RGB"),
         "detail.png": pack16((detail + 1) / 2),
@@ -441,21 +201,15 @@ def pack16(v):
     return Image.fromarray(np.dstack([q >> 8, q & 255, np.zeros_like(q)]).astype(np.uint8), "RGB")
 
 
-def make_kit(models, src, img, on_white, mask, quality="normal", use_alpha=True, engine=None):
-    """Picture -> the kit, with either engine: (images, meta, raw arrays). The fal engine draws the
-    pin's outline itself for art on white (BiRefNet), so the mask can change here."""
-    extras = {}
-    if (engine or ENGINE) == "fal":
-        import fal_engine
-        layers, detail, normals, pieces, mask, extras = fal_engine.analyze(sys.modules[__name__], img, mask, uses_alpha(src, use_alpha))
-    else:
-        layers, detail, normals, pieces = analyze(models, img, mask, quality)
+def make_kit(src, img, on_white, mask, use_alpha=True):
+    """Picture -> the kit: (images, meta, raw arrays). Art on white gets its outline from BiRefNet,
+    so the mask can change here."""
+    import fal_engine
+    layers, detail, normals, pieces, mask, extras = fal_engine.analyze(sys.modules[__name__], img, mask, uses_alpha(src, use_alpha))
     images, meta = kit_images(on_white, mask, layers, detail, normals, pieces)
     if "material.png" in extras:
         images["material.png"] = extras.pop("material.png")
-    meta["engine"] = engine or ENGINE
-    if extras:
-        meta["ai"] = extras
+    meta["ai"] = extras
     return images, meta, (layers, detail, normals, pieces, mask)
 
 
@@ -631,13 +385,9 @@ def main():
     ap.add_argument("art", help="pin art (PNG/JPEG/WebP), straight-on, on a plain white or transparent background")
     ap.add_argument("--out", default="out", help="output folder (a subfolder per art file)")
     ap.add_argument("--no-alpha", action="store_true", help="ignore the art's transparency: cut out only the white around it")
-    ap.add_argument("--quality", choices=list(QUALITY), default="normal",
-                    help="fast = 1 AI pass; normal = 3 averaged; high = 6 averaged, more steps")
     ap.add_argument("--levels", type=int, default=8,
                     help="the default pin stepped in N evenly spaced levels (2-8, as the Studio starts: 8); 0 = smooth")
     ap.add_argument("--reuse", action="store_true", help="reuse this art's saved kit instead of re-running the AI")
-    ap.add_argument("--engine", choices=list(ENGINES), default=ENGINE,
-                    help="fal = hosted models (default; needs FAL_KEY); local = SAM 2.1 + Marigold on this GPU")
     args = ap.parse_args()
 
     name = os.path.splitext(os.path.basename(args.art))[0]
@@ -646,17 +396,15 @@ def main():
     t0 = time.time()
     src = Image.open(args.art)
     img, on_white, mask = prepare(src, not args.no_alpha)
-    raw = os.path.join(out, f"raw-{args.engine}.npz")
+    raw = os.path.join(out, "raw.npz")
     if args.reuse and os.path.exists(raw):
         log("reusing the saved analysis")
         r = np.load(raw)
         layers, detail, normals, pieces, mask = r["layers"], r["detail"], r["normals"], r["pieces"], r["mask"]
         images, meta = kit_images(on_white, mask, layers, detail, normals, pieces)
     else:
-        models = Models() if args.engine == "local" else None
-        log(f"{args.art}: {args.engine} engine" + (f" on {models.device}, quality {args.quality}" if models else ""))
-        images, meta, (layers, detail, normals, pieces, mask) = make_kit(models, src, img, on_white, mask, args.quality,
-                                                                         not args.no_alpha, args.engine)
+        log(f"{args.art} -> fal")
+        images, meta, (layers, detail, normals, pieces, mask) = make_kit(src, img, on_white, mask, not args.no_alpha)
         np.savez_compressed(raw, layers=layers, detail=detail, normals=normals.astype(np.float32), pieces=pieces, mask=mask)
 
     for fname, im in images.items():

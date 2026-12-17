@@ -1,9 +1,10 @@
 """HavenRelief in the cloud — the same analysis as server.py, at Modal (docs/creators.md "The 3D
 maker's GPU"). Nothing runs (or bills) while nobody is making a pin.
 
-ENGINE "fal" (since 2026-12-17): the worker is a small CPU container that calls the hosted models on
-fal.ai (fal_engine.py) — no GPU, no model download, no long cold start. ENGINE "local": the old
-SAM 2.1 + Marigold analysis on an L40S.
+Since 2026-12-17 the worker is a small CPU container that calls the hosted models on fal.ai
+(fal_engine.py) — no GPU, no model download, no long cold start. (Before: SAM 2.1 + Marigold on an
+L40S. The deployment of that version is what the Studio's "Old" comparison reads from — redeploying
+this file ends the comparison.)
 
     uv tool install modal && modal setup          # once: the Modal CLI + sign in (browser)
     modal secret create havenrelief HAVENRELIEF_SECRET=… HAVENRELIEF_ORIGINS=https://www.tcghaven.org,https://tcghaven.org
@@ -34,9 +35,7 @@ from pathlib import Path
 
 import modal
 
-ENGINE = "fal"        # "fal" = hosted models (fal_engine.py); "local" = SAM 2.1 + Marigold on the GPU below
-GPU = "L40S"          # local engine only — 48 GB: one pass for the normals (big_gpu), ~2½ min a pin
-MAX_GPUS = 3          # the most pins analysed at once — the bill's ceiling (more wait in the queue)
+MAX_GPUS = 3          # the most pins analysed at once (each waits on fal; fal bills per call)
 IDLE_SECONDS = 5      # the GPU is let go almost at once after a pin (idle time is billed); the Studio works in the browser from there
 
 here = Path(__file__).parent
@@ -45,24 +44,13 @@ store = modal.Volume.from_name("havenrelief-store", create_if_missing=True)  # m
 STORE = "/store"
 secret = modal.Secret.from_name("havenrelief")
 
-if ENGINE == "fal":
-    gpu_image = (
-        modal.Image.debian_slim(python_version="3.11")
-        .pip_install_from_requirements(str(here / "requirements-fal.txt"))
-        .env({"HAVENRELIEF_ENGINE": "fal"})
-        .add_local_file(str(here / "havenrelief.py"), "/root/havenrelief.py")
-        .add_local_file(str(here / "fal_engine.py"), "/root/fal_engine.py")
-    )
-    worker = dict(cpu=2.0, memory=6144, secrets=[modal.Secret.from_name("havenrelief-fal")])
-else:
-    gpu_image = (
-        modal.Image.debian_slim(python_version="3.11")
-        .pip_install("torch==2.6.0", "torchvision==0.21.0", index_url="https://download.pytorch.org/whl/cu124")
-        .pip_install_from_requirements(str(here / "requirements.txt"))
-        .env({"HF_HOME": f"{STORE}/hf", "HF_HUB_DISABLE_PROGRESS_BARS": "1", "HAVENRELIEF_ENGINE": "local"})
-        .add_local_file(str(here / "havenrelief.py"), "/root/havenrelief.py")
-    )
-    worker = dict(gpu=GPU)
+gpu_image = (  # (the name stays from the GPU days: it's the worker's image)
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install_from_requirements(str(here / "requirements.txt"))
+    .add_local_file(str(here / "havenrelief.py"), "/root/havenrelief.py")
+    .add_local_file(str(here / "fal_engine.py"), "/root/fal_engine.py")
+)
+worker = dict(cpu=2.0, memory=6144, secrets=[modal.Secret.from_name("havenrelief-fal")])
 web_image = modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]==0.115.12")
 
 
@@ -71,10 +59,10 @@ def cache_path(digest, quality, use_alpha, just_normals, kit_version, rev):
     return f"{STORE}/cache/{digest}-{quality}{'' if use_alpha else '-noalpha'}{'-normals' if just_normals else ''}-v{kit_version}{rev}.json"
 
 
-REV = "fal1" if ENGINE == "fal" else "r3"  # keep in step with havenrelief.py ENGINES
+REV = "fal1"  # keep in step with havenrelief.py ANALYSIS_REV
 
 
-# ── The GPU half ────────────────────────────────────────────────────────────────────────────
+# ── The worker (calls fal; CPU only) ─────────────────────────────────────────────────────────
 
 @app.cls(image=gpu_image, volumes={STORE: store}, timeout=20 * 60,
          max_containers=MAX_GPUS, scaledown_window=IDLE_SECONDS, **worker)
@@ -83,7 +71,7 @@ class Relief:
     def load(self):
         import havenrelief as hr
         self.hr = hr
-        self.models = hr.Models() if hr.ENGINE == "local" else None
+
 
     @modal.method()
     def run(self, data: bytes, quality: str, use_alpha: bool, just_normals: bool) -> dict:
@@ -103,9 +91,9 @@ class Relief:
         t0 = time.time()
         img, on_white, mask = hr.prepare(src, use_alpha)
         if just_normals:
-            images, meta = hr.renormal(self.models, img, mask, quality), {"version": hr.KIT_VERSION, "size": hr.MAX_SIDE}
+            images, meta = hr.renormal(img, mask), {"version": hr.KIT_VERSION, "size": hr.MAX_SIDE}
         else:
-            images, meta, _ = hr.make_kit(self.models, src, img, on_white, mask, quality, use_alpha)
+            images, meta, _ = hr.make_kit(src, img, on_white, mask, use_alpha)
         files = {}
         for name, im in images.items():
             buf = io.BytesIO()

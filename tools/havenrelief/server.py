@@ -1,27 +1,28 @@
 #!/usr/bin/env python3
 """HavenRelief server — the staff portal's Relief Studio sends pin art here and gets the relief
-kit back (see havenrelief.py for what's in it). Runs on the machine with the GPU:
+kit back (see havenrelief.py for what's in it). The models run on fal.ai, so any computer will do:
 
-    python server.py                       # http://127.0.0.1:7861 — the fal engine (hosted models, FAL_KEY)
-    python server.py --engine local        # SAM 2.1 + Marigold on this computer's GPU instead
-    python server.py --engine local --warm # load the local models now, so the first pin is quick too
+    python server.py                       # http://127.0.0.1:7861 (FAL_KEY in the environment or .env.local)
 
-  GET  /health                -> { ok, device, version }
+  GET  /health                -> { ok, device: "fal", version }
   POST /analyze?quality=high  body: the image file -> { meta, files: { "layers.png": base64, ... } }
   POST /normals?quality=high  body: a kit's art.webp -> just { normal.png, detail.png } again
                               (&alpha=0: ignore the art's transparency, cut out only the white around it)
+  POST /analyze?engine=old    THE OLD PIPELINE, for the Studio's New / Old comparison only (temporary):
+                              the same art sent on to the cloud GPU still running SAM 2.1 + Marigold
+                              (HAVENRELIEF_URL + HAVENRELIEF_SECRET in .env.local — the Modal app as
+                              deployed before 2026-12-17; redeploying it ends this)
 
 Every analysis is kept in cache/ by the image's exact bytes + quality: the same art again is
 answered instantly from disk — and it's saved before it's sent, so an analysis whose page was
 closed half-way (the browser gives up on the request) still counts next time.
 
 Only this computer can reach it (127.0.0.1). Pages allowed to call it: localhost:3000, plus any
-origins in HAVENRELIEF_ORIGINS (comma-separated, e.g. the deployed site). A cloud GPU later runs
-this same analysis behind a URL — the Studio only needs the address changed.
+origins in HAVENRELIEF_ORIGINS (comma-separated, e.g. the deployed site).
 
 Creators (docs/creators.md): with HAVENRELIEF_SECRET set (the same value as the site's), every
 analysis needs an X-Relief-Ticket header from the site's /api/relief/ticket — "{uid}.{expires}.
-{hmac-sha256}" — so only TCG Haven creators and staff can use the GPU. Unset = no check (this PC).
+{hmac-sha256}" — so only TCG Haven creators and staff can use it. Unset = no check (this PC).
 """
 import argparse
 import base64
@@ -30,7 +31,6 @@ import hmac
 import io
 import json
 import os
-import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -57,16 +57,44 @@ def ticket_ok(ticket):
     except Exception:
         return False
 CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
-models = None
-gpu = threading.Lock()  # one local analysis at a time — the models share one GPU (fal runs side by side)
 
 
-class _NoLock:
-    def __enter__(self):
-        return self
+def old_pipeline(data, quality, use_alpha):
+    """The old analysis (SAM 2.1 + Marigold) from the cloud GPU as it was deployed — only for the
+    Studio's New / Old comparison. Signs its own ticket with the site's secret, like the site does."""
+    import urllib.error
+    import urllib.request
 
-    def __exit__(self, *a):
-        return False
+    import fal_engine
+
+    def env(name):
+        if os.environ.get(name):
+            return os.environ[name]
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".env.local")
+        for line in open(p, encoding="utf-8").read().splitlines():
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip().strip("\"'").replace("\\$", "$")
+        raise RuntimeError(f"{name} isn't in .env.local — the old pipeline lives on the cloud GPU")
+    base, secret = env("HAVENRELIEF_URL").rstrip("/"), env("HAVENRELIEF_SECRET")
+    expires = int(time.time()) + 3600
+    tk = f"staff-compare.{expires}." + hmac.new(secret.encode(), f"staff-compare.{expires}".encode(), hashlib.sha256).hexdigest()
+
+    def call(url, body=None):
+        req = urllib.request.Request(url, data=body, method="POST" if body else "GET",
+                                     headers={"X-Relief-Ticket": tk, "Content-Type": "application/octet-stream"})
+        try:
+            with fal_engine._open(req, 180) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+    status, body = call(f"{base}/analyze?quality={quality}&alpha={1 if use_alpha else 0}", data)
+    job, t0 = body.get("job"), time.time()
+    while status == 202 and time.time() - t0 < 25 * 60:
+        status, body = call(f"{base}/job/{job}")
+    if status != 200:
+        raise RuntimeError(body.get("error") or f"the cloud GPU replied {status}")
+    body["meta"]["engine"] = "old"
+    return body
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -96,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if urlparse(self.path).path == "/health":
-            return self.reply(200, {"ok": True, "device": models.device if models else "fal", "engine": hr.ENGINE, "version": hr.KIT_VERSION})
+            return self.reply(200, {"ok": True, "device": "fal", "version": hr.KIT_VERSION, "compare": True})
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -115,8 +143,9 @@ class Handler(BaseHTTPRequestHandler):
         if quality not in hr.QUALITY:
             return self.reply(400, {"error": f"quality must be one of {list(hr.QUALITY)}"})
         use_alpha = parse_qs(url.query).get("alpha", ["1"])[0] != "0"
+        old = parse_qs(url.query).get("engine", [""])[0] == "old" and not just_normals
         data = self.rfile.read(size)
-        cached = os.path.join(CACHE, f"{hashlib.sha256(data).hexdigest()}-{quality}{'' if use_alpha else '-noalpha'}{'-normals' if just_normals else ''}-v{hr.KIT_VERSION}{hr.ENGINE}{hr.ENGINES[hr.ENGINE]}.json")
+        cached = os.path.join(CACHE, f"{hashlib.sha256(data).hexdigest()}-{quality}{'' if use_alpha else '-noalpha'}{'-normals' if just_normals else ''}-v{hr.KIT_VERSION}{'old' if old else hr.ANALYSIS_REV}.json")
         if os.path.exists(cached):
             hr.log("same art as before: answered from the cache")
             with open(cached, encoding="utf-8") as f:
@@ -127,24 +156,25 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return self.reply(400, {"error": "that isn't an image"})
         try:
-            with (gpu if hr.ENGINE == "local" else _NoLock()):
-                if os.path.exists(cached):  # finished by another request while this one waited
-                    with open(cached, encoding="utf-8") as f:
-                        return self.reply(200, json.load(f))
-                t0 = time.time()
+            t0 = time.time()
+            if old:
+                hr.log("the OLD pipeline (cloud GPU), for comparing")
+                body = old_pipeline(data, quality, use_alpha)
+            else:
                 img, on_white, mask = hr.prepare(src, use_alpha)
                 if just_normals:
-                    hr.log(f"normals again ({hr.ENGINE})")
-                    images, meta = hr.renormal(models, img, mask, quality), {"version": hr.KIT_VERSION, "size": hr.MAX_SIDE}
+                    hr.log("normals again")
+                    images, meta = hr.renormal(img, mask), {"version": hr.KIT_VERSION, "size": hr.MAX_SIDE}
                 else:
-                    images, meta, _ = hr.make_kit(models, src, img, on_white, mask, quality, use_alpha)
-            files = {}
-            for name, im in images.items():
-                buf = io.BytesIO()
-                hr.save_image(im, buf, name)
-                files[name] = base64.b64encode(buf.getvalue()).decode()
+                    images, meta, _ = hr.make_kit(src, img, on_white, mask, use_alpha)
+                files = {}
+                for name, im in images.items():
+                    buf = io.BytesIO()
+                    hr.save_image(im, buf, name)
+                    files[name] = base64.b64encode(buf.getvalue()).decode()
+                body = {"meta": meta, "files": files}
+            meta = body["meta"]
             hr.log(f"{'normals' if just_normals else 'analyzed'} in {time.time() - t0:.0f}s" + (f" ({meta['pieces']} pieces)" if 'pieces' in meta else ''))
-            body = {"meta": meta, "files": files}
             os.makedirs(CACHE, exist_ok=True)
             with open(cached + ".tmp", "w", encoding="utf-8") as f:
                 json.dump(body, f)
@@ -159,24 +189,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global models
     ap = argparse.ArgumentParser(description="HavenRelief server for the staff portal's Relief Studio")
     ap.add_argument("--port", type=int, default=7861)
-    ap.add_argument("--warm", action="store_true", help="load the local models at start-up")
-    ap.add_argument("--engine", choices=list(hr.ENGINES), default=hr.ENGINE,
-                    help="fal = hosted models (default; FAL_KEY in the environment or .env.local); local = this GPU")
     args = ap.parse_args()
-    hr.ENGINE = args.engine
-    if hr.ENGINE == "fal":
-        import fal_engine
-        fal_engine.fal_key()  # fail now, not on the first pin, when the key is missing
-    models = hr.Models() if hr.ENGINE == "local" else None
-    if args.warm and models:
-        hr.log("loading models…")
-        img, _, mask = hr.prepare(Image.new("RGB", (64, 64), "white"))
-        mask[16:48, 16:48] = True
-        hr.analyze(models, img, mask, "fast")
-    hr.log(f"ready on http://127.0.0.1:{args.port} ({models.device if models else 'fal engine'}); pages allowed: {', '.join(sorted(ORIGINS))}")
+    import fal_engine
+    fal_engine.fal_key()  # fail now, not on the first pin, when the key is missing
+    hr.log(f"ready on http://127.0.0.1:{args.port} (models on fal.ai); pages allowed: {', '.join(sorted(ORIGINS))}")
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 
 

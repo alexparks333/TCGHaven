@@ -16,7 +16,7 @@ import {
   BASE_FINISH_IDS, DETAILS, FINISHES, FINISH_HOLE, LENTICULAR_MAX_PER_SET, LENTICULAR_MAX_SETS, LENTICULAR_MAX_TOTAL, reliefServerUrl, lenticularPictures,
   DEFAULT_METAL, DEFAULT_BACKING, LEVEL_REACH, layerLook, withFinishLayers, type FinishLayer,
   type DetailKind, type LenticularSet, analyzeArt, recalculateNormals, compose, detailMap, finishMap, finishPng, heightPng, normalPng, shapeNormals, loadKit, openKit, reliefServerUp, reliefSettings, saveKit,
-  type Composed, type ReliefKit, type ReliefSettings, type ReliefGpu, RELIEF_GPU_LABEL,
+  type Composed, type ReliefKit, type ReliefSettings, type ReliefGpu, type ReliefPipeline, RELIEF_GPU_LABEL,
 } from '@/lib/reliefStudio'
 import { HOLE_SMOOTH, bakeReliefBuild, cleanRelief, disposeRelief, type LiveRelief } from '@/components/badges/pinRelief'
 import { reliefBuildKey } from '@/lib/reliefBuild'
@@ -127,6 +127,9 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
   const busyRef = useRef(false)
   busyRef.current = !!status
   const [aiRun, setAiRun] = useState<{ kind: AnalyzingKind; startedAt: number } | null>(null) // the AI at work: the friendly loading screen
+  // TEMPORARY (2026-12-17): the same art through the new (fal) and old (SAM + Marigold) pipelines, switched
+  // in the 3D view to compare. Neither kit is saved until "Save relief to badge" saves the one shown.
+  const [pipelines, setPipelines] = useState<{ new: ReliefKit; old: ReliefKit; showing: ReliefPipeline } | null>(null)
   const [error, setError] = useState('')
   const [server, setServer] = useState<boolean | null>(null)
   const [gpu, setGpu] = useState<ReliefGpu | null>(gpuAtOpen)
@@ -434,14 +437,40 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
       setStatus(`Analyzing on ${new URL(reliefServerUrl()).host}…`)
       setAiRun({ kind: 'analyze', startedAt: Date.now() })
       const k = await loadKit(await analyzeArt(art, quality, settings.artHoles))
-      setKit(k); setSelected(0); setOthers([])
-      setSettings((s) => ({ ...s, levelRule: 'borders', pieces: {}, soft: {}, flat: {}, materials: {}, finishOpts: {}, details: {}, finishLayers: [], finishOff: [], names: {}, off: [] })) // piece ids belong to one analysis
+      setKit(k); setSelected(0); setOthers([]); setPipelines(null)
+      setSettings(freshPieces) // piece ids belong to one analysis
       // saved straight away, so the analysis survives whatever happens next
       setStatus('Saving the kit…')
       setKitUrls(await saveKit(storage, fileFolder, k))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally { setStatus(null); setAiRun(null) }
+  }
+
+  // Piece edits (raises, finishes, names…) are by piece id, and ids belong to one analysis
+  const freshPieces = (s: ReliefSettings): ReliefSettings =>
+    ({ ...s, levelRule: 'borders', pieces: {}, soft: {}, flat: {}, materials: {}, finishOpts: {}, details: {}, finishLayers: [], finishOff: [], names: {}, off: [] })
+
+  // TEMPORARY: both pipelines on this art at once (each cached by the server), then the switch in the 3D view
+  async function comparePipelines() {
+    setError('')
+    try {
+      const art = await artBlob()
+      setStatus('Running the new and the old pipeline…')
+      setAiRun({ kind: 'analyze', startedAt: Date.now() })
+      const [fresh, old] = await Promise.all((['new', 'old'] as const).map(async (p) => loadKit(await analyzeArt(art, quality, settings.artHoles, p))))
+      setPipelines({ new: fresh, old, showing: 'new' })
+      setKit(fresh); setSelected(0); setOthers([]); setKitUrls(null)
+      setSettings(freshPieces)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally { setStatus(null); setAiRun(null) }
+  }
+  function showPipeline(which: ReliefPipeline) {
+    if (!pipelines || pipelines.showing === which) return
+    setPipelines({ ...pipelines, showing: which })
+    setKit(pipelines[which]); setSelected(0); setOthers([]); setKitUrls(null) // "Save relief" uploads the kit shown
+    setSettings(freshPieces)
   }
 
   // "Recalculate Normals": the same pin, new normal.png and detail.png — saved with the kit at once
@@ -603,6 +632,19 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
         {brush.on && brush.inside && (
           <div className="absolute pointer-events-none rounded-full border-2 border-amber-400 bg-amber-400/10 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
             style={{ left: brush.x - brush.r, top: brush.y - brush.r, width: brush.r * 2, height: brush.r * 2 }} />
+        )}
+        {kit && pipelines && (
+          <div className="absolute top-3 left-3 flex flex-col gap-1">
+            <div className="flex gap-1 p-1 rounded-xl bg-black/60 backdrop-blur ring-1 ring-amber-400/60" aria-label="Pipeline">
+              {(['new', 'old'] as const).map((p) => (
+                <button key={p} onClick={() => showPipeline(p)} title={p === 'new' ? 'fal: Nano Banana 3 + Hi3D' : 'SAM 2.1 + Marigold (the cloud GPU)'}
+                  className={cn('px-3 py-1 rounded-lg text-xs font-semibold', pipelines.showing === p ? 'bg-amber-400 text-black' : 'text-slate-300 hover:text-white')}>
+                  {p === 'new' ? 'New pipeline' : 'Old pipeline'}
+                </button>
+              ))}
+            </div>
+            <span className="text-[0.625rem] text-slate-400 px-1">Comparing · {pipelines[pipelines.showing].full.pieceCount} pieces · piece edits reset on switch</span>
+          </div>
         )}
         {kit && brush.on && <p className="absolute top-14 left-0 right-0 text-center text-[0.6875rem] text-amber-300 pointer-events-none">Click and drag to paint the selection · hold Alt to erase · scroll or [ ] to resize</p>}
         {kit && (
@@ -790,6 +832,14 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
                   </label>
                   <span className="text-[0.6875rem] text-slate-500">On: transparent areas inside the art become holes. Off: only the outside is cut out. Analyze again after changing it.</span>
                   <span className="text-[0.6875rem] text-slate-500">Starts over: piece edits belong to one analysis.</span>
+                  {gpu !== 'cloud' && (
+                    <div className="flex flex-col gap-1.5 rounded-lg border border-amber-500/40 p-2">
+                      <button onClick={comparePipelines} disabled={!server || !!status} className="btn-secondary justify-center !py-1.5 text-xs disabled:opacity-50">
+                        <Sparkles size={14} />Compare new vs old pipeline
+                      </button>
+                      <span className="text-[0.6875rem] leading-snug text-slate-500">Runs this art through both and adds a New / Old switch to the 3D view. Temporary, for judging the new pipeline; needs this PC&rsquo;s server.</span>
+                    </div>
+                  )}
                 </div>
               </details>
             </fieldset>

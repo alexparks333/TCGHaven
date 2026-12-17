@@ -887,9 +887,14 @@ export async function reliefServerUp(): Promise<boolean> {
 
 /** Sends the art to the analysis server; resolves to the kit's files. useAlpha: false = ignore the
  *  art's transparency (cut out only the white around the pin). */
-export async function analyzeArt(art: Blob, quality: 'fast' | 'normal' | 'high' = 'high', useAlpha = true): Promise<Record<string, Blob>> {
-  return serverFiles(`analyze?quality=${quality}&alpha=${useAlpha ? 1 : 0}`, art)
+export async function analyzeArt(art: Blob, quality: 'fast' | 'normal' | 'high' = 'high', useAlpha = true, pipeline: ReliefPipeline = 'new'): Promise<Record<string, Blob>> {
+  return serverFiles(`analyze?quality=${quality}&alpha=${useAlpha ? 1 : 0}${pipeline === 'old' ? '&engine=old' : ''}`, art)
 }
+
+/** TEMPORARY (2026-12-17): the Studio's New / Old switch, to see how far the fal pipeline beats the
+ *  old SAM 2.1 + Marigold one. Only this PC's server.py answers 'old' (it fetches it from the cloud
+ *  GPU as deployed before the switch). Remove with the switch once the comparison is done. */
+export type ReliefPipeline = 'new' | 'old'
 
 /** Just the normals again (and the fine detail made from them) for a kit's art.webp — the kit's
  *  new normal.png and detail.png; its pieces and layers stay as they are. */
