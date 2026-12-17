@@ -83,6 +83,9 @@ async function renderFront(pin: THREE.Group, size: number): Promise<Blob> {
     return blob
   } finally {
     renderer.dispose()
+    // give the GPU context back now: Chrome keeps ~16 at once and drops the oldest past that — which
+    // can be the Relief Studio's (2026-12-17)
+    renderer.forceContextLoss()
   }
 }
 
