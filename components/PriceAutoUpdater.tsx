@@ -246,8 +246,6 @@ export function PriceAutoUpdater() {
           if (failedGames.has(c.game) && before.livePrices[c.id] != null) prices[c.id] = before.livePrices[c.id]
         }
         if (!anyAnswered) gradedOn = before.gradedOn
-        applyLivePrices(prices)
-        setGradedSources(graded, gradedOn)
         Object.assign(fresh, { prices, graded, gradedOn })
       })()
 
@@ -263,7 +261,7 @@ export function PriceAutoUpdater() {
               items: eligible.map((c) => ({ key: c.id, game: c.game, apiId: c.apiId, isFoil: c.isFoil, edition: c.edition, finish: c.finish, language: c.language, gradingCompany: c.gradingCompany, grade: c.grade, gradeTier: c.gradeTier ?? undefined, condition: c.condition, added: (c.createdAt ?? c.purchaseDate ?? '').slice(0, 10) || undefined })),
             }),
           })
-          if (res.ok) { fresh.baselines = await res.json(); setPriceBaselines(fresh.baselines as Parameters<typeof setPriceBaselines>[0]) }
+          if (res.ok) fresh.baselines = await res.json()
           else failed = true
         } catch {
           failed = true
@@ -273,7 +271,15 @@ export function PriceAutoUpdater() {
       })()
 
       const [status] = await Promise.all([statusPromise, pricesTask, baselinesTask])
+      // Everything lands in one go, and the "updating" grey ends with it (2026-12-28, the Owner: on
+      // opening the app the Portfolio's totals rolled twice — once when the live prices came back, again
+      // when the window baselines did, which moves P&L and Return). Held until both are in, the totals
+      // roll once, from yesterday's numbers straight to today's.
+      applyLivePrices(fresh.prices)
+      setGradedSources(fresh.graded, fresh.gradedOn)
+      if (fresh.baselines) setPriceBaselines(fresh.baselines as Parameters<typeof setPriceBaselines>[0])
       setPriceStatus(status)
+      setPricesRefreshing(false)
 
       // Only remember this load as complete if everything came back; otherwise the next check
       // retries instead of leaving some cards on stale data.
