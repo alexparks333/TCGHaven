@@ -45,6 +45,18 @@ const TIME_FRAME_OPTIONS: { value: 'entry' | '1d' | '7d' | '30d' | '365d'; label
 const ROW_STEP = 60
 const BASELINE_KEY = { '1d': 'd1', '7d': 'd7', '30d': 'd30', '365d': 'd365' } as const
 
+// "Last seen" totals (2026-12-28, the Owner): opening Portfolio shows, in grey, the numbers you saw last
+// time — Collection Value as it was, P&L and Return as they were for that same window (24H, 1W…) —
+// then rolls ONCE to today's when the fresh prices are in. Kept on this device per view (window,
+// floor, games, groups, "- sold"), since each view shows different totals.
+type SeenTotals = { value: number; pnl: number; pnlPct: number }
+const SEEN_MAX_VIEWS = 30
+const seenStorageKey = (uid: string) => `tcghaven:portfolio-seen:${uid}`
+function readSeen(uid: string | undefined): Record<string, SeenTotals> {
+  if (!uid) return {}
+  try { return JSON.parse(localStorage.getItem(seenStorageKey(uid)) ?? '{}') ?? {} } catch { return {} }
+}
+
 export default function PortfolioPage() {
   const {
     cards, priceBaselines, gradedSources, priceStatus, priceLoad, pricesRefreshing,
@@ -53,7 +65,8 @@ export default function PortfolioPage() {
     showFilters, setShowFilters,
   } = useStore(useShallow((s) => ({ cards: s.cards, priceBaselines: s.priceBaselines, gradedSources: s.gradedSources, priceStatus: s.priceStatus, priceLoad: s.priceLoad, pricesRefreshing: s.pricesRefreshing, soldCards: s.soldCards, calcFloor: s.calcFloor, slabFilter: s.slabFilter, setSlabFilter: s.setSlabFilter, activeGames: s.activeGames, trackedGames: s.trackedGames, timeFrame: s.timeFrame, setTimeFrame: s.setTimeFrame, hiddenGroups: s.hiddenGroups, portfolioSort: s.portfolioSort, setPortfolioSort: s.setPortfolioSort, includeSold: s.includeSold, setIncludeSold: s.setIncludeSold, showFilters: s.showFilters, setShowFilters: s.setShowFilters })))
   // sold cards load only when they count here ("include sold") — lib/soldCards.ts
-  useSoldCards(useAuth().user?.uid, includeSold)
+  const uid = useAuth().user?.uid
+  useSoldCards(uid, includeSold)
   // Only games the user tracks (Inventory's game tabs) count toward anything on this page — see
   // portfolioGames() in lib/store.ts.
   const activeGames = useMemo(() => portfolioGames(filterGames, trackedGames), [filterGames, trackedGames])
@@ -262,7 +275,42 @@ export default function PortfolioPage() {
     setDemo({ value: base + pnl, pnl, pnlPct: base > 0 ? (pnl / base) * 100 : 0 })
     demoTimer.current = setTimeout(() => setDemo(null), 2600)
   }
-  const shown = demo === null ? totals : { ...totals, ...demo }
+
+  // Last seen → today's, in one roll. While prices are refreshing (or for a moment when the page first
+  // shows numbers that differ from last time), the tiles hold the last-seen numbers in grey; whatever
+  // lands in between (cached prices, live prices, baselines) doesn't move them. When the hold ends they
+  // roll once to the live totals.
+  const viewKey = `${timeFrame}|${calcFloor}|${includeSold ? 1 : 0}|${[...activeGames].sort().join(',')}|${[...hiddenGroups].sort().join(',')}`
+  const seen = useRef<Record<string, SeenTotals> | null>(null)
+  if (seen.current === null && uid) seen.current = readSeen(uid)
+  const lastSeen = seen.current?.[viewKey] ?? null
+  const differsFromSeen = lastSeen !== null && (
+    formatCurrency(lastSeen.value) !== formatCurrency(totals.value)
+    || formatCurrency(lastSeen.pnl) !== formatCurrency(totals.pnl)
+    || formatPercent(lastSeen.pnlPct) !== formatPercent(totals.pnlPct))
+  const [settling, setSettling] = useState(true)
+  useEffect(() => {
+    if (!priceLoad.complete || !settling) return
+    const t = setTimeout(() => setSettling(false), 700)
+    return () => clearTimeout(t)
+  }, [priceLoad.complete, settling])
+  const holding = lastSeen !== null && (pricesRefreshing || (settling && differsFromSeen))
+  // Remember what's on screen whenever it's the real, settled numbers
+  useEffect(() => {
+    if (!uid || holding || demo !== null || !priceLoad.complete) return
+    const map = seen.current ?? {}
+    const prev = map[viewKey]
+    if (prev && prev.value === totals.value && prev.pnl === totals.pnl && prev.pnlPct === totals.pnlPct) return
+    delete map[viewKey]   // re-added last: the most recently seen views are the ones kept
+    map[viewKey] = { value: totals.value, pnl: totals.pnl, pnlPct: totals.pnlPct }
+    const keys = Object.keys(map)
+    for (const k of keys.slice(0, Math.max(0, keys.length - SEEN_MAX_VIEWS))) delete map[k]
+    seen.current = map
+    try { localStorage.setItem(seenStorageKey(uid), JSON.stringify(map)) } catch { /* full or blocked: fine */ }
+  }, [uid, holding, demo, priceLoad.complete, viewKey, totals])
+
+  const shown = demo !== null ? { ...totals, ...demo } : holding && lastSeen ? { ...totals, ...lastSeen } : totals
+  const staleLook = pricesRefreshing || demoUpdating || holding
 
 
   // By-game breakdown — respects floor + activeGames but always shows selected games
@@ -396,7 +444,7 @@ export default function PortfolioPage() {
             onClick={() => router.push('/portfolio/analytics?metric=value')}
           >
             <span className="text-xs text-slate-500 uppercase tracking-wide font-semibold">Collection Value</span>
-            <span className="text-2xl md:text-3xl font-bold text-ink"><RollingNumber value={formatCurrency(shown.value)} updating={pricesRefreshing || demoUpdating} /><span className="ml-1 align-baseline text-xs font-semibold uppercase tracking-wide text-slate-500">{displayCurrency().code}</span></span>
+            <span className="text-2xl md:text-3xl font-bold text-ink"><RollingNumber value={formatCurrency(shown.value)} updating={staleLook} /><span className="ml-1 align-baseline text-xs font-semibold uppercase tracking-wide text-slate-500">{displayCurrency().code}</span></span>
             {calcFloor > 0 && <span className="text-[0.625rem] text-slate-600">floor {formatCurrency(calcFloor)}</span>}
           </div>
           <div
@@ -435,8 +483,8 @@ export default function PortfolioPage() {
             </span>
             {noWindowHistory
               ? <span className="text-xl md:text-2xl font-bold text-slate-500">—</span>
-              : <span className={`text-xl md:text-2xl font-bold ${totals.pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                  <RollingNumber value={`${shown.pnl > 0 ? '+' : ''}${formatCurrency(shown.pnl)}`} updating={pricesRefreshing || demoUpdating} />
+              : <span className={`text-xl md:text-2xl font-bold ${shown.pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                  <RollingNumber value={`${shown.pnl > 0 ? '+' : ''}${formatCurrency(shown.pnl)}`} updating={staleLook} />
                 </span>}
             {showHistoryNote
               ? <span className="text-[0.625rem] text-slate-500">{noWindowHistory ? `No prices from ${windowAgo} ago yet` : `${periodCardCount} card${periodCardCount !== 1 ? 's' : ''} w/ history`}</span>
@@ -452,8 +500,8 @@ export default function PortfolioPage() {
             </span>
             {noWindowHistory
               ? <span className="text-xl md:text-2xl font-bold text-slate-500">—</span>
-              : <span className={`text-xl md:text-2xl font-bold ${totals.pnlPct >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                  <RollingNumber value={formatPercent(shown.pnlPct)} updating={pricesRefreshing || demoUpdating} />
+              : <span className={`text-xl md:text-2xl font-bold ${shown.pnlPct >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                  <RollingNumber value={formatPercent(shown.pnlPct)} updating={staleLook} />
                 </span>}
             {showHistoryNote && (
               <span className="text-[0.625rem] text-slate-500">
