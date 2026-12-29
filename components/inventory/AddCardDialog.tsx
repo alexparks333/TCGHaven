@@ -245,16 +245,21 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
       .catch(() => [])
       .then((rows: CardSearchResult[]) => {
         const row = rows.find((r) => r.variantPrices && Object.keys(r.variantPrices).length)
-        const vp = row?.variantPrices
-        if (stale || !vp) return
+        const offered = row?.variantPrices
+        if (stale || !offered) return
+        // A printing the card was never made in (a holo filed as "Normal" — lib/printings.ts
+        // ghostPrintings) isn't offered, except to the copy already saved on it, so editing it
+        // changes nothing it didn't ask to
+        const all = { ...offered, ...row?.hiddenPrintings }
+        const edition = (form.edition ?? defaultEdition(all)) as Edition
+        const finish = (form.finish ?? defaultFinish(all, edition, form.isFoil)) as Finish
+        const own = `${edition}:${finish}`
+        const vp = row?.hiddenPrintings?.[own] ? { ...offered, [own]: row.hiddenPrintings[own] } : offered
         setVariantPrices(vp)
         setUnpriced(row?.unpricedPrintings ?? [])
         setFoilLabel(row?.foilLabel)
         // A card saved before editions existed: show the printing it's actually priced as.
-        setForm((f) => {
-          const edition = (f.edition ?? defaultEdition(vp)) as Edition
-          return { ...f, edition, finish: (f.finish ?? defaultFinish(vp, edition, f.isFoil)) as Finish }
-        })
+        setForm((f) => ({ ...f, edition, finish }))
       })
     return () => { stale = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps

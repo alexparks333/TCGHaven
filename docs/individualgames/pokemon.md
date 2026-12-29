@@ -146,6 +146,8 @@ count (SV4a: 293 of 484, M2a: 373 of 486, Start Deck 100: 517).
 | Cosmos / Cracked Ice holo, stamped, prerelease, staff, league, championship, error | separate `tcg-` cards (Cosmos 598, Prerelease 195, …) | separate `jp-` cards |
 | World Championship Deck cards (player names, gold border) | separate `tcg-` cards in "World Championship Decks" | — |
 
+**Ghost Normals (2026-12-29).** TCGplayer prices a "Normal" beside the Holo on 65 holo-only cards (Rare Holo, ex …) — holos sellers filed as Normal; almost all FireRed & LeafGreen (20), Emerald (19), Deoxys (14), Team Rocket Returns (11). `lib/printings.ts` `ghostPrintings()` hides that printing from Add Card, search and the scanner (`hiddenPrintings`); the catalog keeps its price, so a copy already saved as Normal keeps it and still sees its chip when edited. A holo-only card priced *only* as Normal (metal / jumbo cards, "(Non-Holo)" products, Evolutions' secret rares, World Championship Decks — 259) is left alone.
+
 Inventory copies save `edition` / `finish`. `cardIdentityKey()` keeps a non-Unlimited edition and a
 Reverse Holo as their own Inventory rows. Cardex ownership ignores edition.
 

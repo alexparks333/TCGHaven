@@ -34,6 +34,7 @@ export interface CardSearchResult {
   variantPrices?: Record<string, number>
   unpricedPrintings?: string[]   // printings sold but never priced: chips that say "no price"
   foilLabel?: string             // a Magic special foil's name ("Surge Foil") for its Foil chip
+  hiddenPrintings?: Record<string, number>  // printings never made (ghostPrintings) — only for editing a copy saved on one
   language?: Language   // 'ja' for a Japanese Pokémon card
 }
 

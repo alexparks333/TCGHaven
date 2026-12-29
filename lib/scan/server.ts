@@ -8,6 +8,7 @@ import type { CatalogKey, Game, Language } from '../types'
 import { loadVisibleCatalog, invalidateCatalogCache } from '../api/catalog'
 import { getPokemonSets } from '../api/pokemon'
 import { getSetsForGame } from '../api/search'
+import { ghostPrintings } from '../printings'
 import { readClues, matchScan, catalogIndex, printedName, fold, tagBonus, type ScanCandidate, type OcrLine, type ScanCard, type ScanCatalog, type ScanCatalogKey, type SlabLabel } from './scanMatch'
 import { pictureSearch, pictureSimilarity, warmPictures, pictureManifest } from './picture'
 
@@ -40,7 +41,11 @@ const EDITION_LABEL: Record<string, string> = { unlimited: '', shadowless: 'Shad
 const FINISH_LABEL: Record<string, string> = { normal: 'Normal', foil: 'Foil', holofoil: 'Holo', reverse: 'Reverse Holo', rainbow: 'Rainbow Foil', cold: 'Cold Foil', etched: 'Foil Etched' }
 
 function printingsOf(card: RawCard, game: Game): ScanMatch['printings'] {
-  const vp = card.variantPrices
+  // Never a printing the card wasn't made in (lib/printings.ts ghostPrintings)
+  const ghosts = ghostPrintings(game, card)
+  const vp = card.variantPrices && ghosts.length
+    ? Object.fromEntries(Object.entries(card.variantPrices).filter(([k]) => !ghosts.includes(k)))
+    : card.variantPrices
   if (vp && Object.keys(vp).length) {
     const order = ['unlimited', 'shadowless', '1st', 'limited'], fin = ['normal', 'foil', 'holofoil', 'reverse', 'rainbow', 'cold', 'etched']
     return Object.entries(vp)
@@ -78,7 +83,7 @@ const GAME_CATALOGS: Record<Game, ScanCatalogKey[]> = {
   mlp: [],   // not scannable yet — no picture index or code reading for Kayou cards (docs/individualgames/mlp-kayou.md §10)
 }
 
-type RawCard = ScanCard & { hidden?: boolean; imageUrl?: string; marketPrice?: number; marketPriceFoil?: number; variantPrices?: Record<string, number> }
+type RawCard = ScanCard & { rarity?: string; hidden?: boolean; imageUrl?: string; marketPrice?: number; marketPriceFoil?: number; variantPrices?: Record<string, number> }
 
 async function scanCatalog(key: ScanCatalogKey): Promise<ScanCatalog & { cards: RawCard[] }> {
   const cards = await loadVisibleCatalog<RawCard>(key as CatalogKey)
