@@ -498,6 +498,9 @@ export function CatalogBrowser() {
     setEditingCard(null); setShowAddForm(false); setAddFormPrefill(null); setShowRawSourceCheck(false); setShowNewSetForm(false)
   }, [activeGame])
 
+  // Bumped after a merge or move, so open search results are fetched again (they were left showing
+  // the card as it was — 2026-12-29)
+  const [searchNonce, setSearchNonce] = useState(0)
   useEffect(() => {
     const q = globalQuery.trim()
     if (q.length < 2) { setGlobalResults([]); setGlobalSearching(false); return }
@@ -511,7 +514,7 @@ export function CatalogBrowser() {
         .finally(() => { if (!stale) setGlobalSearching(false) })
     }, 300)
     return () => { stale = true; clearTimeout(timer) }
-  }, [globalQuery, activeGame])
+  }, [globalQuery, activeGame, searchNonce])
 
   // Re-fetches the set picker and jumps to a specific set by name (used after creating a new
   // one) — /api/sets is server-cached indefinitely (see invalidateSetsCache in lib/api/search.ts,
@@ -865,8 +868,13 @@ export function CatalogBrowser() {
       await refreshCatalogCaches(activeGame)
       setPicked(new Map())
       setKeepId(null)
-      setActionSuccess(`Merged "${gone.name}" into "${keep.name}".${linkedProduct ? ' It now takes its price live from TCGplayer.' : ''}`)
+      // Shown hidden at once, then everything fetched again
+      const markGone = (list: CatalogCard[]) => list.map((c) => (c.id === gone.id ? { ...c, isHidden: true } : c))
+      setCards(markGone)
+      setGlobalResults(markGone)
+      setActionSuccess(`Merged "${gone.name}" into "${keep.name}" — "${gone.name}" is hidden now.${linkedProduct ? ' The kept card takes its price live from TCGplayer.' : ''}`)
       loadCards()
+      setSearchNonce((n) => n + 1)
     } catch (err) {
       setActionError(`Merge failed: ${(err as Error).message}`)
     } finally {
@@ -888,6 +896,7 @@ export function CatalogBrowser() {
       setActionSuccess(`Moved ${list.length} card${list.length === 1 ? '' : 's'} into "${target.name}".`)
       reloadSets(activeSet?.name)
       loadEmptySets()
+      setSearchNonce((n) => n + 1)
     } catch (err) {
       setActionError(`Move failed: ${(err as Error).message}`)
     } finally {
