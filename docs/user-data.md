@@ -33,7 +33,8 @@ users/{uid}/
                             Portfolio's "Gains & Losses" chart (2026-12-29) = v − e each day (held
                             cards' gain since added) + every sale up to that day (valueHistory.ts
                             saleGain(): sold price − the same since-added price; a slab with no price
-                            paid counts 0) — adding a card never moves it. Never
+                            paid counts 0) — adding a card never moves it; drawn from $0 at the range's
+                            first day (only what changed within the range). Never
                             rebuilt backwards — a card counts from the day it was logged, a sold one
                             stays in the days it was owned. Days in the first layout (2026-11-19/20,
                             game totals only) are skipped. lib/valueHistory.ts

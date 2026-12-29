@@ -181,12 +181,17 @@ function OverTime({ games, kind }: { games: Game[]; kind: 'time' | 'gains' }) {
     const days = RANGES.find(([r]) => r === range)![1]
     // Days are saved snapshots (only days the app was open), so a range is a date cut-off, not a count
     const from = days ? localDay(new Date(Date.now() - days * 86_400_000)) : ''
-    return dailyValues.filter((d) => d.day >= from).map(({ day, value, gain }) => ({ day, value: gains ? gain : value }))
+    const inRange = dailyValues.filter((d) => d.day >= from)
+    if (!gains) return inRange.map(({ day, value }) => ({ day, value }))
+    // Gains start at $0 on the range's first day (2026-12-29, the Owner: "why would I ever start higher
+    // than 0?") — only what was made or lost within the range, not the gains cards already had then
+    const start = inRange[0]?.gain ?? 0
+    return inRange.map(({ day, gain }) => ({ day, value: gain - start }))
   }, [dailyValues, range, gains])
   const first = points[0]?.value ?? 0
   const last = points[points.length - 1]?.value ?? 0
   const change = last - first
-  const changePct = !gains && first > 0 ? (change / first) * 100 : null
+  const changePct = first > 0 ? (change / first) * 100 : null
   // a little room above and below the line
   const lo = Math.min(...points.map((p) => p.value)), hi = Math.max(...points.map((p) => p.value))
   const pad = (hi - lo) * 0.12 || hi * 0.02 || 1
@@ -213,10 +218,12 @@ function OverTime({ games, kind }: { games: Game[]; kind: 'time' | 'gains' }) {
           {gains
             ? <div className="text-xl font-bold tabular-nums leading-tight" style={{ color: lastColor }} title="Price changes since each card was added, plus what your sales made or lost">{signed(last)}</div>
             : <div className="text-xl font-bold text-ink tabular-nums leading-tight">{formatCurrency(last)}</div>}
-          <div className="text-xs font-semibold tabular-nums" style={{ color }}>
-            {up ? '▲' : '▼'} {formatCurrency(Math.abs(change))}{changePct !== null && ` (${Math.abs(changePct).toFixed(1)}%)`}
-            <span className="ml-1 font-medium text-slate-500">{rangeWords}</span>
-          </div>
+          {gains
+            ? <div className="text-xs font-medium text-slate-500">{range === 'All' ? `since ${fmtDay(points[0].day)}` : rangeWords}</div>
+            : <div className="text-xs font-semibold tabular-nums" style={{ color }}>
+                {up ? '▲' : '▼'} {formatCurrency(Math.abs(change))}{changePct !== null && ` (${Math.abs(changePct).toFixed(1)}%)`}
+                <span className="ml-1 font-medium text-slate-500">{rangeWords}</span>
+              </div>}
         </div>
         <div className="flex gap-0.5 rounded-lg bg-slate-800/50 p-0.5">
           {RANGES.map(([r]) => (
