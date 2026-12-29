@@ -299,6 +299,14 @@ then multiplied by its condition's discount (rule 40).
   'manual'`, 2026-12-14). Staff price them on `/admin/stagnant` or with `npm run stagnant-prices`.
   A live price takes over by itself: TCGplayer first, else PriceCharting's ungraded price
   (`priceSource: 'pricecharting'` + `pcUrl`, always cited).
+- **Bundles fold (2026-12-14 → repaired 2026-12-29):** TCGplayer folded the T1 Worlds Champion
+  2025, x K/DA, Worlds Bundle 2025 and Secret Garden groups into one group, "Riftbound Bundles"
+  (24977). The sync made a "Bundles" (RFTB) set of 27 duplicates and the originals stopped pricing.
+  Admin Catalog → Riftbound → **Fix Bundles** (`lib/api/riftboundBundleRepair.ts`) points T1 /
+  RXKDA / RWB at 24977 with `tcgplayerProductIds`, links the hand-added Secret Garden cards by
+  `tcgProductId`, merges each duplicate into its original (`lib/cardMerges.ts`) and drops RFTB from
+  the registry. If TCGplayer folds groups again, the same shape applies: point the set at the new
+  group with its product ids, merge any duplicates.
 - **Hand-added cards** (`scripts/lib/hand-added-tcgplayer.mjs` `matchHandAdded()`): each sync looks
   for the card across every Riftbound TCGplayer group. The match needs the same number with suffix
   and set size, the same name (or champion head-name), and a product not already taken.

@@ -95,6 +95,18 @@ card under — it includes `apiId`/`game`/`isFoil` and, critically, `gradingComp
 raw copy and a graded copy of the same print are never merged into one row with a shared cost
 basis (they weren't originally — this was a real bug fixed during a later audit pass).
 
+### Merged catalog cards (2026-12-29)
+
+Two catalog cards that are really one (a hand-added card and the TCGplayer card found later, a
+duplicate set's copy) are merged by staff — Admin Catalog: tick both, choose the one to keep, Merge
+(`lib/cardMerges.ts` `mergeCatalogCard()`). The other is hidden (never deleted), gets `mergedInto`,
+and is listed in `catalog_meta/merges` → `{ [catalog]: { [oldId]: keptId } }`. Only a user may
+write their own collection, so each person's app moves their copies the next time it opens
+(`components/CardMergeMigrator.tsx`, mounted in `ClientWrapper`): `apiId`, name, set, set code,
+number, photo and rarity become the kept card's (`copyFieldsFrom()`); condition, grade, quantity,
+purchase price, `priceAtEntry` and notes stay, so the portfolio shows the price change. A kept
+hand-added Riftbound card takes over the other's TCGplayer product (`tcgProductId`) and its price.
+
 ### Sold Cards
 
 A card sold out of Inventory moves to `users/{uid}/soldCards/{cardId}` (`SoldPage.tsx`,

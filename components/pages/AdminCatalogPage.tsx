@@ -17,10 +17,12 @@ import { adminFetch } from '@/lib/firebase/authFetch'
 import { regenerateSnapshot, refreshCatalogCaches, normNum, CARDEX_RARITY_ORDER } from '@/lib/api/catalog'
 import { getAllSyncStatuses, getSyncStatus, type SyncStatus, type PokemonSourceReport } from '@/lib/api/syncStatus'
 import { cn, RARITY_LABELS_BY_GAME, formatUSD } from '@/lib/utils'
-import { GAME_COLORS, type Game } from '@/lib/types'
+import { GAME_COLORS, type Game, type CatalogKey } from '@/lib/types'
 import { useScrollLock } from '@/lib/useScrollLock'
 import { StaffModal } from '@/components/admin/StaffModal'
 import { LorcanaPromoSort } from '@/components/admin/LorcanaPromoSort'
+import { RiftboundBundleRepair } from '@/components/admin/RiftboundBundleRepair'
+import { mergeCatalogCard } from '@/lib/cardMerges'
 import { CardName } from '@/components/CardName'
 import { CategoriesPanel, groupSets, hasCategories, useCategories } from '@/components/admin/CatalogCategories'
 import { cardImage } from '@/lib/cardImage'
@@ -376,6 +378,8 @@ export function CatalogBrowser() {
   const [emptySets, setEmptySets] = useState<string[]>([])
   const [mergeOpen, setMergeOpen] = useState(false)
   const [promoSortOpen, setPromoSortOpen] = useState(false) // Lorcana: Sort promos (lib/api/lorcanaPromoSort.ts)
+  const [bundleFixOpen, setBundleFixOpen] = useState(false) // Riftbound: Fix Bundles (lib/api/riftboundBundleRepair.ts)
+  const [keepId, setKeepId] = useState<string | null>(null) // two ticked cards: the one that stays (Merge)
   const [mergeTarget, setMergeTarget] = useState('')
   const [merging, setMerging] = useState(false)
   // Rarity bubbles above the table (2026-11-24): pick any number to narrow the list; none = every card
@@ -840,6 +844,31 @@ export function CatalogBrowser() {
     if (next.has(c.id)) next.delete(c.id); else next.set(c.id, c)
     return next
   })
+  // Two ticked cards that are one card: the other merges into the one kept (lib/cardMerges.ts) —
+  // hidden, never deleted; anyone who logged it is moved to the kept card by their own app
+  async function mergePicked() {
+    const [a, b] = Array.from(picked.values())
+    if (!a || !b || !keepId) return
+    const keep = keepId === a.id ? a : b
+    const gone = keep === a ? b : a
+    if (!window.confirm(`Merge "${gone.name}" (${gone.setName}) into "${keep.name}" (${keep.setName})?\n\n"${keep.name}" stays as the one card. "${gone.name}" is hidden (not deleted), and anyone who logged it is moved onto "${keep.name}" the next time they open the app — keeping their condition, grade and what they paid. Their price becomes the kept card's.`)) return
+    setActionError(null)
+    setActionSuccess(null)
+    setMerging(true)
+    try {
+      const { linkedProduct } = await mergeCatalogCard(db, activeGame as CatalogKey, gone.id, keep.id)
+      await refreshCatalogCaches(activeGame)
+      setPicked(new Map())
+      setKeepId(null)
+      setActionSuccess(`Merged "${gone.name}" into "${keep.name}".${linkedProduct ? ' It now takes its price live from TCGplayer.' : ''}`)
+      loadCards()
+    } catch (err) {
+      setActionError(`Merge failed: ${(err as Error).message}`)
+    } finally {
+      setMerging(false)
+    }
+  }
+
   async function movePickedInto(targetName: string) {
     const target = sets.find((s) => s.name === targetName)
     const list = Array.from(picked.values()).filter((c) => c.setName !== targetName)
@@ -1105,6 +1134,15 @@ export function CatalogBrowser() {
             <Layers size={14} /> Merge into…
           </button>
         )}
+        {isAdmin && activeGame === 'riftbound' && sets.some((x) => x.code === 'RFTB') && (
+          <button
+            onClick={() => setBundleFixOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-amber-600/90 text-white hover:bg-amber-600"
+            title="TCGplayer moved the bundle cards into one new group — merge the Bundles duplicates into your original cards and price those live again"
+          >
+            <Wand2 size={14} /> Fix Bundles
+          </button>
+        )}
         {isAdmin && activeGame === 'lorcana' && (
           <button
             onClick={() => setPromoSortOpen(true)}
@@ -1140,6 +1178,12 @@ export function CatalogBrowser() {
         </div>
       )}
 
+      {bundleFixOpen && (
+        <RiftboundBundleRepair
+          onClose={() => setBundleFixOpen(false)}
+          onDone={() => { reloadSets(); reloadCategories(); loadEmptySets() }}
+        />
+      )}
       {promoSortOpen && (
         <LorcanaPromoSort
           onClose={() => setPromoSortOpen(false)}
@@ -1170,7 +1214,25 @@ export function CatalogBrowser() {
           >
             {merging && <Loader2 size={12} className="animate-spin" />} Move
           </button>
-          <button onClick={() => setPicked(new Map())} className="px-2 py-1.5 rounded-lg text-slate-500 hover:text-ink">Clear</button>
+          <button onClick={() => { setPicked(new Map()); setKeepId(null) }} className="px-2 py-1.5 rounded-lg text-slate-500 hover:text-ink">Clear</button>
+          {picked.size === 2 && (
+            <div className="basis-full flex flex-wrap items-center gap-2 pt-2 mt-1 border-t border-violet-200">
+              <span className="text-violet-900 font-semibold">Or merge them — they&apos;re the same card. Keep:</span>
+              {Array.from(picked.values()).map((c) => (
+                <label key={c.id} className="flex items-center gap-1 text-slate-700">
+                  <input type="radio" name="keep-card" checked={keepId === c.id} onChange={() => setKeepId(c.id)} className="accent-violet-600" />
+                  {c.name} <span className="text-slate-400">({c.setName}{c.marketPrice ? ` · $${c.marketPrice}` : ''})</span>
+                </label>
+              ))}
+              <button
+                disabled={!keepId || merging}
+                onClick={mergePicked}
+                className="px-3 py-1.5 rounded-lg font-semibold bg-violet-600 text-white disabled:opacity-50"
+              >
+                Merge
+              </button>
+            </div>
+          )}
         </div>
       )}
 
