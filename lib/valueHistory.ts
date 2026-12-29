@@ -140,16 +140,43 @@ export function loadValueDays(uid: string): Promise<ValueDay[]> {
   return p
 }
 
-/** What one sale made or lost — Portfolio's Gains & Losses chart (2026-12-29). Measured from the same
- *  "since added" price the held cards' gain uses (lib/entryBaseline.ts), so on the day a card sells its
- *  gain moves from "held" to "sold" and the line doesn't jump: the market price saved when it was
- *  added (discounted for its condition), else what was paid. A slab with no price paid has only
+// ── Gains & Losses (Portfolio chart, 2026-12-29, the Owner) ────────────────────────────────────────
+// A copy's gain is measured from what was paid for it. Nothing paid ($0 / left empty — a gift, a pull,
+// a trade) → from its price the day it was added, so it starts at $0 and only its price changes count.
+// The daily snapshots keep each day's value (v) and since-added price (e); a copy's basis differs from
+// its since-added price by a fixed amount (paidShift), so a day's gain = v − e − the shifts of the
+// copies held that day — worked out from the cards' added / sold days, for past days too.
+
+/** What one copy's gain is measured from, for the whole lot: what was paid, else its since-added price */
+export function paidShift(card: Card, baselines: Record<string, PriceBaseline>, graded: Record<string, GradedSource>): number {
+  if (!(card.purchasePrice > 0)) return 0
+  const entry = entryBaseline(card, baselines, graded) ?? card.currentPrice ?? card.purchasePrice
+  return (card.purchasePrice - entry) * card.quantity
+}
+
+/** What one sale made or lost: sold price − what was paid, else − its since-added price (the market
+ *  price saved when it was added, discounted for its condition). A sold slab with nothing paid has only
  *  TCGplayer's ungraded price saved — measured from that, the whole graded premium looked like gain —
- *  so its sale counts as no gain or loss. */
+ *  so it counts as no gain or loss, as does any sale with neither price known. */
 export function saleGain(c: SoldCard): number {
   const qty = c.quantity || 1
   let basis: number
-  if (c.gradingCompany) basis = c.purchasePrice > 0 ? c.purchasePrice : c.soldPrice / qty
-  else basis = c.priceAtEntry != null ? conditionPrice(c.priceAtEntry, c) : c.purchasePrice
+  if (c.purchasePrice > 0) basis = c.purchasePrice
+  else if (!c.gradingCompany && c.priceAtEntry != null) basis = conditionPrice(c.priceAtEntry, c)
+  else basis = c.soldPrice / qty
   return c.soldPrice - basis * qty
+}
+
+/** A sold lot's paidShift while it was held: what was paid − its since-added price (0 if nothing paid) */
+export function soldPaidShift(c: SoldCard): number {
+  if (!(c.purchasePrice > 0)) return 0
+  const qty = c.quantity || 1
+  const entry = !c.gradingCompany && c.priceAtEntry != null ? conditionPrice(c.priceAtEntry, c) : c.purchasePrice
+  return (c.purchasePrice - entry) * qty
+}
+
+/** The local day a copy joined the collection ('' = unknown: counted on every day) */
+export function addedDay(c: Pick<Card, 'createdAt' | 'purchaseDate'>): string {
+  if (c.createdAt) { const d = new Date(c.createdAt); if (!isNaN(d.getTime())) return localDay(d) }
+  return /^\d{4}-\d{2}-\d{2}/.test(c.purchaseDate ?? '') ? c.purchaseDate.slice(0, 10) : ''
 }

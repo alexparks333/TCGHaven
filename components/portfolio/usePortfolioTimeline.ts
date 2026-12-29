@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { useStore } from '@/lib/store'
-import { dayTotals, loadValueDays, localDay, saleGain, sumDay, type ValueDay } from '@/lib/valueHistory'
+import { addedDay, dayTotals, loadValueDays, localDay, paidShift, saleGain, soldPaidShift, sumDay, type ValueDay } from '@/lib/valueHistory'
 import { useSoldCards } from '@/lib/soldCards'
 import type { Game } from '@/lib/types'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 
-/** gain = the held cards' gain since they were added (value − entry) plus, with `withSales`, what every
- *  sale up to that day made or lost — so adding a card never moves it, only price changes and sales do */
+/** gain (with `withSales`) = what the cards held that day were worth minus what was paid for them (nothing
+ *  paid: their price the day they were added), plus what every sale up to that day made or lost
+ *  (lib/valueHistory.ts "Gains & Losses"). Without `withSales`: value − entry. */
 export interface TimelineDay { day: string; value: number; cost: number; entry: number; gain: number }
 
 /** The collection's value on each past day — for Portfolio Analytics and the Portfolio's
@@ -55,22 +56,34 @@ export function usePortfolioTimeline(games: Game[], enabled = true, withSales = 
   const groupsKey = hiddenGroups.join('\u0000')
   const dailyValues = useMemo(() => {
     const filter = { games: gamesKey ? (gamesKey.split(',') as Game[]) : [], hiddenGroups: groupsKey ? groupsKey.split('\u0000') : [], floor: calcFloor }
-    // Sales under the same game / group filters, oldest first, for a running total by day
-    const sales = withSales
-      ? soldCards
-          .filter((c) => filter.games.includes(c.game) && (!c.group || !filter.hiddenGroups.includes(c.group)))
-          .map((c) => ({ day: c.soldDate, gain: saleGain(c) }))
-          .sort((a, b) => (a.day < b.day ? -1 : 1))
-      : []
-    let si = 0, realized = 0
+    // Running totals by day, under the same game / group filters (and, for copies still owned, the floor
+    // by today's price): each sale's gain from its sold day on, and each copy's paid-price shift while
+    // it was held (from the day it was added until the day it sold)
+    const counts = (c: { game: Game; group?: string }) => filter.games.includes(c.game) && (!c.group || !filter.hiddenGroups.includes(c.group))
+    const events: { day: string; realized: number; shift: number }[] = []
+    if (withSales) {
+      for (const c of cards) {
+        if (!counts(c) || (calcFloor > 0 && (c.currentPrice ?? c.purchasePrice) < calcFloor)) continue
+        const shift = paidShift(c, priceBaselines, gradedSources)
+        if (shift) events.push({ day: addedDay(c), realized: 0, shift })
+      }
+      for (const c of soldCards) {
+        if (!counts(c)) continue
+        events.push({ day: c.soldDate, realized: saleGain(c), shift: 0 })
+        const shift = soldPaidShift(c)
+        if (shift) events.push({ day: addedDay(c), realized: 0, shift }, { day: c.soldDate, realized: 0, shift: -shift })
+      }
+      events.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+    }
+    let ei = 0, realized = 0, shift = 0
     const sum = (d: ValueDay): TimelineDay => {
       const x = sumDay(d.totals, filter)
-      while (si < sales.length && sales[si].day <= d.day) realized += sales[si++].gain
-      return { day: d.day, value: x.v, cost: x.c, entry: x.e, gain: x.v - x.e + realized }
+      while (ei < events.length && events[ei].day <= d.day) { realized += events[ei].realized; shift += events[ei].shift; ei++ }
+      return { day: d.day, value: x.v, cost: x.c, entry: x.e, gain: x.v - x.e - shift + realized }
     }
     const past = loaded.days.filter((d) => d.day < today.day).map(sum)
     return cards.length > 0 || past.length === 0 ? [...past, sum(today)] : past
-  }, [loaded.days, today, gamesKey, groupsKey, calcFloor, cards.length, withSales, soldCards])
+  }, [loaded.days, today, gamesKey, groupsKey, calcFloor, cards, withSales, soldCards, priceBaselines, gradedSources])
 
   const ready = loaded.uid === uid && !!uid && (!withSales || soldLoaded)
   return { dailyValues: ready ? dailyValues : [], ready: ready || locked, locked }

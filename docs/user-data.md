@@ -30,11 +30,11 @@ users/{uid}/
                             Analytics) under the pie chart's filters — games, hidden groups, price
                             floor (exact for floors saved that day: $0.10–$100 + the one set then;
                             otherwise the nearest lower). Today always live = the pie's total.
-                            Portfolio's "Gains & Losses" chart (2026-12-29) = v − e each day (held
-                            cards' gain since added) + every sale up to that day (valueHistory.ts
-                            saleGain(): sold price − the same since-added price; a slab with no price
-                            paid counts 0) — adding a card never moves it; drawn from $0 at the range's
-                            first day (only what changed within the range). Never
+                            Portfolio's "Gains & Losses" chart (2026-12-29) = each day's value − what
+                            was paid for the copies held (nothing paid → their since-added price, so
+                            they start at $0) + every sale up to that day (sold price − the same).
+                            Worked out as v − e − paidShift() of the copies held that day (from their
+                            added / sold days — no new snapshot field); lib/valueHistory.ts. Never
                             rebuilt backwards — a card counts from the day it was logged, a sold one
                             stays in the days it was owned. Days in the first layout (2026-11-19/20,
                             game totals only) are skipped. lib/valueHistory.ts
