@@ -246,7 +246,7 @@ export function PlacementsReview({ game = 'riftbound' }: { game?: ReviewGame }) 
       // The catalog copy of each placed card (`tcg-{productId}`) — its art is Riot's when
       // TCGplayer has no photo yet, plus its price. Riftbound needs every card (Riot's art by
       // code); the others only their `tcg-` cards.
-      fetch(`/api/admin/catalog?game=${game}${game === 'riftbound' ? '' : '&prefix=tcg-'}`).then((r) => (r.ok ? r.json() : [])),
+      adminFetch(`/api/admin/catalog?game=${game}${game === 'riftbound' ? '' : '&prefix=tcg-'}`).then((r) => (r.ok ? r.json() : [])),
     ])
       .then(([side, catalog]: [ReviewSide | null, CatalogCard[]]) => {
         setRegistry(side)

@@ -13,6 +13,7 @@
 // and non-English prints (German etc.) are left out.
 
 import { variantPrice, defaultEdition, unpricedField } from './pokemon-variants.mjs'
+import { syncOwnFields } from './rarity-override.mjs'
 
 export const YUGIOH_CATEGORY = 2
 
@@ -236,7 +237,9 @@ export function buildYugiohCatalog({ groups, productsByGroup, existing = new Map
         for (const [k, v] of Object.entries(fresh.variantPrices)) vp[k] = v
         if (Object.keys(fresh.variantPrices).length < Object.keys(old.variantPrices ?? {}).length) report.keptPrices++
         // Today's low prices too, so the low refreshes; the last one is kept only when today has none
-        card = { ...fresh, name: old.name, number: old.number, set: old.set, setName: old.setName, rarity: old.rarity,
+        // (the card's own rarity and set, not a hand override — applyHandOverrides puts that back at the write)
+        const own = syncOwnFields(old)
+        card = { ...fresh, name: old.name, number: old.number, set: own.set, setName: own.setName, rarity: own.rarity,
           imageUrl: old.imageUrl || fresh.imageUrl, ...priceFields(vp, pricesOf(p.rows).lowByKey) }
         // Sold but never priced (LOB 1st Edition Blue-Eyes): offered as "no price" in Add Card
         const unpriced = unpricedField(pricesOf(p.rows).listed, vp)

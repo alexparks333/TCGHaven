@@ -5,6 +5,7 @@ import { searchOptionsFor } from '@/lib/api/searchTerms'
 import { getSetsForGame } from '@/lib/api/search'
 import type { Game } from '@/lib/types'
 import { ALL_GAMES } from '@/lib/types'
+import { verifyAdminRequest } from '@/lib/firebase/verifyAdminRequest'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,9 +43,12 @@ export async function GET(request: Request) {
   const q = (searchParams.get('q') ?? '').slice(0, 100) // no card name is near this long
 
   if (!game || !GAMES.includes(game)) {
-    return NextResponse.json({ error: 'game must be pokemon, lorcana, riftbound, onepiece, or mtg' }, { status: 400 })
+    return NextResponse.json({ error: 'game must be one of: ' + GAMES.join(', ') }, { status: 400 })
   }
   if (q.trim().length < 2) return NextResponse.json([])
+  // Staff (adminFetch) see hidden cards and staff notes; anyone else — the badge maker's card search
+  // reads this too — only visible cards, without notes (2026-12-29)
+  const staff = !(await verifyAdminRequest(request))
 
 
   const [catalog, sets] = await Promise.all([
@@ -69,7 +73,7 @@ export async function GET(request: Request) {
   // Same matching as the collector app's search (cardSearch.ts), minus its "fewer words" fallback —
   // this is a precise admin lookup. A collector number in the query narrows to that number here
   // rather than just ranking it first, since results are re-sorted chronologically below.
-  let hits = searchCatalog(catalog, q, { ...searchOptionsFor(game), relax: false })
+  let hits = searchCatalog(staff ? catalog : catalog.filter((c) => !c.hidden), q, { ...searchOptionsFor(game), relax: false })
   if (parseQuery(q).numbers.length && hits.some((h) => h.numberMatch)) hits = hits.filter((h) => h.numberMatch)
   const matches = hits
     .map(({ card: c }) => ({
@@ -79,8 +83,7 @@ export async function GET(request: Request) {
       setName: c.setName,
       setCode: c.setCode,
       publicCode: c.publicCode,
-      notes: c.notes,
-      priceSource: c.priceSource,
+      ...(staff ? { notes: c.notes, priceSource: c.priceSource } : {}),
       rarity: c.rarity,
       imageUrl: c.imageUrl,
       marketPrice: c.marketPrice,

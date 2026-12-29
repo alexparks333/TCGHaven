@@ -105,7 +105,8 @@ write their own collection, so each person's app moves their copies the next tim
 (`components/CardMergeMigrator.tsx`, mounted in `ClientWrapper`): `apiId`, name, set, set code,
 number, photo and rarity become the kept card's (`copyFieldsFrom()`); condition, grade, quantity,
 purchase price, `priceAtEntry` and notes stay, so the portfolio shows the price change. A kept
-hand-added Riftbound card takes over the other's TCGplayer product (`tcgProductId`) and its price.
+hand-added Riftbound card takes over the other's TCGplayer product (`tcgProductId`) and its price;
+in every other game the synced card has to be the one kept (the merge refuses otherwise).
 
 ### Sold Cards
 

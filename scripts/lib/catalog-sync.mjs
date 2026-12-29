@@ -23,7 +23,7 @@ import { Readable } from 'node:stream'
 import { initializeApp, getApps } from 'firebase/app'
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth'
 import {
-  getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch, serverTimestamp, Bytes, runTransaction, query, where, Timestamp,
+  getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, writeBatch, serverTimestamp, Bytes, runTransaction, query, where, Timestamp, deleteField,
 } from 'firebase/firestore'
 import {
   PRICE_HISTORY_COLLECTION, DAYS_COLLECTION, FIRSTS_COLLECTION, buildDailyEntries, buildDayPrices,
@@ -73,7 +73,11 @@ export function getCatalogDb() { return db }
 // shows a failed nightly run, not just the last good one.
 export async function recordCliSyncStatus(game, status) {
   try {
-    await setDoc(doc(db, 'sync_status', game), { ...status, at: new Date().toISOString(), via: 'cli' }, { merge: true })
+    // A successful run's status is a whole report — fields it doesn't have (newRarities: the panel
+    // works them out from `rarities`) are cleared, not left from an earlier button press
+    const clear = status.ok ? Object.fromEntries(['newRarities', 'newSets', 'newPlacements', 'sourceReport', 'error']
+      .filter((k) => status[k] === undefined).map((k) => [k, deleteField()])) : {}
+    await setDoc(doc(db, 'sync_status', game), { ...clear, ...status, at: new Date().toISOString(), via: 'cli' }, { merge: true })
   } catch (err) {
     console.warn(`   ⚠️  Couldn't record ${game}'s sync status: ${err.message}`)
   }
@@ -181,7 +185,8 @@ export async function findBrokenImageUrls(candidates, { concurrency = 20, timeou
 // `fieldDefaults`: fields only some fresh cards carry (e.g. Pokémon's priceSource, set only on
 // backup-priced cards). A fresh card without one is compared as having the default, so a field
 // set by an earlier sync gets reset when it no longer applies — while cards that never had it
-// (undefined in Firestore) aren't rewritten just to add the default.
+// (undefined in Firestore) aren't rewritten just to add the default. A default may be a function
+// of the card — undefined = leave this card's field as it is (e.g. its source wasn't read this run).
 // JSON with object keys sorted — Firestore hands map fields back in its own key order, so a plain
 // JSON.stringify comparison of a map (variantPrices) would see a "change" on every sync and
 // rewrite thousands of unchanged cards each run.
@@ -214,6 +219,12 @@ async function syncToFirestore(game, freshCards, { hideIds = [], unhideIds = [],
   const metaSnap = await getDoc(metaRef)
   const meta = metaSnap.exists() ? metaSnap.data() : {}
   const lastBulkSyncAt = meta.lastBulkSyncAt ?? null
+  // Admin-edit-wins: a card staff changed since the last sync is left alone — changed after it, or
+  // during it (the exact cards, saved by the last sync; 2026-12-29 — it used to wind lastBulkSyncAt
+  // back to the edit, which froze every card that sync wrote after it for a whole sync)
+  const editedDuringSync = new Set(Array.isArray(meta.editedDuringSync) ? meta.editedDuringSync : [])
+  const staffEdited = (id, existing) => editedDuringSync.has(id)
+    || !!(lastBulkSyncAt && existing?.updatedAt && existing.updatedAt.toMillis() > lastBulkSyncAt.toMillis())
   // Cards already known to have a broken image as of the last sync — re-checked every run (see
   // below) regardless of whether this run's scrape touched them, so a fix that shows up purely
   // upstream (TCGPlayer finally uploads the photo, nothing in *our* data changes) still gets
@@ -264,16 +275,15 @@ async function syncToFirestore(game, freshCards, { hideIds = [], unhideIds = [],
       continue
     }
 
-    const editedSinceLastSync =
-      lastBulkSyncAt && existing.updatedAt && existing.updatedAt.toMillis() > lastBulkSyncAt.toMillis()
-    if (editedSinceLastSync) continue // an admin correction happened since — never clobber it
+    if (staffEdited(card.id, existing)) continue // an admin correction happened since — never clobber it
 
     const changed = {}
     for (const key of Object.keys(card)) {
       if (stableStringify(existing[key]) !== stableStringify(card[key])) changed[key] = card[key]
     }
-    for (const [key, def] of Object.entries(fieldDefaults)) {
-      if (key in card || existing[key] === undefined || existing[key] === def) continue
+    for (const [key, defOf] of Object.entries(fieldDefaults)) {
+      const def = typeof defOf === 'function' ? defOf(card) : defOf
+      if (def === undefined || key in card || existing[key] === undefined || stableStringify(existing[key]) === stableStringify(def)) continue
       if (handKept && key === 'priceSource') continue
       changed[key] = def
     }
@@ -289,7 +299,7 @@ async function syncToFirestore(game, freshCards, { hideIds = [], unhideIds = [],
   const freshIds = new Set(freshCards.map((c) => c.id))
   for (const [id, existing] of existingMap) {
     if (existing.source !== 'manual' || existing.hidden || freshIds.has(id)) continue
-    if (lastBulkSyncAt && existing.updatedAt && existing.updatedAt.toMillis() > lastBulkSyncAt.toMillis()) continue
+    if (staffEdited(id, existing)) continue
     const next = keepHandPrice(existing, livePriceFromPriceCharting(existing, { id }, pcRaw?.[id]))
     const changed = {}
     for (const [key, v] of Object.entries(next)) if (key !== 'id' && stableStringify(existing[key]) !== stableStringify(v)) changed[key] = v
@@ -308,9 +318,7 @@ async function syncToFirestore(game, freshCards, { hideIds = [], unhideIds = [],
   for (const id of hideIds) {
     const existing = existingMap.get(id)
     if (!existing || existing.hidden) continue
-    const editedSinceLastSync =
-      lastBulkSyncAt && existing.updatedAt && existing.updatedAt.toMillis() > lastBulkSyncAt.toMillis()
-    if (editedSinceLastSync) continue
+    if (staffEdited(id, existing)) continue
     finalMap.set(id, { ...finalMap.get(id), hidden: true }) // the latest entry — this run's changes kept
     writes.push({ id, data: { hidden: true, updatedAt: serverTimestamp() } })
   }
@@ -385,17 +393,16 @@ async function syncToFirestore(game, freshCards, { hideIds = [], unhideIds = [],
 
   // Staff may have edited cards while this sync ran (after the read above) — fold them in, so the
   // snapshot has them and they stay protected by admin-edit-wins next sync (catchUpSince()).
-  const { asOf, editedAt } = await catchUpSince(game, readAt, finalMap, new Set(writes.map((w) => w.id)))
+  const { asOf, editedIds } = await catchUpSince(game, readAt, finalMap, new Set(writes.map((w) => w.id)))
   finalCards = [...finalMap.values()]
 
   await writeSnapshot(game, finalCards)
   // The compressed copy the app's cold loads read (snapshot-codec.mjs). As of `asOf`: every write
   // before it is in, and anything changed after it the app pulls as a delta.
   await writeCompressedSnapshot(db, game, finalCards, asOf)
-  // lastBulkSyncAt: now — or, when staff edited a card during this sync, just before that edit, so
-  // the next sync still counts it as an edit since the last sync and leaves it alone
-  const syncedAt = editedAt === null ? serverTimestamp() : Timestamp.fromMillis(editedAt - 1)
-  await setDoc(metaRef, { lastBulkSyncAt: syncedAt, brokenImageIds }, { merge: true })
+  // lastBulkSyncAt: now. Cards staff edited during this sync are listed, so the next sync still
+  // leaves exactly those alone (staffEdited above)
+  await setDoc(metaRef, { lastBulkSyncAt: serverTimestamp(), editedDuringSync: editedIds, brokenImageIds }, { merge: true })
   // The same moment on the small sync_status doc: what every open app checks every 15 minutes
   // (lib/api/priceStatus.ts) and what the server's history cache keys off (lib/api/priceHistory.ts)
   // — catalog_meta also carries the set list and broken-image ids (~180KB for Pokémon).
@@ -429,7 +436,7 @@ async function syncToFirestore(game, freshCards, { hideIds = [], unhideIds = [],
 /**
  * Every card written since `readAt` (when syncToFirestore read the catalog): this sync's own writes
  * and any staff edit made while it ran. Folds them into `finalMap` (so the snapshot is current as of
- * the returned `asOf`) and returns the earliest staff edit's time in ms (`editedAt`, null if none).
+ * the returned `asOf`) and returns the ids of cards staff edited meanwhile (`editedIds`).
  * A card this sync wrote counts as edited only when it no longer matches what the sync wrote.
  * Stamping lastBulkSyncAt at the start instead would have counted the sync's own writes as staff
  * edits next sync (they're stamped after it) and skipped them. On a failed read: asOf = readAt (cold
@@ -446,22 +453,17 @@ async function catchUpSince(game, readAt, finalMap, writtenIds) {
   const bare = (c) => stableStringify(norm({ ...c, updatedAt: null }))
   try {
     const snap = await getDocs(query(collection(db, 'catalog', game, 'cards'), where('updatedAt', '>', Timestamp.fromDate(readAt))))
-    let editedAt = null
-    let edits = 0
+    const editedIds = []
     for (const d of snap.docs) {
       const data = d.data()
-      if (!writtenIds.has(d.id) || bare(data) !== bare(finalMap.get(d.id))) {
-        edits++
-        const t = data.updatedAt?.toMillis?.()
-        if (t && (editedAt === null || t < editedAt)) editedAt = t
-      }
+      if (!writtenIds.has(d.id) || bare(data) !== bare(finalMap.get(d.id))) editedIds.push(d.id)
       finalMap.set(d.id, data)
     }
-    if (edits) console.log(`   Firestore sync (${game}): ${edits} card(s) edited during the sync — in the snapshot, kept as edits`)
-    return { asOf, editedAt }
+    if (editedIds.length) console.log(`   Firestore sync (${game}): ${editedIds.length} card(s) edited during the sync — in the snapshot, kept as edits`)
+    return { asOf, editedIds }
   } catch (err) {
     console.warn(`   ⚠️  Catching up edits made during the sync (${game}) failed — snapshot as of the read: ${err.message}`)
-    return { asOf: readAt, editedAt: null }
+    return { asOf: readAt, editedIds: [] }
   }
 }
 
@@ -1205,6 +1207,12 @@ export async function downloadLorcana() {
     threeFinish++
   }
   if (threeFinish) console.log(`   ${threeFinish} cards also sold in Holofoil — offered as a third finish`)
+  // A card whose product was read this run but no longer has the three finishes loses its stale
+  // variantPrices (fieldDefaults below, 2026-12-29); one whose TCGplayer group failed keeps them
+  const lorcanaVariantsDefault = (card) => {
+    const pid = card.id.startsWith('tcg-') ? card.id.slice(4) : String(card.tcgProductId ?? '')
+    return finishesByProduct.has(pid) ? {} : undefined
+  }
 
   // Promo cards go through Needs Review (accept / ignore / deny / move / rename) before they're
   // merged into the main seen map.
@@ -1219,7 +1227,7 @@ export async function downloadLorcana() {
   merged.sort((a, b) =>
     a.setName.localeCompare(b.setName) || a.number.localeCompare(b.number, undefined, { numeric: true })
   )
-  const result = await syncToFirestore('lorcana', merged, { hideIds: [...review.hideIds, ...duplicateIds], unhideIds: review.unhideIds.filter((id) => !duplicateIds.includes(id)) })
+  const result = await syncToFirestore('lorcana', merged, { hideIds: [...review.hideIds, ...duplicateIds], unhideIds: review.unhideIds.filter((id) => !duplicateIds.includes(id)), fieldDefaults: { variantPrices: lorcanaVariantsDefault } })
   return { ...result, newPlacements: review.newPlacements }
 }
 

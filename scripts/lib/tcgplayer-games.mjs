@@ -18,6 +18,7 @@
 // Scope (owner, 2026-11-10): English singles from each game's TCGplayer category.
 
 import { variantPrice, defaultEdition, unpricedField } from './pokemon-variants.mjs'
+import { syncOwnFields } from './rarity-override.mjs'
 import { MLP_SET_TYPE_LABELS } from './kayou-mlp.mjs'
 
 // ── The games ────────────────────────────────────────────────────────────────
@@ -399,7 +400,9 @@ export function buildTcgplayerCatalog(game, { groups, productsByGroup, existing 
       let card = fresh
       if (old) {
         report.existingCards++
-        card = { ...fresh, name: old.name, number: old.number, set: old.set, setName: old.setName, rarity: old.rarity,
+        // (the card's own rarity and set, not a hand override — applyHandOverrides puts that back at the write)
+        const own = syncOwnFields(old)
+        card = { ...fresh, name: old.name, number: old.number, set: own.set, setName: own.setName, rarity: own.rarity,
           imageUrl: old.imageUrl || fresh.imageUrl, ...mergePrices(game, old, fresh, p.rows) }
         if (old.variant !== undefined) card.variant = old.variant; else delete card.variant
       } else {

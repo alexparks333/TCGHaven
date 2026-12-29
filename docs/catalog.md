@@ -54,9 +54,11 @@ catalog_snapshot/{game}/chunks/{0,1,…} — pre-sharded full-catalog snapshot, 
                                           (Firestore's 1MiB/doc limit), JSON-stringified in a
                                           `cards` field. What a cold app instance reads instead
                                           of scanning every card doc individually.
-catalog_meta/{game}                    — { lastBulkSyncAt, brokenImageIds } — lastBulkSyncAt lets
-                                          download-card-catalog.mjs know whether an admin edit
+catalog_meta/{game}                    — { lastBulkSyncAt, editedDuringSync, brokenImageIds } —
+                                          lastBulkSyncAt lets the sync know whether an admin edit
                                           happened since its last run, so it never clobbers one;
+                                          editedDuringSync lists the cards staff edited while the
+                                          last sync ran (left alone next sync too — only those);
                                           brokenImageIds is the image-health check's own bookkeeping
                                           (Image Health Check) — card ids whose imageUrl doesn't actually resolve,
                                           re-verified every sync.
@@ -156,6 +158,10 @@ anyone can browse the table read-only; only the admin sees the write controls.
   **not** change collectors' saved copies (only their owner may write them — firestore.rules; the
   old cascade is gone). To move copies onto another card, tick both and **Merge**
   (`lib/cardMerges.ts`: each collector's app moves its own copies).
+- **No deletes** (2026-12-29). Catalog cards are never deleted — a collector who logged one would
+  lose its price and picture. A card goes with **Hide**; a custom set with **Remove Set**, which takes
+  it off the set lists (`DELETE /api/set-registry`, custom sets only; Needs Review cards placed in it
+  go back to review) and then hides its cards. A duplicate goes with **Merge**.
 - **Add Missing Card** (`AddCardForm`) — manually add a card the scrapers missed (or a fully
   custom one) to the currently-selected set. Supports an "Auto-fetch price & image" lookup
   (`POST /api/admin/catalog/lookup`) that does an *exact* number-match query against TCGCSV/
@@ -437,7 +443,10 @@ registry. An amber notice lists **empty sets** (registry sets with no card under
 ones included — they're also left out of the set picker) with a Remove button; each is re-checked
 against Firestore before it goes (`lib/api/emptySets.ts`, `GET/POST /api/set-registry/empty`).
 **Tick and move** — each card row has a tick box; ticked cards (kept across searches and sets) move
-together into any set from the violet bar, the same way as Merge into… (`moveCardsInto()`). The
+together into any set from the violet bar, the same way as Merge into… (`moveCardsInto()`); hidden
+cards never move. **Merge two cards** works in **every game**: tick both, pick the one to keep
+(`lib/cardMerges.ts`, docs/user-data.md "Merged catalog cards"). Outside Riftbound the synced card
+must be the one kept — a hand-added card can't take over its live price. The
 Categories panel can give a **lorcast-only Lorcana set** (Challenge Promo, Lorcana Challenge Year 3 —
 no registry entry) a category: `assign` adds its registry entry (`source: 'lorcast'`). Lorcana's
 "D23, Cruise & Special" bucket always joins "Promos & Other", so a category added later doesn't take

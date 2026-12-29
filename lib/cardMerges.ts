@@ -63,6 +63,11 @@ export async function mergeCatalogCard(firestore: Firestore, catalog: CatalogKey
   const into = { ...intoSnap.data(), id: intoId } as CatalogDoc
   // Copies move onto the kept card, so it must be one collectors can see
   if (into.hidden) throw new Error(`"${into.name ?? intoId}" is hidden — unhide it first, or keep the other card`)
+  // Only Riftbound can hand a synced card's product to a hand-added one (hand-added-tcgplayer.mjs).
+  // Anywhere else, keeping the hand card would throw the live price away for a hand price.
+  if (catalog !== 'riftbound' && into.source === 'manual' && from.source !== 'manual') {
+    throw new Error(`Keep "${from.name ?? fromId}" (${from.setName ?? 'synced'}) — it's the synced card with the live price. Your hand-added card's collectors move onto it.`)
+  }
 
   let linkedProduct: number | null = null
   const batch = writeBatch(firestore)

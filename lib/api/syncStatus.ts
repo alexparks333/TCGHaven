@@ -1,4 +1,4 @@
-import { doc, setDoc, getDoc, getDocs, collection } from 'firebase/firestore'
+import { doc, setDoc, getDoc, getDocs, collection, deleteField } from 'firebase/firestore'
 import { db } from '@/lib/firebase/config'
 import type { Game } from '@/lib/types'
 
@@ -21,6 +21,10 @@ export interface SyncStatus {
   // entry for yet — the Cardex's rarity toggle already works for them (it derives its button
   // list dynamically), this is purely a "go add a color/label" signal. See lib/api/syncHealth.ts.
   newRarities?: string[]
+  // Every rarity the run saw — written by the daily CLI runs instead of newRarities (a plain node
+  // script can't read CARDEX_RARITY_ORDER); the Sync panel works the new ones out (2026-12-29)
+  rarities?: string[]
+  via?: string
   // Image-health tracking (see syncToFirestore()'s comment in catalog-sync.mjs) — totalBrokenImages
   // is how many catalog cards currently have an imageUrl that doesn't actually resolve (e.g. a
   // TCGPlayer product photo not uploaded yet); newlyBroken/newlyFixed describe what changed
@@ -64,7 +68,9 @@ export async function recordSyncStatus(id: Game | string, status: SyncStatus): P
     // used to silently wipe that baseline on every cron run (each write replaced the whole doc),
     // making the MTG new-set check permanently report zero new sets. The two writers' field sets
     // are disjoint, so merging is safe for every other id too.
-    await setDoc(doc(db, 'sync_status', id), status, { merge: true })
+    // A successful route run drops the last CLI run's `rarities`, so the panel reads this run's
+    // newRarities (the CLI drops newRarities the same way — recordCliSyncStatus)
+    await setDoc(doc(db, 'sync_status', id), status.ok && !status.rarities ? { ...status, rarities: deleteField(), via: deleteField() } : status, { merge: true })
   } catch {
     // Never let a status-recording failure mask the sync's own real result — the route's
     // response body (and thrown error, if any) is still the source of truth for the caller.

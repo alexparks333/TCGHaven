@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { applyRarityOverride, rarityPatch, applySetOverride, setPatch, applyHandOverrides } from './rarity-override.mjs'
+import { applyRarityOverride, rarityPatch, applySetOverride, setPatch, applyHandOverrides, syncOwnFields } from './rarity-override.mjs'
 
 // sync: no override → the sync's card unchanged
 assert.deepEqual(applyRarityOverride({ rarity: 'Rare' }, { id: 'a', rarity: 'Epic' }), { id: 'a', rarity: 'Epic' })
@@ -37,5 +37,15 @@ assert.equal(applySetOverride({ setOverride: { setName: 'B', set: 'b1' } }, { id
 // both at once
 const both = applyHandOverrides({ rarityOverride: 'Rune', setOverride: { setName: 'Unleashed', setCode: 'UNL' } }, { id: 'r', rarity: 'Promo', setName: 'Spiritforged', setCode: 'SFD' })
 assert.equal(both.rarity, 'Rune'); assert.equal(both.setName, 'Unleashed')
+
+// A builder that keeps the stored rarity / set (Yu-Gi-Oh!, TCGplayer games, MLP) gets the card's own,
+// never the override — so "automatic" survives a sync, and the override is put back at the write
+const overridden = { rarity: 'Secret Rare', rarityOverride: 'Secret Rare', rarityAuto: 'Ultra Rare',
+  setName: 'B', set: 'b1', setOverride: { setName: 'B', set: 'b1' }, setAuto: { setName: 'A', set: 'a1' } }
+assert.deepEqual(syncOwnFields(overridden), { rarity: 'Ultra Rare', set: 'a1', setName: 'A', setCode: undefined })
+assert.deepEqual(syncOwnFields({ rarity: 'Common', setName: 'A', set: 'a1' }), { rarity: 'Common', set: 'a1', setName: 'A', setCode: undefined })
+const kept = applyHandOverrides(overridden, { id: 'x', ...syncOwnFields(overridden) })
+assert.equal(kept.rarity, 'Secret Rare'); assert.equal(kept.rarityAuto, 'Ultra Rare')
+assert.equal(kept.setName, 'B'); assert.deepEqual(kept.setAuto, { setName: 'A', set: 'a1' })
 
 console.log('rarity-override: all tests passed')

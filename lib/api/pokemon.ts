@@ -104,9 +104,14 @@ export async function searchPokemonCards(query: string, onlyId?: string, languag
 }
 
 let _setsCache: PokemonSet[] | null = null
+let _setsCachedAt = 0
+// Refreshed every 5 minutes (2026-12-29): only the server that ran a sync drops this cache, so a
+// cache that never expired kept a new set out of every other server's pickers until it restarted.
+// Mostly one Firestore read (catalog_meta/pokemon.sets).
+const SETS_TTL_MS = 5 * 60 * 1000
 
 export async function getPokemonSets(): Promise<PokemonSet[]> {
-  if (_setsCache) return _setsCache
+  if (_setsCache && Date.now() - _setsCachedAt < SETS_TTL_MS) return _setsCache
   let sets: PokemonSet[] = []
   let liveFetchOk = false
   // The set list the Pokémon sync saves (catalog_meta/pokemon.sets — same data as the live API,
@@ -172,7 +177,9 @@ export async function getPokemonSets(): Promise<PokemonSet[]> {
   // a transient upstream failure surviving all retries, not the real catalog, and caching that
   // would pin the partial view in memory for the rest of this process's life. This is exactly
   // what happened once already while diagnosing why a newly-released set wasn't showing up.
-  if (liveFetchOk) _setsCache = sets
+  if (liveFetchOk) { _setsCache = sets; _setsCachedAt = Date.now() }
+  // A failed refresh keeps the last good list (until the next try) rather than the partial one
+  else if (_setsCache) return _setsCache
   return sets
 }
 
@@ -189,7 +196,7 @@ export function isPokemonSetsCacheReliable(): boolean {
 }
 
 /** Drops the cached Pokemon set list — called after registering a new custom set so it shows
- * up without waiting for server restart (this cache never expires on its own otherwise). */
+ * up at once on this server (others pick it up within SETS_TTL_MS). */
 export function invalidatePokemonSetsCache() {
   _setsCache = null
 }

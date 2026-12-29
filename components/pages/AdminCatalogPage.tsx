@@ -46,6 +46,14 @@ interface SetOption {
 // empty-sets notice (lib/api/emptySets.ts EMPTY_SET_GAMES)
 const MERGE_SET_GAMES: Game[] = ['onepiece', 'lorcana', 'riftbound']
 
+/** The fields a move to another set writes — one rule for Edit card, Merge into… and tick-and-move.
+ *  One Piece: the set name only (a card's own `set` is its printed code prefix, kept as it is). */
+function setFieldsFor(game: string, target: { name: string; code?: string }): Record<string, string> {
+  if (game === 'riftbound') return { setName: target.name, setCode: target.code ?? '' }
+  if (game === 'onepiece') return { setName: target.name }
+  return { setName: target.name, ...(target.code ? { set: target.code } : {}) }
+}
+
 function isReviewCard(game: string, card: Pick<CatalogCard, 'id' | 'fromReview'>): boolean {
   if (!card.id.startsWith('tcg-')) return false
   if (game === 'riftbound' || game === 'lorcana') return true
@@ -113,6 +121,7 @@ interface GameSyncResult {
   setCount: number
   newSets?: string[]
   newRarities?: string[]
+  rarities?: string[]
   totalBrokenImages?: number
   newlyBrokenImages?: number
   newlyFixedImages?: number
@@ -272,11 +281,15 @@ export function SyncPanel({ heading }: { heading?: React.ReactNode }) {
                   </span>
                 </div>
               )}
-              {s.status === 'idle' && last?.ok && !!last.newRarities?.length && (
-                <div className="text-xs text-amber-600 mt-1">
-                  New rarity value{last.newRarities.length > 1 ? 's' : ''} from last sync: {last.newRarities.join(', ')} — needs a color/label in CardexPage.tsx.
-                </div>
-              )}
+              {s.status === 'idle' && last?.ok && (() => {
+                // A daily CLI run saves every rarity it saw; a button run, just the new ones
+                const fresh = last.newRarities ?? (last.rarities ?? []).filter((r) => !(r in CARDEX_RARITY_ORDER))
+                return fresh.length ? (
+                  <div className="text-xs text-amber-600 mt-1">
+                    New rarity value{fresh.length > 1 ? 's' : ''} from last sync: {fresh.join(', ')} — needs a color/label in CardexPage.tsx.
+                  </div>
+                ) : null
+              })()}
               {s.status === 'idle' && last?.ok && !!last.totalBrokenImages && (
                 <div className="text-xs text-amber-600 mt-1">
                   {last.totalBrokenImages} card image{last.totalBrokenImages > 1 ? 's' : ''} still unavailable upstream (rechecked every sync).
@@ -491,7 +504,7 @@ export function CatalogBrowser() {
     let stale = false
     setGlobalSearching(true)
     const timer = setTimeout(() => {
-      fetch(`/api/admin/catalog/search?game=${activeGame}&q=${encodeURIComponent(q)}`)
+      adminFetch(`/api/admin/catalog/search?game=${activeGame}&q=${encodeURIComponent(q)}`)
         .then((r) => (r.ok ? r.json() : []))
         .then((data: CatalogCard[]) => { if (!stale) setGlobalResults(data) })
         .catch(() => { if (!stale) setGlobalResults([]) })
@@ -529,7 +542,7 @@ export function CatalogBrowser() {
     setLoadingCards(true)
     setCards([])
     const setReleaseDate = activeSet.releaseDate
-    fetch(`/api/admin/catalog?game=${activeGame}&set=${encodeURIComponent(activeSet.name)}`)
+    adminFetch(`/api/admin/catalog?game=${activeGame}&set=${encodeURIComponent(activeSet.name)}`)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
         return r.json()
@@ -614,23 +627,6 @@ export function CatalogBrowser() {
   // Permanently removes a card doc — restricted to isCustom cards (see CardTable's Delete
   // button gating) since those are the only ones with no other source of truth to regenerate
   // them. Unlike hide, this can't be undone, so it's confirmed here rather than optimistic.
-  async function deleteCard(id: string) {
-    setActionError(null)
-    setActionSuccess(null)
-    const card = findDisplayedCard(id)
-    if (!card) return
-    if (!window.confirm(`Permanently delete "${card.name}" (#${card.number}) from the catalog? This cannot be undone.`)) return
-    try {
-      await deleteDoc(doc(db, 'catalog', activeGame, 'cards', id))
-      await regenerateSnapshot(activeGame, db)
-      setCards((prev) => prev.filter((c) => c.id !== id))
-      setGlobalResults((prev) => prev.filter((c) => c.id !== id))
-      setActionSuccess(`Deleted "${card.name}" from the catalog.`)
-    } catch (err) {
-      setActionError(`Delete failed: ${(err as Error).message}`)
-    }
-  }
-
   // Saves an edit to a catalog card. The Admin Catalog is the source of truth: it auto-applies
   // for everyone, no confirm gate. (Edits used to also patch the editing account's OWN inventory
   // copies of the card; the staff portal has no inventory, so that's gone.)
@@ -638,6 +634,7 @@ export function CatalogBrowser() {
     setActionError(null)
     setActionSuccess(null)
     const movedTo = typeof patch.setName === 'string' ? sets.find((s) => s.name === patch.setName) ?? null : null
+    const local: Record<string, unknown> = {}
     try {
       const reviewCard = isReviewCard(activeGame, findDisplayedCard(id) ?? { id })
       if (movedTo && reviewCard) {
@@ -650,35 +647,33 @@ export function CatalogBrowser() {
         })
         if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Move failed (${res.status})`)
         delete patch.setName
-      } else if (movedTo) {
-        Object.assign(patch, activeGame === 'riftbound' ? { setCode: movedTo.code } : { set: movedTo.code })
+      }
+      // `write` goes to Firestore (a cleared field = deleteField(), never undefined — rule 2);
+      // `local` is the same change for this page's state
+      const write: Record<string, unknown> = { ...patch }
+      const add = (fields: Record<string, unknown>) => {
+        for (const [k, v] of Object.entries(fields)) {
+          write[k] = v ?? deleteField()
+          local[k] = v ?? undefined
+        }
       }
       // A move to another set is a hand override every sync keeps (scripts/lib/rarity-override.mjs setPatch)
       // — without it the sync put the card back in the set its source files it under
-      const setFix = movedTo && !reviewCard
-        ? setPatch(findDisplayedCard(id) ?? {}, { setName: movedTo.name, ...(activeGame === 'riftbound' ? { setCode: movedTo.code } : { set: movedTo.code }) })
-        : null
-      // A rarity changed here is a hand override too, like the Rarity dropdown (scripts/lib/rarity-override.mjs)
-      // — without it the second sync after the edit put the sync's rarity back
-      let write: Record<string, unknown> = patch
-      if (setFix) {
-        Object.assign(patch, { setOverride: setFix.setOverride ?? undefined, setAuto: setFix.setAuto ?? undefined })
-        write = { ...patch, setOverride: setFix.setOverride ?? deleteField(), setAuto: setFix.setAuto ?? deleteField() }
-      }
-      if (typeof patch.rarity === 'string') {
-        const rp = rarityPatch(findDisplayedCard(id) ?? {}, patch.rarity)
-        Object.assign(patch, { rarity: rp.rarity, rarityOverride: rp.rarityOverride ?? undefined, rarityAuto: rp.rarityAuto ?? undefined })
-        write = { ...write, ...patch, rarityOverride: rp.rarityOverride ?? deleteField(), rarityAuto: rp.rarityAuto ?? deleteField() }
-      }
+      if (movedTo && !reviewCard) add(setPatch(findDisplayedCard(id) ?? {}, setFieldsFor(activeGame, movedTo)))
+      // A rarity changed here is a hand override too, like the Rarity dropdown — without it the
+      // second sync after the edit put the sync's rarity back
+      if (typeof patch.rarity === 'string') add(rarityPatch(findDisplayedCard(id) ?? {}, patch.rarity))
       if (Object.keys(write).length) await updateDoc(doc(db, 'catalog', activeGame, 'cards', id), { ...write, updatedAt: serverTimestamp() })
       // A card from Needs Review (`tcg-…`) is rebuilt by every sync from its review record, so a
       // rename has to be saved there too, or the next sync puts the old name back.
       if (reviewCard && typeof patch.name === 'string') {
-        await adminFetch('/api/set-registry/placements', {
+        const res = await adminFetch('/api/set-registry/placements', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ game: activeGame, changes: [{ productId: Number(id.slice(4)), displayName: patch.name }] }),
-        }).catch(() => {}) // a promo the review doesn't track — the catalog edit above still applies
+        })
+        // 404 = a promo the review doesn't track: the catalog edit above is all there is
+        if (!res.ok && res.status !== 404) throw new Error(`the catalog card was renamed, but its Needs Review record wasn't (${(await res.json().catch(() => null))?.error ?? res.status}) — the next sync would put the old name back; try again`)
       }
       await refreshCatalogCaches(activeGame)
     } catch (err) {
@@ -686,6 +681,7 @@ export function CatalogBrowser() {
       return
     }
     setEditingCard(null)
+    Object.assign(patch, local)
     if (movedTo) Object.assign(patch, { setName: movedTo.name })
     // Moved to another set: it leaves this set's list (search results just show the new set)
     setCards((prev) => (movedTo && movedTo.name !== activeSet?.name
@@ -703,40 +699,40 @@ export function CatalogBrowser() {
   // Cascades to cards rather than requiring the set to be emptied first: once a set's registry
   // entry is gone, the set picker (registry-driven) can no longer reach any cards left under its
   // name, so leaving them behind would just silently orphan them with no way to manage them.
+  // Removes a custom set from the set lists. Its cards are hidden, never deleted (2026-12-29): anyone
+  // who logged one keeps it and its price. The registry goes first — if the server refuses, nothing
+  // has changed.
   async function deleteSet() {
     if (!activeSet) return
     setActionError(null)
     setActionSuccess(null)
     const cardCount = cards.length
-    if (!window.confirm(`Permanently delete the set "${activeSet.name}" and all ${cardCount} card${cardCount === 1 ? '' : 's'} in it? This cannot be undone.`)) return
+    if (!window.confirm(`Remove the set "${activeSet.name}"?\n\nIt leaves the set lists, and its ${cardCount} card${cardCount === 1 ? ' is' : 's are'} hidden — not deleted: anyone who logged one keeps it and its price.`)) return
     setDeletingSet(true)
     try {
-      // Query fresh rather than trusting the currently-loaded `cards` state, in case it's stale.
-      const snap = await getDocs(query(collection(db, 'catalog', activeGame, 'cards'), where('setName', '==', activeSet.name)))
-      // writeBatch instead of one deleteDoc per card via Promise.all — a single commit per 450
-      // cards instead of one network round-trip each (a large Pokemon set can be 250+ cards).
-      const refs = snap.docs.map((d) => d.ref)
-      const CHUNK = 450
-      for (let i = 0; i < refs.length; i += CHUNK) {
-        const batch = writeBatch(db)
-        for (const ref of refs.slice(i, i + CHUNK)) batch.delete(ref)
-        await batch.commit()
-      }
-      await regenerateSnapshot(activeGame, db)
-
       const res = await adminFetch('/api/set-registry', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ game: activeGame, setName: activeSet.name }),
       })
-      const data = await res.json()
-      if (!res.ok) { setActionError(data.error ?? 'Failed to delete set.'); return }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) { setActionError(data.error ?? 'Failed to remove the set.'); return }
 
-      setActionSuccess(`Deleted "${activeSet.name}" and ${snap.size} card${snap.size === 1 ? '' : 's'}.${data.returnedToReview ? ` ${data.returnedToReview} of them came from Needs Review and are back there to place again.` : ''}`)
+      // Fresh rather than the loaded `cards`, in case they're stale
+      const snap = await getDocs(query(collection(db, 'catalog', activeGame, 'cards'), where('setName', '==', activeSet.name)))
+      const refs = snap.docs.filter((d) => !d.data().hidden).map((d) => d.ref)
+      for (let i = 0; i < refs.length; i += 450) {
+        const batch = writeBatch(db)
+        for (const ref of refs.slice(i, i + 450)) batch.update(ref, { hidden: true, updatedAt: serverTimestamp() })
+        await batch.commit()
+      }
+      await refreshCatalogCaches(activeGame)
+
+      setActionSuccess(`Removed "${activeSet.name}"; its ${snap.size} card${snap.size === 1 ? ' is' : 's are'} hidden.${data.returnedToReview ? ` ${data.returnedToReview} of them came from Needs Review and are back there to place again.` : ''}`)
       reloadSets()
       reloadCategories()
     } catch (err) {
-      setActionError(`Delete failed: ${(err as Error).message}`)
+      setActionError(`Removing the set failed: ${(err as Error).message}`)
     } finally {
       setDeletingSet(false)
     }
@@ -773,7 +769,7 @@ export function CatalogBrowser() {
 
   // Every card of the open set into another set — each a hand override the syncs keep (setPatch, as
   // Edit card → Set does); a Needs Review card through its review record. The emptied set then leaves
-  // the list (a custom one stays, for Delete Set). The cards keep their id, name, number and photo.
+  // the list (a custom one stays, for Remove Set). The cards keep their id, name, number and photo.
   // Moves cards into another set: a Needs Review card through its review record, every other card as
   // a hand override the syncs keep (setPatch, as Edit card → Set does). Id, name, number, photo stay.
   async function moveCardsInto(list: CatalogCard[], target: SetOption) {
@@ -782,14 +778,12 @@ export function CatalogBrowser() {
     if (review.length) {
       const res = await adminFetch('/api/set-registry/placements', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ game: activeGame, changes: review.map((c) => ({ productId: Number(c.id.slice(4)), setName: target.name })) }),
+        // A staff move is a decision, as Edit card → Set (reviewed)
+        body: JSON.stringify({ game: activeGame, changes: review.map((c) => ({ productId: Number(c.id.slice(4)), setName: target.name, reviewed: true })) }),
       })
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Moving the Needs Review cards failed (${res.status})`)
     }
-    // One Piece: only the set name (a card's own `set` is its printed code prefix, kept as it is)
-    const to = activeGame === 'riftbound' ? { setName: target.name, setCode: target.code }
-      : activeGame === 'onepiece' ? { setName: target.name }
-      : { setName: target.name, ...(target.code ? { set: target.code } : {}) }
+    const to = setFieldsFor(activeGame, target)
     for (let i = 0; i < plain.length; i += 450) {
       const batch = writeBatch(db)
       for (const c of plain.slice(i, i + 450)) {
@@ -802,7 +796,7 @@ export function CatalogBrowser() {
   }
 
   // Every card of the open set into another set; the emptied set then leaves the list (a custom one
-  // stays, for Delete Set).
+  // stays, for Remove Set).
   async function mergeSetInto(targetName: string) {
     const from = activeSet
     const target = sets.find((s) => s.name === targetName)
@@ -827,7 +821,7 @@ export function CatalogBrowser() {
         removed = res.ok && ((await res.json().catch(() => ({}))).removed ?? []).includes(from.name)
       }
       setMergeOpen(false)
-      setActionSuccess(`Moved ${all.length} card${all.length === 1 ? '' : 's'} from "${from.name}" into "${target.name}".${removed ? ` "${from.name}" is gone from the set list.` : from.isCustom ? ` "${from.name}" is empty now — Delete Set removes it.` : ''}`)
+      setActionSuccess(`Moved ${all.length} card${all.length === 1 ? '' : 's'} from "${from.name}" into "${target.name}".${removed ? ` "${from.name}" is gone from the set list.` : from.isCustom ? ` "${from.name}" is empty now — Remove Set takes it off the list.` : ''}`)
       reloadSets(target.name)
       loadEmptySets()
     } catch (err) {
@@ -1129,10 +1123,10 @@ export function CatalogBrowser() {
             onClick={deleteSet}
             disabled={deletingSet}
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-red-100/40 text-red-600 hover:bg-red-100/70 disabled:opacity-50"
-            title="Permanently delete this custom set and every card in it — cannot be undone"
+            title="Remove this custom set from the set lists — its cards are hidden, never deleted"
           >
             {deletingSet ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-            Delete Set
+            Remove Set
           </button>
         )}
         {canMergeSets && activeSet && (
@@ -1202,11 +1196,13 @@ export function CatalogBrowser() {
         />
       )}
 
-      {canMergeSets && picked.size > 0 && (
+      {/* Merge two cards: every game. Move to a set: the games whose sets staff arrange */}
+      {isAdmin && picked.size > 0 && (
         <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2 text-xs bg-violet-50 border border-violet-300 rounded-lg px-3 py-2 mb-4 shadow-sm">
           <span className="text-violet-900 font-semibold" title={Array.from(picked.values()).map((c) => `#${c.number ?? '—'} ${c.name} · ${c.setName}`).join('\n')}>
             {picked.size} card{picked.size === 1 ? '' : 's'} ticked
           </span>
+          {canMergeSets && (<>
           <span className="text-slate-500">→ move to</span>
           <select
             value={pickTarget}
@@ -1225,6 +1221,8 @@ export function CatalogBrowser() {
           >
             {merging && <Loader2 size={12} className="animate-spin" />} Move
           </button>
+          </>)}
+          {!canMergeSets && picked.size !== 2 && <span className="text-slate-500">— tick two copies of the same card to merge them</span>}
           <button onClick={() => { setPicked(new Map()); setKeepId(null) }} className="px-2 py-1.5 rounded-lg text-slate-500 hover:text-ink">Clear</button>
           {picked.size === 2 && (
             <div className="basis-full flex flex-wrap items-center gap-2 pt-2 mt-1 border-t border-violet-200">
@@ -1345,11 +1343,10 @@ export function CatalogBrowser() {
               rarityChoices={globalResults.map((c) => c.rarity ?? '').filter(Boolean)}
               onRarity={isAdmin ? (card, to) => void moveRarity([card], to) : undefined}
               picked={picked}
-              onPick={canMergeSets ? togglePick : undefined}
+              onPick={isAdmin ? togglePick : undefined}
               isAdmin={isAdmin}
               onToggleHide={toggleHideCard}
               onEdit={setEditingCard}
-              onDelete={deleteCard}
               stagnantIds={stagnantIds}
               rowRefs={rowRefs.current}
               highlightedId={highlightedId}
@@ -1425,11 +1422,10 @@ export function CatalogBrowser() {
               rarityChoices={[...cards.map((c) => c.rarity ?? ''), ...(activeSet ? addedRarities[`${activeGame}:${activeSet.name}`] ?? [] : [])].filter(Boolean)}
               onRarity={isAdmin ? (card, to) => void moveRarity([card], to) : undefined}
               picked={picked}
-              onPick={canMergeSets ? togglePick : undefined}
+              onPick={isAdmin ? togglePick : undefined}
               isAdmin={isAdmin}
               onToggleHide={toggleHideCard}
               onEdit={setEditingCard}
-              onDelete={deleteCard}
               stagnantIds={stagnantIds}
               rowRefs={rowRefs.current}
               highlightedId={highlightedId}
@@ -1642,7 +1638,7 @@ function RarityBubbles({ game, cards, picked, onChange, color, order }: { game: 
 }
 
 function CardTable({
-  game, cards, isAdmin, onToggleHide, onEdit, onDelete, rowRefs, highlightedId,
+  game, cards, isAdmin, onToggleHide, onEdit, rowRefs, highlightedId,
   showSetColumn, onJumpToSet, emptyMessage, stagnantIds, rarityChoices, onRarity, picked, onPick,
 }: {
   game: Game
@@ -1651,7 +1647,6 @@ function CardTable({
   isAdmin: boolean
   onToggleHide: (id: string) => void
   onEdit: (card: CatalogCard) => void
-  onDelete: (id: string) => void
   rowRefs: Map<string, HTMLTableRowElement>
   highlightedId: string | null
   showSetColumn?: boolean
@@ -1829,19 +1824,10 @@ function CardTable({
                           'flex items-center gap-1 text-xs',
                           c.isHidden ? 'text-slate-500 hover:text-emerald-600' : 'text-slate-500 hover:text-red-600',
                         )}
-                        title={c.isHidden ? 'Unhide — restore to search/Cardex/Pack Analysis' : 'Hide from catalog — reversible, never deletes data'}
+                        title={c.isHidden ? 'Unhide — back in search, the Cardex and Add Card' : 'Hide — out of search, the Cardex and Add Card; anyone who logged it keeps it and its price. Reversible (cards are never deleted)'}
                       >
                         {c.isHidden ? <><Eye size={12} /> Unhide</> : <><EyeOff size={12} /> Hide</>}
                       </button>
-                      {c.isCustom && (
-                        <button
-                          onClick={() => onDelete(c.id)}
-                          className="flex items-center gap-1 text-xs text-slate-500 hover:text-red-500"
-                          title="Permanently delete this custom card — cannot be undone"
-                        >
-                          <Trash2 size={12} /> Delete
-                        </button>
-                      )}
                     </div>
                   ) : null}
                 </td>

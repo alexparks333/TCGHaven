@@ -89,7 +89,17 @@ await ensureSignedIn()
 const results = await Promise.allSettled(selected.map(async (g) => {
   try {
     const r = await JOBS[g]()
-    await recordCliSyncStatus(g, { ok: true, setCount: r.setNames.length, totalBrokenImages: r.totalBrokenImages, newlyBrokenImages: r.newlyBrokenImages, newlyFixedImages: r.newlyFixedImages })
+    // The same report the staff portal's Sync button saves (app/api/sync/*/sync.ts), so the Sync
+    // panel shows a daily run's new sets, rarities and Needs Review counts too
+    const status = {
+      ok: true, setCount: typeof r.sets === 'number' ? r.sets : r.setNames.length,
+      rarities: [...new Set((r.cards ?? []).map((c) => c.rarity).filter(Boolean))].sort(),
+      totalBrokenImages: r.totalBrokenImages, newlyBrokenImages: r.newlyBrokenImages, newlyFixedImages: r.newlyFixedImages,
+    }
+    if (r.newSetNames) status.newSets = r.newSetNames
+    if (r.newPlacements != null) status.newPlacements = r.newPlacements
+    if (r.sourceReport) status.sourceReport = r.sourceReport
+    await recordCliSyncStatus(g, status)
     return r
   } catch (err) {
     await recordCliSyncStatus(g, { ok: false, error: err.message })

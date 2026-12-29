@@ -176,9 +176,8 @@ export async function POST(request: Request) {
 // Removes a set entry — restricted to source: "manual" sets (i.e. only ones created through
 // this same New Set form). Official/auto-detected sets are never deletable here: they'd just
 // reappear on the next sync anyway, and deleting one out from under real synced card data would
-// only orphan it. The caller (Admin Catalog's "Delete Set") is expected to have already deleted
-// every card doc for this set before calling this — this route only ever touches the registry,
-// never the catalog itself.
+// only orphan it. Only the registry changes here: Admin Catalog's "Remove Set" then hides the
+// set's cards (never deletes them — collectors may have logged them).
 export async function DELETE(request: Request) {
   const unauthorized = await verifyAdminRequest(request)
   if (unauthorized) return unauthorized
@@ -206,10 +205,10 @@ export async function DELETE(request: Request) {
       sets.splice(idx, 1)
 
       // Cards Needs Review placed in this set go back to review with no set (their catalog cards
-      // were deleted with the set) — otherwise they'd point at a set that no longer exists.
+      // are hidden with the set) — otherwise they'd point at a set that no longer exists.
       let returned = 0
-      if (game === 'riftbound') {
-        for (const p of registry.riftbound.placements ?? []) {
+      if (game === 'riftbound' || game === 'lorcana') {
+        for (const p of registry[game].placements ?? []) {
           if (p.setName !== setName && p.previousSetName !== setName) continue
           if (p.previousSetName === setName) p.previousSetName = null
           if (p.setName === setName) {

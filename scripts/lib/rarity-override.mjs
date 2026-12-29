@@ -14,6 +14,22 @@ export function applyHandOverrides(existing, card) {
   return applySetOverride(existing, applyRarityOverride(existing, card))
 }
 
+/**
+ * The rarity and set a card had before staff overrode them — for a builder that keeps a card's
+ * stored rarity / set (Yu-Gi-Oh!, the TCGplayer games, My Little Pony) instead of the source's.
+ * Without it the builder handed the override back as "the sync's own" and the automatic value was
+ * lost after one sync (2026-12-29). → { rarity, set, setName, setCode } (undefined = not stored).
+ */
+export function syncOwnFields(old) {
+  const setAuto = old?.setOverride ? (old.setAuto ?? {}) : {}
+  return {
+    rarity: old?.rarityOverride ? (old.rarityAuto ?? old.rarity) : old?.rarity,
+    set: 'set' in setAuto ? setAuto.set : old?.set,
+    setName: 'setName' in setAuto ? setAuto.setName : old?.setName,
+    setCode: 'setCode' in setAuto ? setAuto.setCode : old?.setCode,
+  }
+}
+
 /** The card the sync writes, with a hand-set rarity kept (and the sync's own rarity noted) */
 export function applyRarityOverride(existing, card) {
   const override = existing?.rarityOverride

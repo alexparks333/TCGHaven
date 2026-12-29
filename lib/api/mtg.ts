@@ -45,7 +45,9 @@ export interface MtgSet {
 }
 
 let _setsCache: { data: MtgSet[]; loadedAt: number } | null = null
-const STALE_MS = 60 * 60 * 1000 // Scryfall's set list changes rarely (new sets a few times/year)
+// 5 minutes, like getSetsForGame()'s own window (2026-12-29): only the server that ran a sync drops
+// this cache, so an hour kept a new set out of the other servers' pickers that long
+const STALE_MS = 5 * 60 * 1000
 
 export async function getMtgSets(): Promise<MtgSet[]> {
   if (_setsCache && Date.now() - _setsCache.loadedAt < STALE_MS) return _setsCache.data
@@ -55,7 +57,7 @@ export async function getMtgSets(): Promise<MtgSet[]> {
   // Scryfall is generally reliable, but treat it the same as api.pokemontcg.io regardless — a
   // single failed attempt landing at the exact moment this process's cache is empty would
   // otherwise get permanently masked by the manual-sets merge below (non-empty as long as any
-  // custom set exists) and pin a degraded list for the full hour-long staleness window. This is
+  // custom set exists) and pin a degraded list for the whole staleness window. This is
   // the exact bug class that briefly made every Pokemon set except a custom one disappear.
   for (let attempt = 0; attempt < 3 && !liveFetchOk; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * attempt))
@@ -102,6 +104,8 @@ export async function getMtgSets(): Promise<MtgSet[]> {
   // Only cache when the live fetch actually succeeded — see isPokemonSetsCacheReliable() in
   // lib/api/pokemon.ts for the full reasoning; same fix, same bug class, applied here too.
   if (liveFetchOk) _setsCache = { data: sets, loadedAt: Date.now() }
+  // A failed refresh keeps the last good list rather than the partial one
+  else if (_setsCache) return _setsCache.data
   return sets
 }
 

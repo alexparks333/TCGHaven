@@ -15,6 +15,8 @@
 // different, far rarer card → `-s`; a Friendship Eternal parallel (◇) the same → `-p`. Once a card
 // exists its id never changes (an existing card keeps what it shows; the sync only adds).
 
+import { syncOwnFields } from './rarity-override.mjs'
+
 export const MLP_IP_ID = 'ip-v6aaw7y3'   // Kayou's id for the My Little Pony brand
 
 /** The English MLP set pages known on 2026-12-14 (22 sets, 2,909 cards). The sync also checks Kayou's
@@ -231,7 +233,9 @@ export function buildMlpCatalog(pages, { existing = new Map(), names = {} } = {}
         // Keeps what collectors see: name / set / number / rarity stay as first written
         // …except a placeholder name (needsName) gives way to Kayou's real one when it turns up
         const name = old.needsName ? fresh.name : old.name ?? fresh.name
-        cards.set(id, { ...fresh, name, needsName: Boolean(old.needsName && nameless), number: old.number ?? fresh.number, set: old.set ?? fresh.set, setName: old.setName ?? fresh.setName, rarity: old.rarity ?? fresh.rarity, imageUrl: old.imageUrl || fresh.imageUrl })
+        // (the card's own rarity and set, not a hand override — applyHandOverrides puts that back at the write)
+        const own = syncOwnFields(old)
+        cards.set(id, { ...fresh, name, needsName: Boolean(old.needsName && nameless), number: old.number ?? fresh.number, set: own.set ?? fresh.set, setName: own.setName ?? fresh.setName, rarity: own.rarity ?? fresh.rarity, imageUrl: old.imageUrl || fresh.imageUrl })
       } else {
         report.newCards++
         cards.set(id, fresh)
