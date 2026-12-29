@@ -22,6 +22,8 @@ export interface Scored {
   key: string     // "catalog:id"
   score: number   // text score, 0–100
   exact?: boolean // false = found only by a name several printings share
+  name?: string
+  stamped?: boolean // a stamped / signed copy of another candidate (League, World Championship…): same number and art
   trusted?: boolean // read off a grading label: the picture can't overrule it
   holoTwin?: boolean // also printed in its set as a holo / non-holo with the same art (server.ts)
 }
@@ -63,6 +65,9 @@ export const AI_OFFER = 0.45  // a picture-only find worth asking about
 const AI_NAMES_IT = 0.6       // found by name only: the picture names the card from here…
 const AI_NAMES_LEAD = 0.15    // …with this lead over every other candidate
 
+const COPY_LEAD = 0.08        // the plain card this much more alike than its stamped copy
+const plain = (n: string) => n.split(' // ')[0].replace(/\s+[([][^)\]]*[)\]]/g, '').replace(/\s+-\s*$/, '').trim().toLowerCase()
+
 export function decide<T extends Scored>(candidates: T[], distances?: Array<number | null>, similarities?: Array<number | null | undefined>): Decision<T> {
   const ds = candidates.map((_, i) => {
     const d = distances?.[i]
@@ -97,20 +102,30 @@ export function decide<T extends Scored>(candidates: T[], distances?: Array<numb
     return { ...c, distance: d, similarity: s, final: Math.round(c.score + bonus) }
   }).sort((a, b) => b.final - a.final || (b.similarity ?? -9) - (a.similarity ?? -9) || (a.distance ?? 9) - (b.distance ?? 9))
 
-  const [first, second] = ranked
+  const [first, top2] = ranked
+  // A reprint of the same art whose number the card's own rules out (Switch 38/39, looking most like
+  // a Trainer Kit's #4) isn't a rival: name, number and set size were all read, and it looks right
+  const s0 = first?.similarity ?? null
+  const sameArt = (c: { name?: string; score: number }) => !!first && first.exact !== false && first.score >= 90 && s0 !== null && s0 >= AI_CONFIRMS
+    && !!c.name && !!first.name && plain(c.name) === plain(first.name) && first.score - c.score >= 20
+  // A stamped copy the picture likes clearly less than the plain card
+  const lesserCopy = (c: { stamped?: boolean; similarity: number | null }) => !!c.stamped && !first?.stamped && s0 !== null && c.similarity !== null && s0 - c.similarity >= COPY_LEAD
+  const second = aiMode ? ranked.slice(1).find((c) => !sameArt(c) && !lesserCopy(c)) : top2
   let status: ScanStatus = 'none'
   // The picture can veto a clear text answer only when it clearly disagrees: on real phone scans
   // (2026-11-09) right cards read by number + name scored 0.4–0.67 through toploaders and foil
   const textDecisive = !!first && first.exact !== false && first.score >= 90 && (!second || first.score - second.score >= 15)
   if (aiMode && first) {
     const s1 = first.similarity
+    const rivals = ranked.slice(1).filter((c) => !sameArt(c) && !lesserCopy(c))
+    const rivalBest = Math.max(-1, ...rivals.map((c) => c.similarity ?? -1))
     // The lead over the cards the text still allows: a look-alike with another name that only the
     // picture brought in (text 0) isn't in the running once a name was read (a real Hitmonlee at 0.72
     // was asked about because an unrelated old card scored 0.64). It can still veto, below.
-    const othersBest = Math.max(-1, ...ranked.slice(1).filter((c) => c.score > 0).map((c) => c.similarity ?? -1))
+    const othersBest = Math.max(-1, ...rivals.filter((c) => c.score > 0).map((c) => c.similarity ?? -1))
     const aiLead = s1 === null ? -1 : s1 - othersBest
     // Another card looks clearly more like the scan than the text's answer → ask
-    const vetoed = !first.trusted && s1 !== null && sBest !== null && sBest >= AI_VETO_FROM && sBest - s1 >= AI_VETO
+    const vetoed = !first.trusted && s1 !== null && rivalBest >= AI_VETO_FROM && rivalBest - s1 >= AI_VETO
     const pictureOk = s1 === null || s1 >= AI_CONFIRMS || textDecisive || !!first.trusted
     // Found by name only, but the picture clearly picks one of the name's cards
     // Never for a holo twin: Jungle / Fossil / Team Rocket print each holo again as a non-holo with
@@ -123,7 +138,7 @@ export function decide<T extends Scored>(candidates: T[], distances?: Array<numb
     // (each rival beaten by one or the other — a same-name card the number already rules out doesn't
     // count against the picture's lead. Only when no card's text beats the answer's: a real 1st
     // Edition Machamp looked most like the Shadowless one, which its text put second)
-    const beatsEach = ranked.slice(1).every((c) => c.score <= first.score
+    const beatsEach = rivals.every((c) => c.score <= first.score
       && (first.score - c.score >= MIN_LEAD || (s1 !== null && s1 - (c.similarity ?? -1) >= AI_DECISIVE)))
     const ahead = !second || first.score - second.score >= MIN_LEAD || aiLead >= AI_DECISIVE || beatsEach
     if ((first.exact !== false || pictureNamesIt) && pictureOk && !vetoed && ahead && first.final >= AUTO_ACCEPT && (!second || first.final - second.final >= MIN_LEAD)) status = 'matched'

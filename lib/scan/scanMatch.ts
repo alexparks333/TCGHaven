@@ -86,6 +86,9 @@ export interface ScanClues {
   pokemonWords: boolean       // "HP", "Weakness", "Retreat" — printed on every Pokémon card
   slab: SlabLabel | null      // a graded card's label (PSA / CGC / BGS / SGC), when one was read
   riftboundPromo: boolean     // "156/219 • P" — the promo mark after a Riftbound number
+  glued: Array<{ num: string; suf: string; den: number }> // "104/1140" (a rarity mark read as a digit), "69132" (the slash lost): only with the set's size and the name
+  lines: Set<string>          // every whole line read, folded
+  highLines: Set<string>      // …the ones in the top quarter (a pile shows the card behind's name above)
   years: number[]             // Magic's copyright line: "© 2013 Wizards of the Coast"
   yugiohWords: boolean        // "ATK/", "DEF/", "[Spell Card]" — printed on Yu-Gi-Oh! cards only
 }
@@ -205,7 +208,7 @@ const FRACTION = new RegExp(`(?:^|[^A-Za-z0-9])([A-Z]{0,4}?)(${DIGITISH}{1,3})([
 export function readClues(lines: OcrLine[], barcodes?: string[]): ScanClues {
   const clues: ScanClues = {
     fractions: [], letterNums: [], promos: [], starPromo: [], opCodes: [], ygoCodes: [], fabCodes: [], jpPromos: [], lorcanaSet: [], mtgSets: [], loneNumbers: [],
-    bottomTokens: [], bottomNumbers: [], nameLines: [], words: new Set(), tags: new Set(), japanese: false, jaNames: [], pokemonWords: false, slab: null, riftboundPromo: false, topLines: [], yugiohWords: false, years: [],
+    bottomTokens: [], bottomNumbers: [], nameLines: [], words: new Set(), tags: new Set(), japanese: false, jaNames: [], pokemonWords: false, slab: null, riftboundPromo: false, topLines: [], yugiohWords: false, years: [], glued: [], lines: new Set(), highLines: new Set(),
   }
   const add = <T>(arr: T[], v: T, same: (a: T) => boolean) => { if (!arr.some(same)) arr.push(v) }
 
@@ -217,6 +220,16 @@ export function readClues(lines: OcrLine[], barcodes?: string[]): ScanClues {
     const raw = String(line.text ?? '').slice(0, 200)
     const text = latin(raw)
     for (const w of fold(text).split(' ')) if (w) clues.words.add(w)
+    clues.lines.add(fold(text))
+    if (line.y < 0.25) clues.highLines.add(fold(text))
+    if (line.y > 0.8) {
+      const glue = (num: string, suf: string, den: string) => {
+        const g = { num: String(parseInt(num, 10)), suf, den: parseInt(den, 10) }
+        if (g.den >= 20 && g.num !== '0') add(clues.glued, g, (o) => o.num === g.num && o.suf === g.suf && o.den === g.den)
+      }
+      for (const m of Array.from(text.matchAll(/(?<!\d)(\d{1,3})([a-z]?)\s?\/\s?(\d{2,3})\d(?!\d)/g))) glue(m[1], m[2], m[3])
+      for (const m of Array.from(text.matchAll(/(?<![\d/])(\d{5,6})(?![\d/])/g))) for (const at of [2, 3]) if (m[1].length - at >= 2 && m[1].length - at <= 3) glue(m[1].slice(0, at), '', m[1].slice(at))
+    }
     // Old Unowns print only "Unown" as the name; the letter is in the text ("Unown [C]", or "(C]")
     for (const m of Array.from(text.matchAll(/([A-Za-z][A-Za-z'-]+)\s?[[(]\s?([A-Z!?])\s?[\])]/g))) clues.tags.add(`${fold(m[1])}:${m[2]}`)
 
@@ -589,6 +602,9 @@ const NOT_A_NAME = new Set(['trainer', 'trainers', 'energy', 'basic', 'item', 's
   // Yu-Gi-Oh!'s attribute icons read as words along the top
   'dark', 'light', 'earth', 'water', 'fire', 'wind', 'divine', 'spell', 'trap'])
 
+const HEADERS = ['stage', 'basic', 'trainer', 'supporter', 'energy']
+const BASIC_ENERGY = /^(grass|fire|water|lightning|psychic|fighting|darkness|metal|fairy) energy$/
+
 function strongNames(clues: ScanClues, catalogs: ScanCatalog[]): Set<string> {
   const out = new Set<string>()
   // A Japanese card prints its name in Japanese; the catalog's names are English — use the
@@ -611,7 +627,9 @@ function strongNames(clues: ScanClues, catalogs: ScanCatalog[]): Set<string> {
       }
       // A name with a few letters misread ("Jggypulf" for Jigglypuff): the one catalog name close
       // enough to the first word(s), and clearly closer than any other
-      if (!found && tokens[0] && tokens[0].length >= 5) {
+      // (a card's own header misread — "STABE2" for STAGE 2 — is no name: it became Magic's "Stab")
+      const header = tokens[0] && HEADERS.some((h) => editDistance(tokens[0].replace(/\d+$/, ''), h, h.length >= 7 ? 2 : 1) <= (h.length >= 7 ? 2 : 1))
+      if (!found && !header && tokens[0] && tokens[0].length >= 5) {
         const guess = tokens.filter((t) => !/^\d+$/.test(t) && t !== 'hp').join(' ')
         const max = Math.round(guess.length * 0.35)
         let bestName = '', bestD = max + 1, second = max + 1
@@ -634,7 +652,7 @@ export function matchScan(clues: ScanClues, catalogs: ScanCatalog[]): ScanCandid
   // number and the wrong name (a misread "65/112" landing on another card) must not win. Seen on
   // the phone: Jigglypuff scans matched to Baltoy / Shuppet / Growlithe by misread numbers.
   const named = strongNames(clues, catalogs)
-  const offer = (catalog: ScanCatalogKey, c: ScanCard, codeScore: number, why: string, exact = true) => {
+  const offer = (catalog: ScanCatalogKey, c: ScanCard, codeScore: number, why: string, exact = true, sized = false) => {
     // Stamps and variant suffixes aren't printed as words, so they mustn't count against a card:
     // a League-stamped copy ties with the plain one on text, and the picture (or the person) decides
     const printed = printedName(c.name)
@@ -662,7 +680,9 @@ export function matchScan(clues: ScanClues, catalogs: ScanCatalog[]): ScanCandid
       const max = Math.max(1, Math.round(n.length * 0.15))
       return editDistance(whole, n, max) <= max
     })
-    if (named.size && checkName && !sameName && !nearlySame) {
+    // In a pile the card behind shows its name above this one's: with the number and set size
+    // right, a name on its own line in the top quarter is enough
+    if (named.size && checkName && !sameName && !nearlySame && !(sized && clues.highLines.has(whole))) {
       score -= 40
       wrongName = true
     }
@@ -710,7 +730,22 @@ export function matchScan(clues: ScanClues, catalogs: ScanCatalog[]): ScanCandid
             if (f.den <= total) sc += f.pre === '' && exactSize ? 14 : 10
             else if (f.den > total + 5) sc -= 20
           }
-          offer('pokemon', c, sc, `number ${f.pre}${f.num}/${f.den}`)
+          // Old basic energies print only "ENERGY", never "Fighting Energy": number and set size are
+          // all there is, so it's asked about, not dropped
+          if (exactSize && !f.pre && !named.size && !clues.words.has('hp') && BASIC_ENERGY.test(fold(c.name))) sc += 10
+          // A size that only fits with the secret rares counted isn't the one printed on the cards (Dark
+          // Explorers prints /108, has 111): asked about — Aerodactyl GL 55/111 misread as 53/111 was
+          // added as Dark Explorers' Aerodactyl when the picture AI wasn't there to object
+          const printed = ix.printed.get(c.set ?? '')
+          const unprinted = !f.pre && !!printed && f.den !== printed && f.den === total
+          offer('pokemon', c, sc, `number ${f.pre}${f.num}/${f.den}`, !unprinted, exactSize && !unprinted)
+        }
+      }
+      for (const g of clues.glued) {
+        for (const c of ix.byNum.get(numKey(`${g.num}${g.suf}`)) ?? []) {
+          if (g.den !== ix.totals.get(c.set ?? '') && g.den !== ix.printed.get(c.set ?? '')) continue
+          const n = fold(printedName(c.name))
+          if (named.has(n) || clues.lines.has(n)) offer('pokemon', c, 52, `number ${g.num}/${g.den}`, true, true)
         }
       }
       for (const p of clues.promos) for (const c of ix.byNum.get(numKey(p)) ?? []) offer('pokemon', c, 55, `promo ${c.number}`)
@@ -821,7 +856,7 @@ export function matchScan(clues: ScanClues, catalogs: ScanCatalog[]): ScanCandid
     if (cat.key === 'mtg') {
       // Before M15 (2014) Magic printed no set code: "244/249" and "© 2013" name the set instead.
       // Only ever with the card's name read too — many sets share a size (M10–M14 are all 249)
-      for (const f of clues.fractions) {
+      for (const f of [...clues.fractions, ...clues.glued.map((g) => ({ ...g, pre: '', glued: true }))]) {
         if (f.pre) continue
         for (const c of ix.byNum.get(numKey(f.num)) ?? []) {
           const size = ix.printed.get(c.set ?? '') ?? ix.totals.get(c.set ?? '') ?? 0
@@ -829,7 +864,8 @@ export function matchScan(clues: ScanClues, catalogs: ScanCatalog[]): ScanCandid
           const exactSize = f.den === size
           // a last digit lost or misread ("146a/15" for /158)
           const nearSize = !exactSize && full.length === 3 && (full.startsWith(den) && den.length === 2 || den.length === 3 && full.slice(0, 2) === den.slice(0, 2))
-          if (!exactSize && !nearSize) continue
+          // (a repaired number — clues.glued — only with the set's exact size)
+          if (!exactSize && (!nearSize || 'glued' in f)) continue
           // the set code was read: it already names the set
           if (clues.mtgSets.some((s) => ix.bySet.has(s)) && !clues.mtgSets.includes(String(c.set))) continue
           if (!named.has(fold(printedName(c.name)))) continue

@@ -595,4 +595,63 @@ assert.deepEqual(top([L('the', 0.5)]), [])
   assert.equal(decide([{ key: 'base-8', score: 93, exact: true }, { key: 'shadowless', score: 89, exact: true }, { key: 'other', score: 65, exact: false }], undefined, [0.41, 0.62, 0.55]).status, 'pick')
 }
 
+// From two Pokémon decks (2026-12-29)
+{
+  const deck: ScanCatalog = {
+    key: 'pokemon',
+    cards: [
+      { id: 'bw1-104', name: 'Switch', number: '104', set: 'bw1' }, { id: 'bw7-135', name: 'Switch', number: '135', set: 'bw7' },
+      { id: 'base1-97', name: 'Fighting Energy', number: '97', set: 'base1' }, { id: 'base1-96', name: 'Double Colorless Energy', number: '96', set: 'base1' },
+      { id: 'hgss4-97', name: 'Mew', number: '97', set: 'hgss4' },
+      { id: 'gym1-69', name: "Brock's Onix", number: '69', set: 'gym1' },
+      { id: 'bw10-47', name: 'Machop', number: '47', set: 'bw10' }, { id: 'xy6-36', name: 'Gligar', number: '36', set: 'xy6' },
+      { id: 'bw10-50', name: 'Machamp', number: '50', set: 'bw10' },
+    ],
+    sets: [
+      { id: 'bw1', name: 'Black & White', total: 115, printedTotal: 114 }, { id: 'bw7', name: 'Boundaries Crossed', total: 153, printedTotal: 149 },
+      { id: 'base1', name: 'Base', total: 102 }, { id: 'hgss4', name: 'HS—Triumphant', total: 103, printedTotal: 102 }, { id: 'gym1', name: 'Gym Heroes', total: 132 },
+      { id: 'bw10', name: 'Plasma Blast', total: 105, printedTotal: 101 }, { id: 'xy6', name: 'Roaring Skies', total: 110, printedTotal: 108 },
+    ],
+  }
+  const magic: ScanCatalog = { key: 'mtg', cards: [{ id: 'fdn-71', name: 'Stab', number: '71', set: 'fdn' }] }
+  const read = (...ls: OcrLine[]) => matchScan(readClues(ls), [deck, magic])
+  // The rarity mark read as one more digit
+  const sw = read(L('TRAINER', 0.03, 0.03), L('Switch', 0.08, 0.04), L('104/1140', 0.95))
+  assert.equal(sw[0].id, 'bw1-104')
+  assert.equal(sw[0].exact, true)
+  // The slash lost; without the name read, it means nothing
+  assert.equal(read(L("Brock's Onix", 0.05, 0.04), L('69132', 0.95))[0].exact, true)
+  assert.equal(read(L('Something', 0.05, 0.04), L('69132', 0.95)).some((c) => c.id === 'gym1-69' && c.exact), false)
+  // An old special energy prints its name in the middle of the card
+  const dce = read(L('ENERGY', 0.05, 0.06), L('Double Colorless Energy', 0.75, 0.03), L('96/1029', 0.95))
+  assert.equal(dce[0].id, 'base1-96')
+  assert.equal(dce[0].exact, true)
+  // An old basic energy prints only "ENERGY": asked about, not dropped
+  const en = read(L('KENGROY', 0.05, 0.06), L('97/102', 0.95))
+  assert.equal(en[0].id, 'base1-97')
+  assert.equal(trayVerdict('pick', en[0], null, 0.2), 'pick')
+  // In a pile, the card behind shows its name above this one's
+  const pile = read(L('Gligar', 0.06, 0.04), L('Machop', 0.16, 0.036), L('47/101', 0.95))
+  assert.equal(pile[0].id, 'bw10-47')
+  assert.equal(pile[0].exact, true)
+  // "STAGE 2" misread as "STABE2" isn't Magic's "Stab"
+  const ma = read(L('STABE2', 0.06, 0.03), L('acha', 0.07, 0.03), L('50/101', 0.95))
+  assert.equal(ma[0].id, 'bw10-50')
+  assert.equal(ma[0].why.includes('name differs'), false)
+
+  // A size only the secret rares add up to isn't printed on any card: never added on its own
+  assert.equal(read(L('Switch', 0.05, 0.04), L('104/115', 0.95)).find((c) => c.id === 'bw1-104')?.exact, false)
+
+  // Same art, a number the card's own rules out: not a rival, however alike
+  assert.equal(decide([{ key: 'kss-38', name: 'Switch', score: 93, exact: true }, { key: 'tk-4', name: 'Switch (Noivern)', score: 65, exact: false }], undefined, [0.57, 0.79]).status, 'matched')
+  // …another card's art that's far more alike still stops it
+  assert.equal(decide([{ key: 'kss-38', name: 'Switch', score: 93, exact: true }, { key: 'x', name: 'Pikachu', score: 0, exact: false }], undefined, [0.57, 0.79]).status, 'pick')
+  // A stamped copy the picture likes clearly less than the plain card doesn't hold it up; one it
+  // likes about as much, or more, does
+  const copy = (a: number, b: number) => decide([{ key: 'plain', name: 'Muscle Band', score: 93, exact: true }, { key: 'league', name: 'Muscle Band - (Pokemon League)', score: 89, exact: true, stamped: true }], undefined, [a, b]).status
+  assert.equal(copy(0.58, 0.48), 'matched')
+  assert.equal(copy(0.58, 0.54), 'pick')
+  assert.equal(copy(0.56, 0.66), 'pick')
+}
+
 console.log('scan matching: all tests passed')

@@ -181,6 +181,24 @@ Exclusives / World Championship reprints with the same number, Riftbound prerele
 Not fixed (needs the app): tiny black text on dark red borders, the outline catching the card
 underneath in a pile, and cards read upside down.
 
+## Lessons from two Pokémon decks (2026-12-29)
+
+62 scans: 31 added, 19 asked, 12 dropped on the phone; after these fixes 47 / 15 / 0.
+- **The rarity mark read as a digit, or the slash lost** ("104/1140", "69132"): `clues.glued`
+  repairs the number. It counts only when the set's size fits exactly and the name was read.
+- **One digit misread** (Aerodactyl GL "53/111" for 55/111): a picture match of 0.7 or more names the
+  card when the name, the set's size and every other digit fit (`server.ts`).
+- **A size that only fits with the secret rares counted is never exact**: Dark Explorers prints /108
+  but has 111 cards, and took that misread 53/111 when the picture AI was missing.
+- **Piles**: the card behind shows its name above this one's. With the number and set size right, the
+  card's own name on a line in the top quarter is enough (`highLines`).
+- **Old energies**: a special energy's name is read from the middle of the card. A basic one prints
+  only "ENERGY", so number and set size get it asked about instead of dropped.
+- **"STABE2" is STAGE 2**, not Magic's "Stab": a misread card header is never taken as a name.
+- **Same art, other number** (Switch 38/39 against a Trainer Kit's #4) no longer stops a card whose
+  name, number and size were read. A League / World Championship copy doesn't either, when the
+  picture likes it at least 0.08 less than the plain card.
+
 ## When a server isn't ready: "busy", never a guess (2026-11-13)
 
 A server keeps each game's catalog in memory. On 2026-11-13, right after two deploys, some fresh
@@ -198,14 +216,14 @@ answered. Three guards now:
 ## The real-scan check (every deploy)
 
 `.github/workflows/checks.yml` starts the production build and runs **64 real iPhone scans**
-through it (`npm run test:realscans -- <url>`, `scripts/scanner-realscans.mts`) — 117 since
-2026-12-29 (a 109-card session's hard cases, then 46 from a Magic deck). Each scan is judged
+through it (`npm run test:realscans -- <url>`, `scripts/scanner-realscans.mts`) — 142 since
+2026-12-29 (a 109-card session's hard cases, then 46 from a Magic deck and 25 Pokémon). Each scan is judged
 exactly as the phone would (`decide.ts` `shortlist` → `decide` → `trayVerdict`, shared with
 `scanner.ts`), searching all 12 games. The deploy is blocked when:
 - any scan would be **added as the wrong card**;
-- fewer than 77 are added right, or fewer than 97 have the right card first (2026-12-29: 80 and 100).
+- fewer than 100 are added right, or fewer than 122 have the right card first (2026-12-29: 103 and 125).
 
-Text only (67 / 80 measured; limits 64 / 77) when the test file's fingerprints come from a different
+Text only (83 / 102 measured; limits 80 / 99) when the test file's fingerprints come from a different
 model than the published one, e.g. right after a retrain. The test file
 (`scripts/scanner-realscans.json`) holds each scan's OCR text, its AI fingerprint and the right card
 — no photos. Rebuild it after publishing a new model, or after adding scans to

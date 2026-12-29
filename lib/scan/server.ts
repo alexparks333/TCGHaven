@@ -37,6 +37,7 @@ export interface ScanMatch {
   // The same card is also printed in the same set as a holo / non-holo with the same art: the
   // picture can't choose between them (decide.ts)
   holoTwin?: boolean
+  stamped?: boolean           // a stamped / signed copy of a set's card (decide.ts)
 }
 
 const EDITION_LABEL: Record<string, string> = { unlimited: '', shadowless: 'Shadowless', '1st': '1st Edition', limited: 'Limited Edition' }
@@ -218,6 +219,19 @@ export async function matchScannedCard(lines: OcrLine[], games: Game[], fingerpr
     const cat = catalogs.find((x) => x.key === h.catalog)
     const card = cat && (catalogIndex(cat).byId.get(h.id) as RawCard | undefined)
     if (!card) continue // hidden or gone from the catalog since it was fingerprinted
+    // One digit of the number misread ("53/111" for Aerodactyl GL 55/111): the picture is sure, and
+    // the name read, the set's size and every other digit fit
+    if (h.catalog === 'pokemon' && h.similarity >= 0.7) {
+      const ix = catalogIndex(cat!), size = [ix.totals.get(card.set ?? ''), ix.printed.get(card.set ?? '')]
+      const own = baseName(card.name).split(' '), num = String(card.number).replace(/^0+/, '')
+      const f = clues.fractions.find((x) => !x.pre && size.includes(x.den) && x.num !== num && x.num.length === num.length && num.length >= 2 && Array.from(num).filter((d, i) => d !== x.num[i]).length === 1)
+      const nameFits = clues.topLines.some((l) => { const w = fold(l).split(' ')[0]; return w.length >= 4 && w === own[0] })
+      if (f && nameFits) {
+        found.push({ catalog: h.catalog, id: h.id, name: card.name, score: 95, why: `number ${num}/${f.den} (read ${f.num}) + picture`, exact: true })
+        have.add(`${h.catalog}:${h.id}`)
+        continue
+      }
+    }
     const named = nameScore.get(baseName(card.name))
     found.push(named !== undefined
       ? { catalog: h.catalog, id: h.id, name: card.name, score: Math.max(0, Math.min(100, named + tagBonus(card.name, clues))), why: 'name + picture', exact: false }
@@ -238,6 +252,13 @@ export async function matchScannedCard(lines: OcrLine[], games: Game[], fingerpr
       groups.set(g, [...(groups.get(g) ?? []), { key: `${c.catalog}:${c.id}`, holo: /holo/i.test(String(card.rarity ?? '')) }])
     }
     for (const g of Array.from(groups.values())) if (g.some((x) => x.holo) && g.some((x) => !x.holo)) for (const x of g) holoTwin.add(x.key)
+  }
+  // Stamped / signed copies (League, World Championship decks, Prize Pack): same number and art as
+  // the set's own card, a few words in brackets apart
+  const stamped = new Set<string>()
+  for (const c of found) {
+    const card = catalogIndex(catalogs.find((x) => x.key === c.catalog)!).byId.get(c.id) as RawCard | undefined
+    if (c.catalog === 'pokemon' && /world championship|league|prize pack/i.test(String(card?.setName ?? ''))) stamped.add(`${c.catalog}:${c.id}`)
   }
   let sims: Array<number | null> = found.map(() => null)
   try { sims = pictureSimilarity(fingerprints, found.map((c) => ({ catalog: c.catalog, id: c.id }))) } catch { /* text only */ }
@@ -262,6 +283,7 @@ export async function matchScannedCard(lines: OcrLine[], games: Game[], fingerpr
       ...(c.named && { named: true }),
       picture: sims[i] === null ? null : Math.round(sims[i]! * 1000) / 1000,
       printings: printingsOf(card, c.catalog === 'pokemon-jp' ? 'pokemon' : c.catalog),
+      ...(stamped.has(`${c.catalog}:${c.id}`) && { stamped: true }),
       ...(holoTwin.has(`${c.catalog}:${c.id}`) && { holoTwin: true }),
     }]
   }) }
