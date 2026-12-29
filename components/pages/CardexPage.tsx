@@ -240,7 +240,10 @@ function buildGroups(
     if (existing) existing.sets.push(specialBucket)
     else groups.push({ label: specialBucketOwnGroup, sets: [specialBucket] })
   } else if (groups.length > 0) {
-    groups[groups.length - 1].sets.push(specialBucket)
+    // Lorcana: into "Promos & Other" when it exists — a category added after it (Lorcana Challenge,
+    // 2026-12-29) mustn't take the bucket — else the last group, as before
+    const home = groups.find((g) => g.label === 'Promos & Other') ?? groups[groups.length - 1]
+    home.sets.push(specialBucket)
   } else {
     groups.push({ label: 'Special', sets: [specialBucket] })
   }

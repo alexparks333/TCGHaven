@@ -437,6 +437,14 @@ rule 43; a Needs Review card through its review record) — then removes the emp
 registry. An amber notice lists **empty sets** (registry sets with no card under their name, hidden
 ones included — they're also left out of the set picker) with a Remove button; each is re-checked
 against Firestore before it goes (`lib/api/emptySets.ts`, `GET/POST /api/set-registry/empty`).
+**Tick and move** — each card row has a tick box; ticked cards (kept across searches and sets) move
+together into any set from the violet bar, the same way as Merge into… (`moveCardsInto()`). The
+Categories panel can give a **lorcast-only Lorcana set** (Challenge Promo, Lorcana Challenge Year 3 —
+no registry entry) a category: `assign` adds its registry entry (`source: 'lorcast'`). Lorcana's
+"D23, Cruise & Special" bucket always joins "Promos & Other", so a category added later doesn't take
+it. Used 2026-12-29 to gather Lorcana's Challenge seasons under one **Lorcana Challenge** category —
+one set per season (C1 = Challenge Promo, C2 = Lorcana Challenge Year 3, C3 = Year 4), never one big
+set (their numbers restart each season).
 
 **MTG** has no registry involvement at all either, exactly like Pokémon (its set list comes live
 from `api.scryfall.com/sets`). It's by far the biggest sync (~102k printings) and runs daily in its

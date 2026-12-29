@@ -768,6 +768,35 @@ export function CatalogBrowser() {
   // Every card of the open set into another set — each a hand override the syncs keep (setPatch, as
   // Edit card → Set does); a Needs Review card through its review record. The emptied set then leaves
   // the list (a custom one stays, for Delete Set). The cards keep their id, name, number and photo.
+  // Moves cards into another set: a Needs Review card through its review record, every other card as
+  // a hand override the syncs keep (setPatch, as Edit card → Set does). Id, name, number, photo stay.
+  async function moveCardsInto(list: CatalogCard[], target: SetOption) {
+    const review = list.filter((c) => isReviewCard(activeGame, c))
+    const plain = list.filter((c) => !isReviewCard(activeGame, c))
+    if (review.length) {
+      const res = await adminFetch('/api/set-registry/placements', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ game: activeGame, changes: review.map((c) => ({ productId: Number(c.id.slice(4)), setName: target.name })) }),
+      })
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Moving the Needs Review cards failed (${res.status})`)
+    }
+    // One Piece: only the set name (a card's own `set` is its printed code prefix, kept as it is)
+    const to = activeGame === 'riftbound' ? { setName: target.name, setCode: target.code }
+      : activeGame === 'onepiece' ? { setName: target.name }
+      : { setName: target.name, ...(target.code ? { set: target.code } : {}) }
+    for (let i = 0; i < plain.length; i += 450) {
+      const batch = writeBatch(db)
+      for (const c of plain.slice(i, i + 450)) {
+        const fix = setPatch(c, to)
+        batch.update(doc(db, 'catalog', activeGame, 'cards', c.id), { ...fix, setOverride: fix.setOverride ?? deleteField(), setAuto: fix.setAuto ?? deleteField(), updatedAt: serverTimestamp() })
+      }
+      await batch.commit()
+    }
+    await refreshCatalogCaches(activeGame)
+  }
+
+  // Every card of the open set into another set; the emptied set then leaves the list (a custom one
+  // stays, for Delete Set).
   async function mergeSetInto(targetName: string) {
     const from = activeSet
     const target = sets.find((s) => s.name === targetName)
@@ -779,28 +808,7 @@ export function CatalogBrowser() {
       const snap = await getDocs(query(collection(db, 'catalog', activeGame, 'cards'), where('setName', '==', from.name)))
       const all = snap.docs.map((d) => ({ ...(d.data() as Omit<CatalogCard, 'id'>), id: d.id })) as CatalogCard[]
       if (!window.confirm(`Move all ${all.length} card${all.length === 1 ? '' : 's'} of "${from.name}" into "${target.name}"?\n\nCollectors who logged them will see "${target.name}" as their set. Each card keeps its name, number and photo, and syncs keep the move.`)) return
-      const review = all.filter((c) => isReviewCard(activeGame, c))
-      const plain = all.filter((c) => !isReviewCard(activeGame, c))
-      if (review.length) {
-        const res = await adminFetch('/api/set-registry/placements', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ game: activeGame, changes: review.map((c) => ({ productId: Number(c.id.slice(4)), setName: target.name })) }),
-        })
-        if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Moving the Needs Review cards failed (${res.status})`)
-      }
-      // One Piece: only the set name (a card's own `set` is its printed code prefix, kept as it is)
-      const to = activeGame === 'riftbound' ? { setName: target.name, setCode: target.code }
-        : activeGame === 'onepiece' ? { setName: target.name }
-        : { setName: target.name, ...(target.code ? { set: target.code } : {}) }
-      for (let i = 0; i < plain.length; i += 450) {
-        const batch = writeBatch(db)
-        for (const c of plain.slice(i, i + 450)) {
-          const fix = setPatch(c, to)
-          batch.update(doc(db, 'catalog', activeGame, 'cards', c.id), { ...fix, setOverride: fix.setOverride ?? deleteField(), setAuto: fix.setAuto ?? deleteField(), updatedAt: serverTimestamp() })
-        }
-        await batch.commit()
-      }
-      await refreshCatalogCaches(activeGame)
+      await moveCardsInto(all, target)
       let removed = false
       if (!from.isCustom) {
         const res = await adminFetch('/api/set-registry/empty', {
@@ -815,6 +823,37 @@ export function CatalogBrowser() {
       loadEmptySets()
     } catch (err) {
       setActionError(`Merge failed: ${(err as Error).message}`)
+    } finally {
+      setMerging(false)
+    }
+  }
+
+  // Ticked cards (2026-12-29) — pick a few across sets or searches, then move them together. Keyed
+  // by id with the card itself, so a pick survives a new search or another set being opened.
+  const [picked, setPicked] = useState<Map<string, CatalogCard>>(new Map())
+  const [pickTarget, setPickTarget] = useState('')
+  useEffect(() => { setPicked(new Map()); setPickTarget('') }, [activeGame])
+  const togglePick = (c: CatalogCard) => setPicked((m) => {
+    const next = new Map(m)
+    if (next.has(c.id)) next.delete(c.id); else next.set(c.id, c)
+    return next
+  })
+  async function movePickedInto(targetName: string) {
+    const target = sets.find((s) => s.name === targetName)
+    const list = Array.from(picked.values()).filter((c) => c.setName !== targetName)
+    if (!target || !list.length) return
+    if (!window.confirm(`Move ${list.length} card${list.length === 1 ? '' : 's'} into "${target.name}"?\n\n${list.map((c) => `#${c.number ?? '—'} ${c.name} (now: ${c.setName})`).join('\n')}\n\nCollectors who logged them will see "${target.name}" as their set. Each card keeps its name, number and photo, and syncs keep the move.`)) return
+    setActionError(null)
+    setActionSuccess(null)
+    setMerging(true)
+    try {
+      await moveCardsInto(list, target)
+      setPicked(new Map())
+      setActionSuccess(`Moved ${list.length} card${list.length === 1 ? '' : 's'} into "${target.name}".`)
+      reloadSets(activeSet?.name)
+      loadEmptySets()
+    } catch (err) {
+      setActionError(`Move failed: ${(err as Error).message}`)
     } finally {
       setMerging(false)
     }
@@ -1090,6 +1129,33 @@ export function CatalogBrowser() {
         </div>
       )}
 
+      {canMergeSets && picked.size > 0 && (
+        <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2 text-xs bg-violet-50 border border-violet-300 rounded-lg px-3 py-2 mb-4 shadow-sm">
+          <span className="text-violet-900 font-semibold" title={Array.from(picked.values()).map((c) => `#${c.number ?? '—'} ${c.name} · ${c.setName}`).join('\n')}>
+            {picked.size} card{picked.size === 1 ? '' : 's'} ticked
+          </span>
+          <span className="text-slate-500">→ move to</span>
+          <select
+            value={pickTarget}
+            onChange={(e) => setPickTarget(e.target.value)}
+            className="bg-white border border-slate-300 rounded px-1.5 py-1 text-slate-700 max-w-[22rem]"
+          >
+            <option value="">Pick a set…</option>
+            {sets.map((s) => (
+              <option key={s.name} value={s.name}>{s.name}{s.code ? ` [${s.code}]` : ''}{s.cardCount != null ? ` · ${s.cardCount}` : ''}</option>
+            ))}
+          </select>
+          <button
+            disabled={!pickTarget || merging}
+            onClick={() => movePickedInto(pickTarget)}
+            className="px-3 py-1.5 rounded-lg font-semibold bg-violet-600 text-white disabled:opacity-50 flex items-center gap-1.5"
+          >
+            {merging && <Loader2 size={12} className="animate-spin" />} Move
+          </button>
+          <button onClick={() => setPicked(new Map())} className="px-2 py-1.5 rounded-lg text-slate-500 hover:text-ink">Clear</button>
+        </div>
+      )}
+
       {canMergeSets && emptySets.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs bg-amber-100/30 border border-amber-200/60 rounded-lg px-3 py-2 mb-4 text-amber-800">
           <AlertCircle size={14} className="shrink-0" />
@@ -1187,6 +1253,8 @@ export function CatalogBrowser() {
               cards={rarityPick.size ? globalResults.filter((c) => rarityPick.has(c.rarity || '—')) : globalResults}
               rarityChoices={globalResults.map((c) => c.rarity ?? '').filter(Boolean)}
               onRarity={isAdmin ? (card, to) => void moveRarity([card], to) : undefined}
+              picked={picked}
+              onPick={canMergeSets ? togglePick : undefined}
               isAdmin={isAdmin}
               onToggleHide={toggleHideCard}
               onEdit={setEditingCard}
@@ -1265,6 +1333,8 @@ export function CatalogBrowser() {
               // every group in the set (not just the rows a rarity bubble leaves showing) + newly added ones
               rarityChoices={[...cards.map((c) => c.rarity ?? ''), ...(activeSet ? addedRarities[`${activeGame}:${activeSet.name}`] ?? [] : [])].filter(Boolean)}
               onRarity={isAdmin ? (card, to) => void moveRarity([card], to) : undefined}
+              picked={picked}
+              onPick={canMergeSets ? togglePick : undefined}
               isAdmin={isAdmin}
               onToggleHide={toggleHideCard}
               onEdit={setEditingCard}
@@ -1482,7 +1552,7 @@ function RarityBubbles({ game, cards, picked, onChange, color, order }: { game: 
 
 function CardTable({
   game, cards, isAdmin, onToggleHide, onEdit, onDelete, rowRefs, highlightedId,
-  showSetColumn, onJumpToSet, emptyMessage, stagnantIds, rarityChoices, onRarity,
+  showSetColumn, onJumpToSet, emptyMessage, stagnantIds, rarityChoices, onRarity, picked, onPick,
 }: {
   game: Game
   cards: CatalogCard[]
@@ -1500,6 +1570,9 @@ function CardTable({
   rarityChoices?: string[]
   /** Staff: move a card to another rarity (a hand override the syncs keep) */
   onRarity?: (card: CatalogCard, to: string) => void
+  /** Staff: tick cards to move several into another set at once */
+  picked?: Map<string, CatalogCard>
+  onPick?: (card: CatalogCard) => void
 }) {
   // Every rarity in this list (plus newly added groups) — each card's Rarity dropdown offers them all
   const rarityOptions = useMemo(() => {
@@ -1560,7 +1633,16 @@ function CardTable({
                   c.isHidden && 'opacity-40',
                 )}
               >
-                <td className="pl-3 py-2">
+                <td className="pl-3 py-2 whitespace-nowrap">
+                  {onPick && (
+                    <input
+                      type="checkbox"
+                      checked={!!picked?.has(c.id)}
+                      onChange={() => onPick(c)}
+                      className="mr-2 align-middle accent-violet-600"
+                      title="Tick to move it to another set together with other ticked cards"
+                    />
+                  )}
                   <button
                     onClick={() => toggleExpanded(c.id)}
                     className="text-slate-600 hover:text-ink"

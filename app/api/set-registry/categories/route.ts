@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { updateSetRegistry, RegistryRejection } from '@/lib/api/registry'
 import { ensureAdminAuth } from '@/lib/firebase/adminAuth'
 import { verifyAdminRequest } from '@/lib/firebase/verifyAdminRequest'
-import { invalidateSetsCache } from '@/lib/api/search'
+import { getSetsForGame, invalidateSetsCache } from '@/lib/api/search'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,6 +31,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Categories are only curated for lorcana and riftbound' }, { status: 400 })
   }
   const clean = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+
+  // A Lorcana set that comes only from lorcast (Challenge Promo, Lorcana Challenge Year 3…) has no
+  // registry entry yet, so it can't be given a category — `assign` adds the entry for it
+  // (2026-12-29: the Owner gathered every Challenge season under one "Lorcana Challenge" category).
+  const lorcastOnly = game === 'lorcana' && body?.action === 'assign'
+    ? (await getSetsForGame('lorcana')).find((s) => s.name === clean(body.setName)) ?? null
+    : null
 
   await ensureAdminAuth()
   // On the latest registry, in a transaction — two staff editing categories (or a sync adding a
@@ -79,10 +86,15 @@ export async function POST(request: Request) {
           break
         }
         case 'assign': {
-          const set = sets.find((s) => s.setName === clean(body.setName))
+          let set = sets.find((s) => s.setName === clean(body.setName))
           const category = clean(body.category)
-          if (!set) return fail(`No ${game} set named "${clean(body.setName)}"`, 404)
           if (!category) return fail('Pick a category')
+          if (!set && lorcastOnly) {
+            set = { setName: lorcastOnly.name, code: lorcastOnly.code || null, lorcastId: null, releaseDate: null,
+              cardexGroup: null, needsReview: false, source: 'lorcast' } as typeof sets[number]
+            sets.push(set)
+          }
+          if (!set) return fail(`No ${game} set named "${clean(body.setName)}"`, 404)
           if (!order.includes(category)) order.push(category)
           set.cardexGroup = category
           break
