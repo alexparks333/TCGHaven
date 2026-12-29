@@ -2,7 +2,7 @@
 import type { ReviewGame } from './api/review'
 
 // ── Review IDs ──────────────────────────────────────────────────────────────
-// Every sync's review and every card in it has an ID staff can quote to the research agent
+// Every sync's review and every card in it has an ID staff can quote to the NRR Agent
 // (docs/needs-review-research.md): `YGO-0007` is Yu-Gi-Oh!'s 7th review, `YGO-0007-12` its 12th card.
 // Reviews count up per game in the order the syncs found them; cards count up within their review in
 // the order the board first showed them (by TCGplayer group, then number). Saved on the placement

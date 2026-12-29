@@ -425,7 +425,7 @@ grouped by Cardex group; it can't make a new set (no registry side). The Needs R
 game at a time from its tabs, each with its waiting count. Not yet: Magic and My Little Pony (their
 cards aren't TCGplayer products, so a placement needs a card id instead of a product id).
 
-**Review IDs** (2026-12-29): every review and card has an ID staff quote to the research agent —
+**Review IDs** (2026-12-29): every review and card has an ID staff quote to the NRR Agent —
 `YGO-0007` (a game's 7th review, linear, oldest first) and `YGO-0007-12` (its 12th card). Numbered
 by GET /api/set-registry/placements the first time a sync's cards are read, saved on the placement
 (`reviewNo` / `cardNo` / `numberedAt`), never reused (`lib/reviewIds.ts`, `npm run test:review-ids`).

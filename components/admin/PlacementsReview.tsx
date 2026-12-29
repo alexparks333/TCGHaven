@@ -55,13 +55,13 @@ interface Placement {
   numberedAt?: string
 }
 
-// `YGO-0007` for a review, `YGO-0007-12` for a card — what staff quote to the research agent
+// `YGO-0007` for a review, `YGO-0007-12` for a card — what staff quote to the NRR Agent
 // (docs/needs-review-research.md). Unset until the server has numbered it (a moment after a sync).
 const batchNoOf = (list: Placement[]) => list.find((p) => p.reviewNo != null && p.numberedAt === p.addedAt)?.reviewNo
 const cardIdOf = (game: ReviewGame, p: Placement) =>
   p.reviewNo != null && p.cardNo != null && p.numberedAt === p.addedAt ? reviewId(game, p.reviewNo, p.cardNo) : null
 
-/** An ID chip; a click copies it (to paste to the research agent) */
+/** An ID chip; a click copies it (to paste to the NRR Agent) */
 function IdChip({ id, className }: { id: string | null; className?: string }) {
   const [copied, setCopied] = useState(false)
   if (!id) return null
@@ -72,7 +72,7 @@ function IdChip({ id, className }: { id: string | null; className?: string }) {
         e.stopPropagation()
         navigator.clipboard?.writeText(id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200) }).catch(() => {})
       }}
-      title="Copy this ID — quote it to the research agent"
+      title="Copy this ID — quote it to the NRR Agent"
       className={cn('font-mono text-[0.6875rem] font-semibold px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-ink hover:border-slate-500 tabular-nums', className)}
     >
       {copied ? 'Copied' : id}

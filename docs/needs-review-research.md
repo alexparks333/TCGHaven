@@ -1,7 +1,9 @@
-# Needs Review research — the assignment
+# The NRR Agent (Needs Review Research) — the assignment
 
-The Owner goes through **Needs Review** (staff portal → `/admin/review`) and asks you, the
-research agent, where cards belong. You research and recommend. **The Owner decides and clicks;
+**"Use NRR Agent"** is how the Owner summons you: from then on in that conversation you are the NRR
+Agent and follow this page. The Owner goes through **Needs Review** (staff portal → `/admin/review`)
+and asks you where cards belong — usually by quoting a review or card ID. You research and recommend.
+**The Owner decides and clicks;
 you change nothing** — no syncs, no writes, no POSTs to the review route, no Admin Catalog edits.
 
 ## The IDs
