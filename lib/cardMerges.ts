@@ -15,6 +15,7 @@
 
 import { doc, getDoc, setDoc, writeBatch, serverTimestamp, deleteField, type Firestore } from 'firebase/firestore'
 import type { CatalogKey } from './types'
+import type { BadgeDef, SlotCard } from './badges'
 
 export type MergeMap = Partial<Record<string, Record<string, string>>>
 const mergesRef = (firestore: Firestore) => doc(firestore, 'catalog_meta', 'merges')
@@ -89,6 +90,41 @@ export async function mergeCatalogCard(firestore: Firestore, catalog: CatalogKey
   batch.update(fromSnap.ref, { hidden: true, mergedInto: intoId, updatedAt: serverTimestamp() })
   await batch.commit()
   return { linkedProduct }
+}
+
+export type KeptCard = Record<string, unknown> & { id: string }
+
+/**
+ * Badges with every merged card swapped for the card kept (`keptFor(id)` → the kept card, or null
+ * when `id` wasn't merged): the slot's catalog ids (what earning reads) and its display cards. A
+ * slot that already had the kept card just loses the merged one. Used for staff badges (Admin
+ * Catalog's Merge) and a creator's own book (CardMergeMigrator) — a merge never breaks a badge.
+ */
+export function remapBadges(badges: BadgeDef[], keptFor: (id: string) => KeptCard | null): { badges: BadgeDef[]; slots: number } {
+  let slots = 0
+  const next = badges.map((b) => {
+    if (!b.slots?.some((s) => s.cardIds?.some((id) => keptFor(id)))) return b
+    return {
+      ...b,
+      slots: b.slots.map((s) => {
+        if (!s.cardIds?.some((id) => keptFor(id))) return s
+        slots++
+        const cardIds = Array.from(new Set(s.cardIds.map((id) => keptFor(id)?.id ?? id)))
+        if (!s.cards) return { ...s, cardIds }
+        const seen = new Set<string>()
+        const cards: SlotCard[] = []
+        for (const c of s.cards) {
+          const k = keptFor(c.id)
+          const card: SlotCard = k
+            ? { id: k.id, name: String(k.name ?? c.name), setName: String(k.setName ?? ''), number: String(k.number ?? ''), imageUrl: String(k.imageUrl ?? '') }
+            : c
+          if (!seen.has(card.id)) { seen.add(card.id); cards.push(card) }
+        }
+        return { ...s, cardIds, cards }
+      }),
+    }
+  })
+  return { badges: next, slots }
 }
 
 /** A collector's copy, pointed at the kept card: what the catalog decides, nothing of their own */

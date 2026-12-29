@@ -108,6 +108,17 @@ purchase price, `priceAtEntry` and notes stay, so the portfolio shows the price 
 hand-added Riftbound card takes over the other's TCGplayer product (`tcgProductId`) and its price;
 in every other game the synced card has to be the one kept (the merge refuses otherwise).
 
+**Nothing that names a merged card breaks** — every place a card id is kept follows the merge:
+- *Staff badges* (`badge_catalog/main` slots): Admin Catalog's Merge swaps the card in every slot
+  that asks for it (`remapBadges()`, saved as a change on the latest copy with `saveBadgeCatalog`).
+- *Each person's own data* (only they may write it), moved by their app (`CardMergeMigrator`):
+  inventory (every sign-in), and — once per new merge (`localStorage` `tcgh-merges-done-{uid}`) —
+  sold records (only those of merged cards are read: `soldCardsOf()`), Personalized Collections, and
+  the badges of their own Creator Book (`creator_books/{uid}`, in a transaction).
+- *Follow on their own*, because they read the inventory: the Cardex, badge progress, the shared
+  Cardex friends see (`shared_cardex`), the portfolio and its value history. Earned badges are
+  trophies and are never taken back.
+
 ### Sold Cards
 
 A card sold out of Inventory moves to `users/{uid}/soldCards/{cardId}` (`SoldPage.tsx`,

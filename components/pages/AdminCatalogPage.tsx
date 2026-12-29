@@ -22,7 +22,9 @@ import { useScrollLock } from '@/lib/useScrollLock'
 import { StaffModal } from '@/components/admin/StaffModal'
 import { LorcanaPromoSort } from '@/components/admin/LorcanaPromoSort'
 import { RiftboundBundleRepair } from '@/components/admin/RiftboundBundleRepair'
-import { mergeCatalogCard } from '@/lib/cardMerges'
+import { mergeCatalogCard, remapBadges } from '@/lib/cardMerges'
+import { saveBadgeCatalog } from '@/lib/badgeCatalog'
+import type { BadgeCatalog } from '@/lib/badges'
 import { CardName } from '@/components/CardName'
 import { CategoriesPanel, groupSets, hasCategories, useCategories } from '@/components/admin/CatalogCategories'
 import { cardImage } from '@/lib/cardImage'
@@ -865,6 +867,23 @@ export function CatalogBrowser() {
           body: JSON.stringify({ game: activeGame, changes: [{ productId: Number(gone.id.slice(4)), denied: true }] }),
         }).catch(() => null)
       }
+      // Staff badges that ask for the merged card ask for the kept one now (a change on the latest
+      // copy — saveBadgeCatalog — so a badge edit saved meanwhile is kept). Creators' own books and
+      // collectors' lists follow in each person's app (CardMergeMigrator).
+      let badgeNote = ''
+      try {
+        const bsnap = await getDoc(doc(db, 'badge_catalog', 'main'))
+        const base = bsnap.data() as BadgeCatalog | undefined
+        if (base?.sets && base.badges) {
+          const { badges, slots } = remapBadges(base.badges, (id) => (id === gone.id ? keep as unknown as Record<string, unknown> & { id: string } : null))
+          if (slots) {
+            await saveBadgeCatalog(db, base, { ...base, badges })
+            badgeNote = ` ${slots} badge slot${slots === 1 ? '' : 's'} now ask${slots === 1 ? 's' : ''} for "${keep.name}".`
+          }
+        }
+      } catch (err) {
+        badgeNote = ` ⚠️ The badges that use "${gone.name}" couldn't be updated (${(err as Error).message}) — merge again to retry.`
+      }
       await refreshCatalogCaches(activeGame)
       setPicked(new Map())
       setKeepId(null)
@@ -872,7 +891,7 @@ export function CatalogBrowser() {
       const markGone = (list: CatalogCard[]) => list.map((c) => (c.id === gone.id ? { ...c, isHidden: true } : c))
       setCards(markGone)
       setGlobalResults(markGone)
-      setActionSuccess(`Merged "${gone.name}" into "${keep.name}" — "${gone.name}" is hidden now.${linkedProduct ? ' The kept card takes its price live from TCGplayer.' : ''}`)
+      setActionSuccess(`Merged "${gone.name}" into "${keep.name}" — "${gone.name}" is hidden now.${linkedProduct ? ' The kept card takes its price live from TCGplayer.' : ''}${badgeNote}`)
       loadCards()
       setSearchNonce((n) => n + 1)
     } catch (err) {

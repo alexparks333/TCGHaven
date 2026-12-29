@@ -123,6 +123,21 @@ export async function saveSoldCard(userId: string, cardId: string, card: Omit<So
   await setDoc(doc(db, 'users', userId, 'soldCards', cardId), clean(card) as Record<string, unknown>)
 }
 
+/** A few fields of a sold record (a merged catalog card's new id — components/CardMergeMigrator.tsx) */
+export async function editSoldCard(userId: string, cardId: string, updates: Partial<SoldCard>): Promise<void> {
+  await updateDoc(doc(db, 'users', userId, 'soldCards', cardId), clean(updates) as Record<string, unknown>)
+}
+
+/** Sold records of these catalog cards (≤ 30 ids per query, Firestore's `in` limit) */
+export async function soldCardsOf(userId: string, apiIds: string[]): Promise<SoldCard[]> {
+  const out: SoldCard[] = []
+  for (let i = 0; i < apiIds.length; i += 30) {
+    const snap = await getDocs(query(collection(db, 'users', userId, 'soldCards'), where('apiId', 'in', apiIds.slice(i, i + 30))))
+    out.push(...snap.docs.map((d) => ({ id: d.id, ...d.data() } as SoldCard)))
+  }
+  return out
+}
+
 export async function deleteSoldCard(userId: string, cardId: string): Promise<void> {
   await deleteDoc(doc(db, 'users', userId, 'soldCards', cardId))
 }
