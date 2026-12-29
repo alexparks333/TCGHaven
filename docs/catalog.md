@@ -152,11 +152,10 @@ anyone can browse the table read-only; only the admin sees the write controls.
 - **Hide / Unhide** (`toggleHideCard`) — flips `hidden` on a card's Firestore doc. Reversible,
   never deletes data. Hidden cards stay visible in this table (greyed out, "hidden" badge) but
   disappear from `loadVisibleCatalog()` — search, Cardex, everywhere else.
-- **Edit** (`saveCardEdit`) — patches a card's fields, then **cascades** `number`/`name`/
-  `imageUrl` (never price) to any inventory entries across all users whose `apiId` matches, via
-  `editCardInFirestore`. Auto-applies with no confirm gate — [[feedback_catalog_source_of_truth]]:
-  the Admin Catalog is meant to be trusted as ground truth, so an edit here should just take
-  effect everywhere, not require per-user approval.
+- **Edit** (`saveCardEdit`) — patches the catalog card's fields at once, no confirm gate. It does
+  **not** change collectors' saved copies (only their owner may write them — firestore.rules; the
+  old cascade is gone). To move copies onto another card, tick both and **Merge**
+  (`lib/cardMerges.ts`: each collector's app moves its own copies).
 - **Add Missing Card** (`AddCardForm`) — manually add a card the scrapers missed (or a fully
   custom one) to the currently-selected set. Supports an "Auto-fetch price & image" lookup
   (`POST /api/admin/catalog/lookup`) that does an *exact* number-match query against TCGCSV/

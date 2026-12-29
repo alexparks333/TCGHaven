@@ -812,8 +812,11 @@ export function CatalogBrowser() {
     setMerging(true)
     try {
       const snap = await getDocs(query(collection(db, 'catalog', activeGame, 'cards'), where('setName', '==', from.name)))
-      const all = snap.docs.map((d) => ({ ...(d.data() as Omit<CatalogCard, 'id'>), id: d.id })) as CatalogCard[]
-      if (!window.confirm(`Move all ${all.length} card${all.length === 1 ? '' : 's'} of "${from.name}" into "${target.name}"?\n\nCollectors who logged them will see "${target.name}" as their set. Each card keeps its name, number and photo, and syncs keep the move.`)) return
+      // Visible cards only: moving a hidden one (denied, ignored or merged away) through its review
+      // record would bring it back
+      const all = snap.docs.filter((d) => !d.data().hidden).map((d) => ({ ...(d.data() as Omit<CatalogCard, 'id'>), id: d.id })) as CatalogCard[]
+      const hiddenLeft = snap.size - all.length
+      if (!window.confirm(`Move all ${all.length} card${all.length === 1 ? '' : 's'} of "${from.name}" into "${target.name}"?\n\nCollectors who logged them will see "${target.name}" as their set. Each card keeps its name, number and photo, and syncs keep the move.${hiddenLeft ? `\n\n${hiddenLeft} hidden card${hiddenLeft === 1 ? '' : 's'} stay where they are.` : ''}`)) return
       await moveCardsInto(all, target)
       let removed = false
       if (!from.isCustom) {
@@ -839,6 +842,7 @@ export function CatalogBrowser() {
   const [picked, setPicked] = useState<Map<string, CatalogCard>>(new Map())
   const [pickTarget, setPickTarget] = useState('')
   useEffect(() => { setPicked(new Map()); setPickTarget('') }, [activeGame])
+  useEffect(() => { setKeepId((k) => (k && picked.has(k) ? k : null)) }, [picked])
   const togglePick = (c: CatalogCard) => setPicked((m) => {
     const next = new Map(m)
     if (next.has(c.id)) next.delete(c.id); else next.set(c.id, c)
@@ -848,7 +852,7 @@ export function CatalogBrowser() {
   // hidden, never deleted; anyone who logged it is moved to the kept card by their own app
   async function mergePicked() {
     const [a, b] = Array.from(picked.values())
-    if (!a || !b || !keepId) return
+    if (!a || !b || !keepId || !picked.has(keepId)) return
     const keep = keepId === a.id ? a : b
     const gone = keep === a ? b : a
     if (!window.confirm(`Merge "${gone.name}" (${gone.setName}) into "${keep.name}" (${keep.setName})?\n\n"${keep.name}" stays as the one card. "${gone.name}" is hidden (not deleted), and anyone who logged it is moved onto "${keep.name}" the next time they open the app — keeping their condition, grade and what they paid. Their price becomes the kept card's.`)) return
@@ -857,6 +861,13 @@ export function CatalogBrowser() {
     setMerging(true)
     try {
       const { linkedProduct } = await mergeCatalogCard(db, activeGame as CatalogKey, gone.id, keep.id)
+      // A Needs Review card merged away is also denied there — or an "Ignore" would bring it back next sync
+      if (isReviewCard(activeGame, gone)) {
+        await adminFetch('/api/set-registry/placements', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ game: activeGame, changes: [{ productId: Number(gone.id.slice(4)), denied: true }] }),
+        }).catch(() => null)
+      }
       await refreshCatalogCaches(activeGame)
       setPicked(new Map())
       setKeepId(null)
@@ -871,7 +882,7 @@ export function CatalogBrowser() {
 
   async function movePickedInto(targetName: string) {
     const target = sets.find((s) => s.name === targetName)
-    const list = Array.from(picked.values()).filter((c) => c.setName !== targetName)
+    const list = Array.from(picked.values()).filter((c) => c.setName !== targetName && !c.isHidden)
     if (!target || !list.length) return
     if (!window.confirm(`Move ${list.length} card${list.length === 1 ? '' : 's'} into "${target.name}"?\n\n${list.map((c) => `#${c.number ?? '—'} ${c.name} (now: ${c.setName})`).join('\n')}\n\nCollectors who logged them will see "${target.name}" as their set. Each card keeps its name, number and photo, and syncs keep the move.`)) return
     setActionError(null)
@@ -1225,7 +1236,7 @@ export function CatalogBrowser() {
                 </label>
               ))}
               <button
-                disabled={!keepId || merging}
+                disabled={!keepId || !picked.has(keepId) || merging}
                 onClick={mergePicked}
                 className="px-3 py-1.5 rounded-lg font-semibold bg-violet-600 text-white disabled:opacity-50"
               >
@@ -1808,7 +1819,7 @@ function CardTable({
                       <button
                         onClick={() => onEdit(c)}
                         className="flex items-center gap-1 text-xs text-slate-500 hover:text-ink"
-                        title="Edit this card — changes apply immediately and cascade to matching inventory"
+                        title="Edit this card — changes apply to the catalog at once (collectors' saved copies keep their own name and photo; to move them onto another card, use Merge)"
                       >
                         <Pencil size={12} /> Edit
                       </button>
@@ -2646,7 +2657,7 @@ function EditCardForm({
         Editing &quot;{card.name}&quot; · {card.publicCode ?? card.number}
       </div>
       <div className="text-xs text-slate-500 mt-1 mb-4">
-        Changes apply immediately and cascade to any inventory entries with this apiId
+        Changes apply to the catalog at once. Collectors&apos; saved copies keep the name and photo they were saved with — to move them onto another card, tick both and Merge
         (number, name, image only — never price).
       </div>
       <div className="flex flex-col-reverse sm:flex-row gap-5">

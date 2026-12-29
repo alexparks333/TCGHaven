@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { updateSetRegistry, RegistryRejection } from '@/lib/api/registry'
 import { ensureAdminAuth } from '@/lib/firebase/adminAuth'
 import { verifyAdminRequest } from '@/lib/firebase/verifyAdminRequest'
-import { getSetsForGame, invalidateSetsCache } from '@/lib/api/search'
+import { invalidateSetsCache } from '@/lib/api/search'
+import { getLorcanaSets } from '@/lib/api/lorcana'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
   // registry entry yet, so it can't be given a category — `assign` adds the entry for it
   // (2026-12-29: the Owner gathered every Challenge season under one "Lorcana Challenge" category).
   const lorcastOnly = game === 'lorcana' && body?.action === 'assign'
-    ? (await getSetsForGame('lorcana')).find((s) => s.name === clean(body.setName)) ?? null
+    ? (await getLorcanaSets()).find((s) => s.name === clean(body.setName)) ?? null
     : null
 
   await ensureAdminAuth()

@@ -13,7 +13,7 @@
 // collector's own (condition, grade, quantity, what they paid, notes). Its price is the kept card's
 // from then on, so the portfolio shows the jump (e.g. a hand-priced $85 → TCGplayer's $98.99).
 
-import { doc, getDoc, setDoc, updateDoc, serverTimestamp, deleteField, type Firestore } from 'firebase/firestore'
+import { doc, getDoc, setDoc, writeBatch, serverTimestamp, deleteField, type Firestore } from 'firebase/firestore'
 import type { CatalogKey } from './types'
 
 export type MergeMap = Partial<Record<string, Record<string, string>>>
@@ -61,13 +61,16 @@ export async function mergeCatalogCard(firestore: Firestore, catalog: CatalogKey
   if (resolveMerge(merges, catalog, intoId) === fromId) throw new Error(`"${intoId}" is already merged into "${fromId}"`)
   const from = { ...fromSnap.data(), id: fromId } as CatalogDoc
   const into = { ...intoSnap.data(), id: intoId } as CatalogDoc
+  // Copies move onto the kept card, so it must be one collectors can see
+  if (into.hidden) throw new Error(`"${into.name ?? intoId}" is hidden — unhide it first, or keep the other card`)
 
   let linkedProduct: number | null = null
+  const batch = writeBatch(firestore)
   const pid = productIdOfCard(from)
   const intoHasLive = !!productIdOfCard(into) && into.priceSource !== 'manual'
   if (catalog === 'riftbound' && into.source === 'manual' && !intoHasLive && pid) {
     linkedProduct = pid
-    await updateDoc(intoSnap.ref, {
+    batch.update(intoSnap.ref, {
       tcgProductId: pid,
       ...(from.tcgGroupId ? { tcgGroupId: from.tcgGroupId } : {}),
       marketPrice: Number(from.marketPrice) || 0,
@@ -78,7 +81,8 @@ export async function mergeCatalogCard(firestore: Firestore, catalog: CatalogKey
   }
   // The list first: if the hide below failed, copies would still move to the kept card
   await setDoc(mergesRef(firestore), { [catalog]: { [fromId]: intoId } }, { merge: true })
-  await updateDoc(fromSnap.ref, { hidden: true, mergedInto: intoId, updatedAt: serverTimestamp() })
+  batch.update(fromSnap.ref, { hidden: true, mergedInto: intoId, updatedAt: serverTimestamp() })
+  await batch.commit()
   return { linkedProduct }
 }
 

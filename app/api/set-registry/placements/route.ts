@@ -83,7 +83,10 @@ export async function GET(request: Request) {
   // saved on the latest copy, so they're the same for everyone and never change (lib/api/review.ts)
   // Best effort: the review still loads (without IDs) if numbering can't be saved right now
   let numberingError: string | undefined
-  if (numberPlacements(structuredClone(side.placements))) {
+  // Only a staff request saves the numbers — an anonymous read (npm run review) never makes this
+  // server sign in and write
+  const staff = !(await verifyAdminRequest(request))
+  if (staff && numberPlacements(structuredClone(side.placements))) {
     try {
       await ensureAdminAuth()
       await updateReviewSide(game, (s) => { numberPlacements(s.placements) })

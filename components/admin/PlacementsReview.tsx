@@ -203,7 +203,7 @@ export function defaultCardName(tcgplayerName: string, game: ReviewGame = 'riftb
 // CDN-cached, and a review needs the current list.
 async function loadReviewSide(game: ReviewGame): Promise<ReviewSide | null> {
   if (!REGISTRY_GAMES.includes(game)) {
-    const res = await fetch(`/api/set-registry/placements?game=${game}&fresh=${Date.now()}`, { cache: 'no-store' })
+    const res = await adminFetch(`/api/set-registry/placements?game=${game}&fresh=${Date.now()}`, { cache: 'no-store' })
     if (!res.ok) return null
     const data = await res.json() as { placements: Placement[]; completedReviews: ReviewSide['completedReviews']; sets: RegistrySet[] }
     // Pokémon's categories are its series (newest first, like the Cardex); One Piece's Main / Special
@@ -215,7 +215,7 @@ async function loadReviewSide(game: ReviewGame): Promise<ReviewSide | null> {
   // Sets from the registry; placements from the placements GET, which numbers them (review IDs)
   const [res, numbered] = await Promise.all([
     fetch(`/api/set-registry?fresh=${Date.now()}`, { cache: 'no-store' }),
-    fetch(`/api/set-registry/placements?game=${game}&fresh=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    adminFetch(`/api/set-registry/placements?game=${game}&fresh=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ])
   const reg = res.ok ? await res.json() as RegistryResponse : null
   const side = reg?.[game as 'riftbound' | 'lorcana'] ?? null

@@ -76,7 +76,7 @@ const LABEL: Record<string, string> = {
   [CATCH_ALL]: 'Other Promos',
 }
 
-type Card = { id: string; name: string; number?: string; setName?: string; set?: string; setOverride?: unknown; setAuto?: unknown }
+type Card = { id: string; name: string; number?: string; setName?: string; set?: string; setOverride?: unknown; setAuto?: unknown; hidden?: boolean; mergedInto?: string }
 type LorcastSet = { code: string; name: string; released_at?: string }
 type LorcastCard = { name: string; version?: string | null; collector_number?: string }
 
@@ -115,7 +115,9 @@ export async function planLorcanaPromoSort(): Promise<PromoSortPlan> {
     }
   }
 
-  const catalog = await loadCatalog<Card>('lorcana')
+  // Visible cards only: a hidden one (staff hid, denied or merged it) is never moved — moving it
+  // through its review record would bring it back — and never blocks a move as a "twin"
+  const catalog = (await loadCatalog<Card>('lorcana')).filter((c) => !c.hidden && !c.mergedInto)
   const inSet = new Map<string, Set<string>>() // setName → name+number keys already there
   for (const c of catalog) {
     const s = c.setName ?? ''
@@ -199,8 +201,8 @@ export async function applyLorcanaPromoSort(plan: PromoSortPlan): Promise<{ move
     const byProduct = new Map((side.placements ?? []).map((p) => [`tcg-${p.productId}`, p]))
     for (const m of plan.moves) {
       const p = byProduct.get(m.id)
-      if (!p) continue
-      Object.assign(p, { setName: m.to, reviewed: true, denied: false, ignored: false, auto: false, decidedAt: now })
+      if (!p || p.denied || p.ignored) continue // a staff decision is never undone here
+      Object.assign(p, { setName: m.to, reviewed: true, auto: false, decidedAt: now })
       ids.add(m.id)
     }
     return ids
