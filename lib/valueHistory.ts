@@ -1,7 +1,8 @@
 import { collection, doc, FieldPath, getDocs, limit, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore'
 import { db } from './firebase/config'
 import { entryBaseline } from './entryBaseline'
-import type { Card, Game } from './types'
+import type { Card, Game, SoldCard } from './types'
+import { conditionPrice } from './pricing'
 import type { PriceBaseline } from './store'
 import type { GradedSource } from './api/gradedPrices'
 
@@ -137,4 +138,18 @@ export function loadValueDays(uid: string): Promise<ValueDay[]> {
     cache.set(key, p)
   }
   return p
+}
+
+/** What one sale made or lost — Portfolio's Gains & Losses chart (2026-12-29). Measured from the same
+ *  "since added" price the held cards' gain uses (lib/entryBaseline.ts), so on the day a card sells its
+ *  gain moves from "held" to "sold" and the line doesn't jump: the market price saved when it was
+ *  added (discounted for its condition), else what was paid. A slab with no price paid has only
+ *  TCGplayer's ungraded price saved — measured from that, the whole graded premium looked like gain —
+ *  so its sale counts as no gain or loss. */
+export function saleGain(c: SoldCard): number {
+  const qty = c.quantity || 1
+  let basis: number
+  if (c.gradingCompany) basis = c.purchasePrice > 0 ? c.purchasePrice : c.soldPrice / qty
+  else basis = c.priceAtEntry != null ? conditionPrice(c.priceAtEntry, c) : c.purchasePrice
+  return c.soldPrice - basis * qty
 }

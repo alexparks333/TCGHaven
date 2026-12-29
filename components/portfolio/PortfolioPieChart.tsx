@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { PieChart, Pie, Cell, Sector, ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'recharts'
-import { PieChart as PieIcon, TrendingUp } from 'lucide-react'
+import { PieChart, Pie, Cell, Sector, ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, ReferenceLine } from 'recharts'
+import { PieChart as PieIcon, TrendingUp, Coins } from 'lucide-react'
 import { cn, formatCurrency, formatCurrencyCompact } from '@/lib/utils'
 import type { Game } from '@/lib/types'
 import { usePortfolioTimeline } from './usePortfolioTimeline'
@@ -10,17 +10,20 @@ import { localDay } from '@/lib/valueHistory'
 import { PremiumLock } from '@/components/premium/PremiumLock'
 
 interface Slice { name: string; value: number; color: string; count?: number }
-type Mode = 'game' | 'time'
+type Mode = 'game' | 'time' | 'gains'
+const MODES = [['game', PieIcon, 'By game', 'Value by Game'], ['time', TrendingUp, 'Value over time', 'Value over Time'], ['gains', Coins, 'Gains & losses', 'Gains & Losses']] as const
 const MODE_KEY = 'tcghaven-portfolio-chart'
 
-/** Portfolio's value card: the collection's value split by game (a donut), or its value over time
- *  (an area chart) — a toggle top right switches them (remembered on this device). The Portfolio's
+/** Portfolio's value card: the collection's value split by game (a donut), its value over time
+ *  (an area chart), or its gains & losses over time (2026-12-29, the Owner: only what price changes and
+ *  sales made or lost — adding a card doesn't move it) — a switch top right picks one (remembered on this
+ *  device). The Portfolio's
  *  only by-game view since 2026-11-15 (it replaced the By Game cards) — on phones too. `games` are
  *  the games the Portfolio counts, for the over-time chart (its saved daily snapshots, by game). */
 export function PortfolioPieChart({ data, games }: { data: Slice[]; games: Game[] }) {
   const [mode, setMode] = useState<Mode>('game')
   useEffect(() => {
-    try { if (localStorage.getItem(MODE_KEY) === 'time') setMode('time') } catch { /* private window */ }
+    try { const m = localStorage.getItem(MODE_KEY); if (m === 'time' || m === 'gains') setMode(m) } catch { /* private window */ }
   }, [])
   const pick = (m: Mode) => {
     setMode(m)
@@ -29,35 +32,31 @@ export function PortfolioPieChart({ data, games }: { data: Slice[]; games: Game[
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center justify-between gap-3 mb-4">
-        <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wide">{mode === 'game' ? 'Value by Game' : 'Value over Time'}</h3>
-        {/* One switch: a tap anywhere on it flips to the other chart (no aiming at the right half —
-            2026-11-20). The two icons show where it is. */}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={mode === 'time'}
-          aria-label={mode === 'game' ? 'Show value over time' : 'Show value by game'}
-          title={mode === 'game' ? 'Over time' : 'By game'}
-          onClick={() => pick(mode === 'game' ? 'time' : 'game')}
-          className="relative inline-flex shrink-0 rounded-full bg-slate-800/70 p-0.5 border border-slate-700/60 hover:border-slate-600 transition-colors"
-        >
+        <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wide">{MODES.find(([m]) => m === mode)![3]}</h3>
+        {/* Three positions, one button each; the sliding pill shows which is on */}
+        <div role="radiogroup" aria-label="Chart" className="relative inline-flex shrink-0 rounded-full bg-slate-800/70 p-0.5 border border-slate-700/60">
           <span
             aria-hidden
-            className="absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-0.125rem)] rounded-full bg-slate-900 shadow transition-transform duration-300 ease-out"
-            style={{ transform: mode === 'time' ? 'translateX(100%)' : undefined }}
+            className="absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-0.25rem)/3)] rounded-full bg-slate-900 shadow transition-transform duration-300 ease-out"
+            style={{ transform: `translateX(${MODES.findIndex(([m]) => m === mode) * 100}%)` }}
           />
-          {([['game', PieIcon], ['time', TrendingUp]] as const).map(([m, Icon]) => (
-            <span
+          {MODES.map(([m, Icon, label]) => (
+            <button
               key={m}
-              aria-hidden
-              className={cn('relative z-10 flex items-center justify-center w-8 h-7 rounded-full transition-colors', mode === m ? 'text-ink' : 'text-slate-500')}
+              type="button"
+              role="radio"
+              aria-checked={mode === m}
+              aria-label={label}
+              title={label}
+              onClick={() => pick(m)}
+              className={cn('relative z-10 flex items-center justify-center w-8 h-7 rounded-full transition-colors', mode === m ? 'text-ink' : 'text-slate-500 hover:text-slate-300')}
             >
               <Icon size={14} strokeWidth={2.25} />
-            </span>
+            </button>
           ))}
-        </button>
+        </div>
       </div>
-      {mode === 'game' ? <ByGame data={data} /> : <OverTime games={games} />}
+      {mode === 'game' ? <ByGame data={data} /> : <OverTime games={games} kind={mode} key={mode} />}
     </div>
   )
 }
@@ -172,24 +171,30 @@ function ActiveSlice(props: unknown) {
 const RANGES = [['1W', 7], ['1M', 30], ['3M', 90], ['1Y', 365], ['All', 0]] as const   // 1W added 2026-12-15
 type Range = typeof RANGES[number][0]
 
-function OverTime({ games }: { games: Game[] }) {
-  const { dailyValues, ready, locked } = usePortfolioTimeline(games)
+// kind 'value': what the collection is worth. kind 'gains': what it has made or lost — each held card's
+// gain since it was added, plus every sale's (usePortfolioTimeline `gain`); adding a card adds nothing.
+function OverTime({ games, kind }: { games: Game[]; kind: 'time' | 'gains' }) {
+  const gains = kind === 'gains'
+  const { dailyValues, ready, locked } = usePortfolioTimeline(games, true, gains)
   const [range, setRange] = useState<Range>('3M')
   const points = useMemo(() => {
     const days = RANGES.find(([r]) => r === range)![1]
     // Days are saved snapshots (only days the app was open), so a range is a date cut-off, not a count
     const from = days ? localDay(new Date(Date.now() - days * 86_400_000)) : ''
-    return dailyValues.filter((d) => d.day >= from).map(({ day, value }) => ({ day, value }))
-  }, [dailyValues, range])
+    return dailyValues.filter((d) => d.day >= from).map(({ day, value, gain }) => ({ day, value: gains ? gain : value }))
+  }, [dailyValues, range, gains])
   const first = points[0]?.value ?? 0
   const last = points[points.length - 1]?.value ?? 0
   const change = last - first
-  const changePct = first > 0 ? (change / first) * 100 : 0
+  const changePct = !gains && first > 0 ? (change / first) * 100 : null
   // a little room above and below the line
   const lo = Math.min(...points.map((p) => p.value)), hi = Math.max(...points.map((p) => p.value))
   const pad = (hi - lo) * 0.12 || hi * 0.02 || 1
   const up = change >= 0
   const color = up ? '#4f7a2a' : '#b4432a'
+  const lastColor = last >= 0 ? '#4f7a2a' : '#b4432a'
+  const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${formatCurrency(Math.abs(v))}`
+  const rangeWords = range === 'All' ? 'all time' : `past ${range === '1W' ? 'week' : range === '1M' ? 'month' : range === '3M' ? '3 months' : 'year'}`
   const fmtDay = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 
   if (locked) {
@@ -205,10 +210,12 @@ function OverTime({ games }: { games: Game[] }) {
     <div className="flex flex-col flex-1">
       <div className="flex items-end justify-between gap-3 mb-2">
         <div>
-          <div className="text-xl font-bold text-ink tabular-nums leading-tight">{formatCurrency(last)}</div>
+          {gains
+            ? <div className="text-xl font-bold tabular-nums leading-tight" style={{ color: lastColor }} title="Price changes since each card was added, plus what your sales made or lost">{signed(last)}</div>
+            : <div className="text-xl font-bold text-ink tabular-nums leading-tight">{formatCurrency(last)}</div>}
           <div className="text-xs font-semibold tabular-nums" style={{ color }}>
-            {up ? '▲' : '▼'} {formatCurrency(Math.abs(change))} ({Math.abs(changePct).toFixed(1)}%)
-            <span className="ml-1 font-medium text-slate-500">{range === 'All' ? 'all time' : `past ${range === '1W' ? 'week' : range === '1M' ? 'month' : range === '3M' ? '3 months' : 'year'}`}</span>
+            {up ? '▲' : '▼'} {formatCurrency(Math.abs(change))}{changePct !== null && ` (${Math.abs(changePct).toFixed(1)}%)`}
+            <span className="ml-1 font-medium text-slate-500">{rangeWords}</span>
           </div>
         </div>
         <div className="flex gap-0.5 rounded-lg bg-slate-800/50 p-0.5">
@@ -228,14 +235,15 @@ function OverTime({ games }: { games: Game[] }) {
         <ResponsiveContainer width="100%" height="100%" minHeight={208}>
           <AreaChart data={points} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
             <defs>
-              <linearGradient id="pv-area" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={`pv-area-${kind}`} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={color} stopOpacity={0.32} />
                 <stop offset="100%" stopColor={color} stopOpacity={0} />
               </linearGradient>
             </defs>
             <XAxis dataKey="day" tickFormatter={fmtDay} tick={{ fontSize: 10, fill: '#8a7558' }} axisLine={false} tickLine={false} minTickGap={36} />
             {/* amounts up the side (2026-11-27), short: $850, $17.6K */}
-            <YAxis domain={[Math.max(0, lo - pad), hi + pad]} tickFormatter={(v: number) => formatCurrencyCompact(v)}
+            {/* Gains can be below zero: no floor at $0, and a line marks break-even */}
+            <YAxis domain={[gains ? lo - pad : Math.max(0, lo - pad), hi + pad]} tickFormatter={(v: number) => formatCurrencyCompact(v)}
               tick={{ fontSize: 10, fill: '#8a7558' }} axisLine={false} tickLine={false} width={46} tickCount={5} />
             <Tooltip
               cursor={{ stroke: color, strokeOpacity: 0.35, strokeDasharray: '3 3' }}
@@ -243,14 +251,15 @@ function OverTime({ games }: { games: Game[] }) {
               contentStyle={{ background: '#ede1c6', border: '1px solid #d6c49f', color: '#2b2014', borderRadius: '0.75rem', fontSize: 12, padding: '6px 10px' }}
               labelFormatter={(d: string) => fmtDay(d)}
               separator=": "
-              formatter={(v: number) => [formatCurrency(v), 'Value']}
+              formatter={(v: number) => (gains ? [signed(v), 'Gain / loss'] : [formatCurrency(v), 'Value'])}
             />
+            {gains && lo - pad < 0 && hi + pad > 0 && <ReferenceLine y={0} stroke="#8a7558" strokeOpacity={0.45} strokeDasharray="4 4" />}
             <Area
               type="monotone"
               dataKey="value"
               stroke={color}
               strokeWidth={2.25}
-              fill="url(#pv-area)"
+              fill={`url(#pv-area-${kind})`}
               activeDot={{ r: 4, strokeWidth: 2, stroke: '#ede1c6', fill: color }}
               animationDuration={700}
             />
