@@ -39,8 +39,8 @@ import { mtgPrintingFields, specialFoilOf, matchSpecialFoils } from './mtg-print
 import { productIdOf } from './pricecharting.mjs'
 import { buildPokemonCatalog, productsFromRows, resolveIdCollisions, collidingIds } from './pokemon-tcgplayer.mjs'
 import { buildOnePieceCatalog, productsFromRows as opProductsFromRows } from './onepiece-tcgplayer.mjs'
-import { YUGIOH_CATEGORY, buildYugiohCatalog, productsFromRows as ygoProductsFromRows } from './yugioh-tcgplayer.mjs'
-import { TCGPLAYER_GAMES, buildTcgplayerCatalog, productsFromRows as tcgGameProductsFromRows } from './tcgplayer-games.mjs'
+import { YUGIOH_CATEGORY, buildYugiohCatalog, productsFromRows as ygoProductsFromRows, setTypeOf as ygoSetTypeOf } from './yugioh-tcgplayer.mjs'
+import { TCGPLAYER_GAMES, buildTcgplayerCatalog, productsFromRows as tcgGameProductsFromRows, setTypeOf as tcgGameSetTypeOf } from './tcgplayer-games.mjs'
 import { KNOWN_MLP_SERIES, MLP_IP_ID, parseSeriesPage, seriesIdsOf, buildMlpCatalog } from './kayou-mlp.mjs'
 import { writeCompressedSnapshot } from './snapshot-codec.mjs'
 import { JP_CATEGORY, JP_CATALOG, isSingleRow, jpCard, jpSetMeta, placeholderDates } from './pokemon-jp.mjs'
@@ -550,7 +550,12 @@ export async function loadRegistry() {
 // Same shape as a registry side ({ placements, completedReviews }) plus `baseline`: the promo
 // products the first run found, recorded as accepted by id only (6.5k placements would be ~2 MB).
 // Keep in sync with REVIEW_DOCS in lib/api/review.ts.
-export const REVIEW_DOCS = { pokemon: 'pokemon-review', onepiece: 'onepiece-review' }
+// Yu-Gi-Oh! and the TCGplayer engine's games too (2026-12-28) — META_REVIEW_GAMES in lib/api/review.ts.
+export const META_REVIEW_GAMES = ['yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
+export const REVIEW_DOCS = {
+  pokemon: 'pokemon-review', onepiece: 'onepiece-review',
+  ...Object.fromEntries(META_REVIEW_GAMES.map((g) => [g, `${g}-review`])),
+}
 
 // Saves what a sync found for Needs Review onto the LATEST registry, in a transaction. The sync
 // read the registry when it started — minutes ago — and staff may have decided cards, moved sets
@@ -2504,9 +2509,10 @@ export async function planYugiohCatalog() {
 export async function downloadYugioh() {
   console.log('\n🃏 Yu-Gi-Oh!...')
   const plan = await planYugiohCatalog()
-  const cards = [...plan.cards].sort((a, b) => a.set.localeCompare(b.set) || a.number.localeCompare(b.number, undefined, { numeric: true }))
+  const review = await reviewPromoSets('yugioh', plan, ygoSetTypeOf)
+  const cards = review.cards.sort((a, b) => a.set.localeCompare(b.set) || a.number.localeCompare(b.number, undefined, { numeric: true }))
   // No per-sync HEAD checks of ~45k images (TCGplayer's CDN; npm run check-images -- yugioh does it)
-  const result = await syncToFirestore('yugioh', cards, { checkImages: false })
+  const result = await syncToFirestore('yugioh', cards, { checkImages: false, hideIds: review.hideIds, unhideIds: review.unhideIds })
   // The set list the Cardex and Add Card read (lib/api/yugioh.ts getYugiohSets) — a set whose
   // download failed this run keeps its entry from last time
   const metaRef = doc(db, 'catalog_meta', 'yugioh')
@@ -2515,7 +2521,22 @@ export async function downloadYugioh() {
   const kept = previous.filter((s) => !fresh.has(s.id) && plan.tcg.failedGroupIds.has(s.tcgplayerGroupId))
   const allSets = [...plan.sets, ...kept].sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || '') || a.name.localeCompare(b.name))
   await setDoc(metaRef, { sets: allSets }, { merge: true })
-  return { ...result, sets: allSets.length, sourceReport: { at: new Date().toISOString(), newCards: plan.report.newCards, unpriced: plan.report.unpriced } }
+  return { ...result, sets: allSets.length, newPlacements: review.newPlacements, sourceReport: { at: new Date().toISOString(), newCards: plan.report.newCards, unpriced: plan.report.unpriced } }
+}
+
+// Needs Review for a set-list game (Yu-Gi-Oh!, the TCGplayer engine's games — 2026-12-28): the cards in
+// its promo-type sets (`setTypeOf(groupName) === 'promo'`) go through reviewTcgplayerPromos, like One
+// Piece's promo buckets; every other set's cards go straight in. The first run records every promo
+// already there as accepted. Returns every card to write, plus the review's hide / unhide lists.
+async function reviewPromoSets(game, plan, setTypeOf) {
+  const promoGroups = new Set(plan.tcg.groups.filter((g) => setTypeOf(g.name) === 'promo').map((g) => g.groupId))
+  const promoById = new Map()
+  for (const card of plan.cards) if (promoGroups.has(card.tcgGroupId)) promoById.set(card.id, { ...card, _groupId: card.tcgGroupId })
+  const groupNames = plan.tcg.groups.map((g) => ({ groupId: g.groupId, setName: String(g.name ?? '').trim() }))
+  const review = await reviewTcgplayerPromos(game, promoById, groupNames)
+  const reviewed = new Map(review.cards.map((c) => [c.id, c]))
+  const cards = plan.cards.filter((c) => !promoById.has(c.id) || reviewed.has(c.id)).map((c) => reviewed.get(c.id) ?? c)
+  return { cards, hideIds: review.hideIds, unhideIds: review.unhideIds, newPlacements: review.newPlacements }
 }
 
 // ── TCGplayer-sourced games: Star Wars: Unlimited, Gundam, Flesh and Blood, Digimon, Palworld, Cyberpunk ──
@@ -2564,9 +2585,10 @@ export async function downloadTcgplayerGame(game) {
   const cfg = TCGPLAYER_GAMES[game]
   console.log(`\n🃏 ${cfg.label}...`)
   const plan = await planTcgplayerGame(game)
-  const cards = [...plan.cards].sort((a, b) => a.set.localeCompare(b.set) || a.number.localeCompare(b.number, undefined, { numeric: true }))
+  const review = await reviewPromoSets(game, plan, (name) => tcgGameSetTypeOf(game, name))
+  const cards = review.cards.sort((a, b) => a.set.localeCompare(b.set) || a.number.localeCompare(b.number, undefined, { numeric: true }))
   // No per-sync image HEAD checks — a card without a photo is stored with none (imageCount 0)
-  const result = await syncToFirestore(game, cards, { checkImages: false })
+  const result = await syncToFirestore(game, cards, { checkImages: false, hideIds: review.hideIds, unhideIds: review.unhideIds })
   // The set list the Cardex and Add Card read (lib/api/tcgplayerGames.ts) — a set whose download
   // failed this run keeps its entry from last time
   const metaRef = doc(db, 'catalog_meta', game)
@@ -2575,7 +2597,7 @@ export async function downloadTcgplayerGame(game) {
   const kept = previous.filter((s) => !fresh.has(s.id) && plan.tcg.failedGroupIds.has(s.tcgplayerGroupId))
   const allSets = [...plan.sets, ...kept].sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || '') || a.name.localeCompare(b.name))
   await setDoc(metaRef, { sets: allSets }, { merge: true })
-  return { ...result, sets: allSets.length, sourceReport: { at: new Date().toISOString(), newCards: plan.report.newCards, unpriced: plan.report.unpriced } }
+  return { ...result, sets: allSets.length, newPlacements: review.newPlacements, sourceReport: { at: new Date().toISOString(), newCards: plan.report.newCards, unpriced: plan.report.unpriced } }
 }
 
 export const downloadSWU = () => downloadTcgplayerGame('swu')

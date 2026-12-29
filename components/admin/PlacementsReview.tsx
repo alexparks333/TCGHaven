@@ -10,10 +10,12 @@ import { adminFetch } from '@/lib/firebase/authFetch'
 import { GradedTag, useGradedStatus, type GradedStatus } from './GradedTag'
 import { cardImage, NO_CARD_IMAGE } from '@/lib/cardImage'
 import { cn, formatUSD as formatCurrency } from '@/lib/utils'
-import { GAME_COLORS } from '@/lib/types'
+import { GAME_COLORS, GAME_LABELS } from '@/lib/types'
+import type { ReviewGame } from '@/lib/api/review'
 import { timeAgo } from '@/lib/timeAgo'
 
-// One per game with promo review: Riftbound, Lorcana and Pokémon (see ReviewGame). Only odd cards
+// One per game with promo review (lib/api/review.ts REVIEW_GAMES — the Needs Review page shows one
+// game at a time, picked from its tabs). Only odd cards
 // come here — promos and other TCGplayer-only products; new regular sets arrive on their own.
 // Pokémon's review is stored in its own doc and its sets come from its set list, not the registry —
 // both through GET /api/set-registry/placements?game=pokemon (lib/api/review.ts).
@@ -63,8 +65,14 @@ interface RegistryResponse {
 
 interface ReviewSide { groupOrder: string[]; sets: RegistrySet[]; placements?: Placement[]; completedReviews?: Array<{ at: string; completedAt: string }> }
 
-export type ReviewGame = 'riftbound' | 'lorcana' | 'pokemon' | 'onepiece'
-const GAME_LABEL: Record<ReviewGame, string> = { riftbound: 'Riftbound', lorcana: 'Lorcana', pokemon: 'Pokémon', onepiece: 'One Piece' }
+export type { ReviewGame }
+const GAME_LABEL: Record<ReviewGame, string> = GAME_LABELS
+// Games kept on registry/main (their sets and review come with GET /api/set-registry); every other
+// game's review and sets come from GET /api/set-registry/placements?game=…
+const REGISTRY_GAMES: ReviewGame[] = ['riftbound', 'lorcana']
+// Games whose review can make a new set (a registry custom set) — the others (Yu-Gi-Oh!, the
+// TCGplayer engine's games) move cards between the sets TCGplayer has. Mirrors reviewCanMakeSets().
+const CAN_MAKE_SETS: ReviewGame[] = ['riftbound', 'lorcana', 'pokemon', 'onepiece']
 // Pokémon's custom sets (made from the review) go in the Cardex's "Custom Sets" group
 const POKEMON_CUSTOM_GROUP = 'Custom Sets'
 // The game whose review this is, for the board, viewer and dialogs (portals keep context)
@@ -164,18 +172,19 @@ export function defaultCardName(tcgplayerName: string, game: ReviewGame = 'riftb
 // A game's review and the sets its cards can go in. no-store / ?fresh: the public GETs are
 // CDN-cached, and a review needs the current list.
 async function loadReviewSide(game: ReviewGame): Promise<ReviewSide | null> {
-  if (game === 'pokemon' || game === 'onepiece') {
+  if (!REGISTRY_GAMES.includes(game)) {
     const res = await fetch(`/api/set-registry/placements?game=${game}&fresh=${Date.now()}`, { cache: 'no-store' })
     if (!res.ok) return null
     const data = await res.json() as { placements: Placement[]; completedReviews: ReviewSide['completedReviews']; sets: RegistrySet[] }
-    // Pokémon's categories are its series (newest first, like the Cardex); One Piece's Main / Special Sets
+    // Pokémon's categories are its series (newest first, like the Cardex); One Piece's Main / Special
+    // Sets; Yu-Gi-Oh!'s and the TCGplayer games' their Cardex groups (sets newest first already)
     const sets = game === 'pokemon' ? [...data.sets].reverse() : data.sets
     const groupOrder = Array.from(new Set(sets.map((s) => s.cardexGroup ?? 'Other')))
     return { groupOrder, sets, placements: data.placements, completedReviews: data.completedReviews }
   }
   const res = await fetch(`/api/set-registry?fresh=${Date.now()}`, { cache: 'no-store' })
   const reg = res.ok ? await res.json() as RegistryResponse : null
-  return reg?.[game] ?? null
+  return reg?.[game as 'riftbound' | 'lorcana'] ?? null
 }
 
 export function PlacementsReview({ game = 'riftbound' }: { game?: ReviewGame }) {
@@ -1035,15 +1044,29 @@ function CardTile({
 function SetChoices({
   categories, sets, current, busy, onPick, onNewSet,
 }: { categories: string[]; sets: RegistrySet[]; current?: string | null; busy?: boolean; onPick: (setName: string) => void; onNewSet: (category?: string) => void }) {
+  const canMake = CAN_MAKE_SETS.includes(useReviewGame())
+  // Yu-Gi-Oh! has ~660 sets: a filter once the list is long
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  const long = sets.length > 40
   return (
     <div className="space-y-3">
+      {long && (
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={`Filter ${sets.length} sets…`}
+          className="w-full text-xs px-2.5 py-1.5 rounded-lg border border-slate-700 bg-transparent text-ink placeholder-slate-500 focus:outline-none focus:border-slate-500"
+        />
+      )}
       {categories.map((cat) => {
-        const list = sets.filter((s) => s.cardexGroup === cat)
+        const list = sets.filter((s) => s.cardexGroup === cat && (!q || s.setName.toLowerCase().includes(q) || s.setName === current))
+        if (q && list.length === 0) return null
         return (
           <div key={cat}>
             <div className="text-[0.625rem] uppercase tracking-wider text-slate-500 mb-1.5">{cat}</div>
             <div className="flex flex-wrap gap-1.5">
-              {list.length === 0 && (
+              {list.length === 0 && canMake && (
                 // An empty category (just created) — start its first set right here
                 <button disabled={busy} onClick={() => onNewSet(cat)} className="text-xs px-2.5 py-1.5 rounded-lg border border-dashed border-slate-600 text-slate-400 hover:text-ink flex items-center gap-1 disabled:opacity-50">
                   <Plus size={12} /> New set in {cat}
@@ -1067,11 +1090,13 @@ function SetChoices({
           </div>
         )
       })}
-      <div className="flex flex-wrap gap-1.5 pt-1">
-        <button disabled={busy} onClick={() => onNewSet()} className="text-xs px-2.5 py-1.5 rounded-lg border border-dashed border-slate-600 text-slate-300 hover:text-ink flex items-center gap-1 disabled:opacity-50">
-          <Plus size={12} /> New set…
-        </button>
-      </div>
+      {canMake && (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          <button disabled={busy} onClick={() => onNewSet()} className="text-xs px-2.5 py-1.5 rounded-lg border border-dashed border-slate-600 text-slate-300 hover:text-ink flex items-center gap-1 disabled:opacity-50">
+            <Plus size={12} /> New set…
+          </button>
+        </div>
+      )}
     </div>
   )
 }

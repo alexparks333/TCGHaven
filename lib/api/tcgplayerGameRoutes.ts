@@ -54,7 +54,7 @@ export async function runTcgplayerGameSync(game: TcgplayerSourcedGame): Promise<
       ok: true, at: new Date().toISOString(), setCount: result.sets,
       newSets: result.newSetNames, newRarities: findNewRarities(result.cards),
       totalBrokenImages: result.totalBrokenImages, newlyBrokenImages: result.newlyBrokenImages, newlyFixedImages: result.newlyFixedImages,
-      sourceReport: result.sourceReport,
+      newPlacements: ('newPlacements' in result ? result.newPlacements : 0) ?? 0, sourceReport: result.sourceReport,
     }
     await recordSyncStatus(game, status)
     return NextResponse.json(status)

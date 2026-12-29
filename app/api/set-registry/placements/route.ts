@@ -6,6 +6,7 @@ import { updateReviewSide, loadReviewSide, loadReviewSets, isReviewGame, type Re
 import { loadCatalog, invalidateCatalogCache } from '@/lib/api/catalog'
 import { ensureAdminAuth } from '@/lib/firebase/adminAuth'
 import { verifyAdminRequest } from '@/lib/firebase/verifyAdminRequest'
+import { GAME_LABELS } from '@/lib/types'
 
 export const dynamic = 'force-dynamic'
 
@@ -66,8 +67,9 @@ async function riotArt(publicCode: string | undefined): Promise<string> {
   return all.find((c) => !c.id.startsWith('tcg-') && (c.publicCode ?? '').split('-').slice(1).join('-') === code)?.imageUrl ?? ''
 }
 
-// Games whose promo cards go through Needs Review: Riftbound (discoverRiftboundProducts), Lorcana
-// and Pokémon (reviewTcgplayerPromos) — lib/api/review.ts says where each one's review is stored.
+// Games whose promo cards go through Needs Review: Riftbound (discoverRiftboundProducts); Lorcana,
+// Pokémon, One Piece, Yu-Gi-Oh! and the TCGplayer engine's games (reviewTcgplayerPromos) —
+// lib/api/review.ts says where each one's review is stored.
 // `game` defaults to riftbound.
 
 // GET ?game=pokemon — a game's review, for the Needs Review board (Riftbound's and Lorcana's are
@@ -75,7 +77,7 @@ async function riotArt(publicCode: string | undefined): Promise<string> {
 // list the sets a card can be placed in.
 export async function GET(request: Request) {
   const game = new URL(request.url).searchParams.get('game')
-  if (!isReviewGame(game)) return NextResponse.json({ error: 'game must be riftbound, lorcana, pokemon or onepiece' }, { status: 400 })
+  if (!isReviewGame(game)) return NextResponse.json({ error: 'game must be a game with Needs Review (lib/api/review.ts REVIEW_GAMES)' }, { status: 400 })
   const [side, sets] = await Promise.all([loadReviewSide(game), loadReviewSets(game)])
   return NextResponse.json({ ...side, ...(sets ? { sets } : {}) }, { headers: { 'Cache-Control': 'no-store' } })
 }
@@ -95,7 +97,7 @@ export async function POST(request: Request) {
 
   await ensureAdminAuth()
   type SetInfo = ReviewSetInfo
-  // Pokémon's and One Piece's sets come from elsewhere — read before the transaction (it must not fetch)
+  // Sets kept off the registry (Pokémon, One Piece, Yu-Gi-Oh!, the TCGplayer engine's games) — read before the transaction (it must not fetch)
   const ownSets = (await loadReviewSets(game)) ?? undefined
   type Touched = { placement: RiftboundPlacement; moved: boolean; renamed: boolean; image: Change['image'] }
   // On the latest registry, in a transaction: two staff deciding cards at the same moment (or a
@@ -118,7 +120,7 @@ export async function POST(request: Request) {
         if (!p) throw new RegistryRejection(`No placement for TCGplayer product ${change.productId}`, 404)
         const decisionBefore = `${p.reviewed}|${!!p.denied}|${!!p.ignored}|${p.setName}`
         if (typeof change.setName === 'string' && !setByName.has(change.setName)) {
-          throw new RegistryRejection(`No ${({ riftbound: 'Riftbound', lorcana: 'Lorcana', pokemon: 'Pokémon', onepiece: 'One Piece' } as const)[game]} set named "${change.setName}"`, 404)
+          throw new RegistryRejection(`No ${GAME_LABELS[game]} set named "${change.setName}"`, 404)
         }
 
         if (change.ignored === true && !p.ignored) {

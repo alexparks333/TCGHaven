@@ -414,6 +414,17 @@ registry with `{ setName, code, releaseDate: null, cardCount, source: 'auto-dete
 newly-discovered `setName`, with no `needsReview` flag. Its promos go through Needs Review like
 Pokémon's.
 
+**Yu-Gi-Oh! and the TCGplayer engine's games** (SWU, Gundam, Flesh and Blood, Digimon, Palworld,
+Cyberpunk — 2026-12-28) go through Needs Review too: `reviewPromoSets()` in catalog-sync.mjs sends
+the cards of every promo-type set (`setTypeOf(groupName) === 'promo'`) through
+`reviewTcgplayerPromos()`, stored in `registry/{game}-review` (`META_REVIEW_GAMES` in catalog-sync.mjs
+and lib/api/review.ts — keep the two in step). Regular sets still go straight in. The first run
+records every promo already in the catalog as accepted (the `baseline`), so only promos new after
+that wait for staff. Their review moves a card between TCGplayer's own sets (catalog_meta/{game}),
+grouped by Cardex group; it can't make a new set (no registry side). The Needs Review page shows one
+game at a time from its tabs, each with its waiting count. Not yet: Magic and My Little Pony (their
+cards aren't TCGplayer products, so a placement needs a card id instead of a product id).
+
 **MTG** has no registry involvement at all either, exactly like Pokémon (its set list comes live
 from `api.scryfall.com/sets`). It's by far the biggest sync (~102k printings) and runs daily in its
 own GitHub Actions job, `.github/workflows/sync-mtg.yml` (09:00 UTC, `npm run download-cards --

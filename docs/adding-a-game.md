@@ -307,7 +307,8 @@ Add `plan{Game}Catalog()` (read-only: fetch + build, no writes — the report us
 - **Safety:** if >10% of groups fail to fetch, abort the write (One Piece's rule).
 - **New sets** → registry backfill (as One Piece / Riftbound do); **unplaceable cards** (promos with
   no clear set) → Needs Review: add the game to `REVIEW_DOCS` (`registry/{game}-review`) and to
-  `lib/api/review.ts` / `components/admin/PlacementsReview.tsx`.
+  `lib/api/review.ts` / `components/admin/PlacementsReview.tsx` / the tabs in `app/admin/review/page.tsx`.
+  A TCGplayer engine game gets its promo-set review for free — add it to `META_REVIEW_GAMES` (both copies).
 
 ### 4.2 Routes — rule 24: a `route.ts` exports only Next's allowed names
 

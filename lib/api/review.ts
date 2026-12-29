@@ -1,6 +1,8 @@
 import { doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore'
 import { db } from '@/lib/firebase/config'
 import { updateSetRegistry, loadSetRegistry, invalidateRegistryCache, type RiftboundPlacement } from '@/lib/api/registry'
+import { TCGPLAYER_GAMES } from '@/scripts/lib/tcgplayer-games.mjs'
+import { SET_TYPE_LABELS as YUGIOH_SET_TYPE_LABELS } from '@/scripts/lib/yugioh-tcgplayer.mjs'
 
 // Where each game's Needs Review (TCGplayer promo placements) lives.
 //
@@ -8,11 +10,22 @@ import { updateSetRegistry, loadSetRegistry, invalidateRegistryCache, type Riftb
 // Piece have their own docs, registry/{game}-review: each has thousands of TCGplayer promo products,
 // and registry/main is a single Firestore document (1 MiB cap; ~311 bytes per placement). Same shape as a registry
 // side, plus `baseline` — the promo products the first run accepted, by id only.
+// Yu-Gi-Oh! and the TCGplayer engine's games (2026-12-28) do the same, each in registry/{game}-review:
+// their promo-type sets' cards (setTypeOf() === 'promo') go through review; regular sets don't.
 // Keep in sync with REVIEW_DOCS in scripts/lib/catalog-sync.mjs.
 
-export type ReviewGame = 'riftbound' | 'lorcana' | 'pokemon' | 'onepiece'
-export const REVIEW_GAMES: ReviewGame[] = ['riftbound', 'lorcana', 'pokemon', 'onepiece']
-const REVIEW_DOCS: Partial<Record<ReviewGame, string>> = { pokemon: 'pokemon-review', onepiece: 'onepiece-review' }
+/** Games whose cards come straight from TCGplayer through a set list (catalog_meta/{game}) */
+export const META_REVIEW_GAMES = ['yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk'] as const
+export type MetaReviewGame = typeof META_REVIEW_GAMES[number]
+export type ReviewGame = 'riftbound' | 'lorcana' | 'pokemon' | 'onepiece' | MetaReviewGame
+export const REVIEW_GAMES: ReviewGame[] = ['riftbound', 'lorcana', 'pokemon', 'onepiece', ...META_REVIEW_GAMES]
+const REVIEW_DOCS: Partial<Record<ReviewGame, string>> = {
+  pokemon: 'pokemon-review', onepiece: 'onepiece-review',
+  ...Object.fromEntries(META_REVIEW_GAMES.map((g) => [g, `${g}-review`])),
+}
+export const isMetaReviewGame = (game: string): game is MetaReviewGame => (META_REVIEW_GAMES as readonly string[]).includes(game)
+/** Games whose review can make a new set (a registry custom set); the others move cards between their own sets */
+export const reviewCanMakeSets = (game: ReviewGame) => !isMetaReviewGame(game)
 
 export interface ReviewSide {
   placements: RiftboundPlacement[]
@@ -61,10 +74,21 @@ export async function loadOnePieceReviewSets(): Promise<ReviewSetInfo[]> {
   return registry.onepiece.sets.map((s) => ({ setName: s.setName, code: s.code, cardexGroup: /^OP\d+$/.test(s.code ?? '') ? 'Main Sets' : 'Special Sets' }))
 }
 
+/**
+ * Yu-Gi-Oh!'s and the TCGplayer engine's sets: the list the sync saves (catalog_meta/{game}), newest
+ * first. `cardexGroup` = the Cardex's group for the set's type (Promos & Prizes, Booster Sets…).
+ */
+export async function loadMetaReviewSets(game: MetaReviewGame): Promise<ReviewSetInfo[]> {
+  const labels: Record<string, string> = game === 'yugioh' ? YUGIOH_SET_TYPE_LABELS : TCGPLAYER_GAMES[game].setTypeLabels
+  const sets = ((await getDoc(doc(db, 'catalog_meta', game))).data()?.sets ?? []) as Array<{ name: string; code?: string; setType?: string }>
+  return sets.map((s) => ({ setName: s.name, code: s.code ?? null, cardexGroup: labels[s.setType ?? ''] ?? 'Other' }))
+}
+
 /** The sets a game's reviewed cards can go in, for games whose sets aren't registry sides with a cardexGroup. */
 export async function loadReviewSets(game: ReviewGame): Promise<ReviewSetInfo[] | null> {
   if (game === 'pokemon') return loadPokemonReviewSets()
   if (game === 'onepiece') return loadOnePieceReviewSets()
+  if (isMetaReviewGame(game)) return loadMetaReviewSets(game)
   return null
 }
 
