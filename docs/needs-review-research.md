@@ -52,7 +52,33 @@ name alone is a hint, not an answer.
 Watch for what isn't a card to keep: sealed product, code cards, oversized / jumbo cards, non-English
 printings in an English catalog, a listing that duplicates a card we already have.
 
-## 4. Answer
+## 4. Keep the catalog tidy — fewer, better sets
+
+The Owner wants a clean catalog, not a million sets. Weigh this in every recommendation — as a
+strong preference, not a hard rule: when accuracy and tidiness pull apart, be reasonable and say which
+way you leaned and why.
+
+1. **An existing set first.** If a set on the `--sets` list is a fair home for the card, recommend it —
+   even if a perfectly named new set would be a little more exact.
+2. **One-off and two-off cards go somewhere that already exists.** A single event or store promo (one
+   or two cards) belongs in the game's matching catch-all — Riftbound **Misc**, Lorcana **Disney Lorcana
+   Promo Cards**, One Piece's promo / event sets, the "Promos" group of the TCGplayer games — or in the
+   set of the event series it's part of. Don't propose a new set for it.
+3. **A new set only for a real collection.** Propose one only when the cards form something collectors
+   treat as its own checklist — a numbered promo series (Lorcana's `/C3`), a boxed product, an event
+   series that will keep adding cards — and nothing existing fits. Say why it earns its own set and
+   whether more cards are expected.
+4. **Group families; don't merge them into one set.** Related sets (every Lorcana Challenge season,
+   every Judge Pack volume) belong together under one Cardex **group**, each still its own set. Never
+   recommend one giant set that mixes separately numbered series: their numbers clash (several #11s)
+   and the owned-count stops meaning anything. If a family's sets sit in different groups, suggest
+   gathering them into one group.
+5. **Point out clutter you notice.** A duplicate spelling, a near-empty set with an obvious home, or a
+   "label" set named after a look rather than a source (Textured, Serial Numbered, Jumbo) — mention it in
+   one line at the end, with where its cards should go. Moving existing cards changes the set name
+   collectors see, so flag it; don't treat it as part of the review.
+
+## 5. Answer
 
 One row per card, in ID order:
 
@@ -62,8 +88,9 @@ One row per card, in ID order:
 
 - **Put it in** = an exact set name from the `--sets` list, with its Cardex group. Already in the right
   set → say "keep (Accept)".
-- Nothing fits: Riftbound, Lorcana, Pokémon and One Piece can make a new set on the board — propose its
-  name and Cardex group. The other games can't: give the closest existing set and say why.
+- Nothing fits (section 4 first): Riftbound, Lorcana, Pokémon and One Piece can make a new set on the
+  board — propose its name and Cardex group. The other games can't: give the closest existing set and
+  say why.
 - Not a card to keep → recommend **Deny** and say what it is. Can't tell yet (no photo, nothing
   published) → recommend **Ignore** (it comes back next sync).
 - Be honest about confidence. Promos are thinly documented; "unsure, because…" beats a confident guess.
