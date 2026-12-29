@@ -368,16 +368,24 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
   const quoteKey = form.apiId && form.gradingCompany && form.grade
     ? [form.game, form.apiId, form.isFoil ? 1 : 0, form.edition ?? '', form.finish ?? '', form.language ?? '', form.gradingCompany, form.grade, form.gradeTier ?? ''].join('|')
     : ''
+  // Answers kept per slab, so going back to a grade already asked about is instant
+  const quoteCache = useRef(new Map<string, { price: number; source?: GradedSource }>())
   useEffect(() => {
     if (!quoteKey) { setGradedQuote(null); return }
+    const known = quoteCache.current.get(quoteKey)
+    if (known) { setGradedQuote({ key: quoteKey, ...known }); return }
     let stale = false
     const t = setTimeout(() => {
       fetchCardPrice({ ...form, id: 'quote' } as Card, { company: form.gradingCompany!, grade: form.grade, tier: form.gradeTier ?? null })
-        .then((r) => { if (!stale) setGradedQuote({ key: quoteKey, ...r }) })
-    }, 250)
+        .then((r) => r, () => ({ price: 0 }))
+        .then((r) => { quoteCache.current.set(quoteKey, r); if (!stale) setGradedQuote({ key: quoteKey, ...r }) })
+    }, 150)
     return () => { stale = true; clearTimeout(t) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteKey])
+  // A slab's grade picked but its graded price not answered yet: show no price at all rather than
+  // the raw one for a moment and then the graded one (one number, the right one)
+  const quotePending = !!quoteKey && gradedQuote?.key !== quoteKey
   // The graded price for the slab being entered, when PriceCharting has one for its grade
   const gradedOn = useStore((st) => st.gradedOn)
   const gradedMarket = gradedQuote && gradedQuote.key === quoteKey && gradedQuote.source && gradedQuote.price > 0 ? gradedQuote : null
@@ -828,12 +836,13 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
                     </>
                   )
                 }
+                if (quotePending) return <span className="inline-block h-4 w-16 rounded bg-slate-800 animate-pulse" aria-label="Finding the graded price" />
                 const mp = conditionPrice(catalogMarketPrice(), form)
                 if (!(mp > 0)) return <span className="text-slate-500">No market price yet</span>
                 return (
                   <>
                     <span className="text-emerald-600 font-medium">{formatCurrency(mp)}</span>
-                    {gradedOn && quoteKey && gradedQuote?.key === quoteKey && (
+                    {gradedOn && quoteKey && (
                       <span className="text-[0.6875rem] text-slate-500">Raw est. — no {form.gradingCompany} {form.grade} sales on PriceCharting yet</span>
                     )}
                   </>
@@ -1287,7 +1296,7 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
             <button type="button" onClick={onClose} className="btn-secondary flex-1 justify-center">
               Cancel
             </button>
-            <button type="submit" disabled={!form.name || isSaving} className="btn-primary flex-1 justify-center disabled:opacity-50 gap-2">
+            <button type="submit" disabled={!form.name || isSaving || quotePending} className="btn-primary flex-1 justify-center disabled:opacity-50 gap-2">
               {isSaving && <Loader2 size={14} className="animate-spin" />}
               {isSaving ? 'Saving…' : editCard ? 'Save Changes' : 'Add Card'}
             </button>
@@ -1330,17 +1339,22 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
               {/* The name with its printing (Charizard - Reverse Holo) and that printing's price */}
               <div className="text-[0.8125rem] font-semibold text-ink leading-snug line-clamp-2"><CardName name={nameWithPrinting(form.name, form)} /></div>
               <div className="text-[0.6875rem] text-slate-500 mt-0.5 truncate">{[form.set, form.number && `#${form.number}`].filter(Boolean).join(' · ')}</div>
-              {catalogMarketPrice() > 0 && (
-                <div className="mt-1 text-sm font-semibold text-emerald-600">{formatCurrency(gradedMarket ? gradedMarket.price : conditionPrice(catalogMarketPrice(), form))}</div>
-              )}
-              {/* A slab with no graded price for its grade (or no grade picked yet) is shown at the
-                  card's raw price — say so, so it doesn't read as the slab's price. Waits for the
-                  graded quote to answer, so it doesn't flash while one is coming. */}
-              {catalogMarketPrice() > 0 && form.gradingCompany && !gradedMarket && (!quoteKey || gradedQuote?.key === quoteKey) && (
-                <div className="text-[0.625rem] text-slate-500 leading-snug"
-                  title={form.grade ? `No ${form.gradingCompany} ${form.grade} sales on PriceCharting yet, so this is the card's raw price` : 'Pick a grade to see its graded price'}>
-                  Raw price{form.grade ? ` · no ${form.gradingCompany} ${form.grade} sales yet` : ''}
-                </div>
+              {/* One number, the right one: a slab's graded price when PriceCharting has its grade, else
+                  the raw price said so — nothing shown while the graded price is being looked up */}
+              {quotePending ? (
+                <div className="mt-1.5 mx-auto h-4 w-16 rounded bg-slate-800 animate-pulse" aria-label="Finding the graded price" />
+              ) : gradedMarket ? (
+                <div className="mt-1 text-sm font-semibold text-emerald-600">{formatCurrency(gradedMarket.price)}</div>
+              ) : catalogMarketPrice() > 0 && (
+                <>
+                  <div className="mt-1 text-sm font-semibold text-emerald-600">{formatCurrency(conditionPrice(catalogMarketPrice(), form))}</div>
+                  {form.gradingCompany && (
+                    <div className="text-[0.625rem] text-slate-500 leading-snug"
+                      title={form.grade ? `No ${form.gradingCompany} ${form.grade} sales on PriceCharting yet, so this is the card's raw price` : 'Pick a grade to see its graded price'}>
+                      Raw price{form.grade ? ` · no ${form.gradingCompany} ${form.grade} sales yet` : ''}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
