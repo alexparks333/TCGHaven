@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Loader2, Search, Plus, Eye, EyeOff, Pencil, Check, Wand2, AlertCircle, CheckCircle2, LocateFixed, FolderPlus, FolderTree, ScanSearch, Trash2, X, ChevronRight, ChevronDown, StickyNote, RefreshCw, ImagePlus, ZoomIn, ZoomOut, Hand, Layers } from 'lucide-react'
+import { Loader2, Search, Plus, Eye, EyeOff, Pencil, Check, Wand2, AlertCircle, CheckCircle2, LocateFixed, FolderPlus, FolderTree, ScanSearch, Trash2, X, ChevronRight, ChevronDown, StickyNote, RefreshCw, ImagePlus, ZoomIn, ZoomOut, Hand, Layers, Merge } from 'lucide-react'
 import {
   doc, setDoc, updateDoc, getDoc, deleteDoc, serverTimestamp, collection, query, where, getDocs, writeBatch, deleteField,
 } from 'firebase/firestore'
@@ -23,6 +23,7 @@ import { StaffModal } from '@/components/admin/StaffModal'
 import { LorcanaPromoSort } from '@/components/admin/LorcanaPromoSort'
 import { RiftboundBundleRepair } from '@/components/admin/RiftboundBundleRepair'
 import { mergeCatalogCard, remapBadges } from '@/lib/cardMerges'
+import type { MergedCardRef } from '@/lib/api/mergedCard'
 import { saveBadgeCatalog } from '@/lib/badgeCatalog'
 import type { BadgeCatalog } from '@/lib/badges'
 import { CardName } from '@/components/CardName'
@@ -76,6 +77,7 @@ interface CatalogCard {
   marketPriceFoil?: number
   isCustom?: boolean
   isHidden?: boolean
+  mergedCard?: MergedCardRef // merged away: the card kept in its place (lib/cardMerges.ts)
   priceSource?: string // Pokémon backup prices: 'tcgplayer-backup' | 'cardmarket'; 'manual' / 'pricecharting' — scripts/lib/stagnant.mjs
   tcgProductId?: number // a hand-added card linked to its TCGplayer product (hand-added-tcgplayer.mjs)
   rarityOverride?: string // a rarity staff set by hand (Rarity dropdown / Rarity groups) — syncs keep it
@@ -888,7 +890,7 @@ export function CatalogBrowser() {
       setPicked(new Map())
       setKeepId(null)
       // Shown hidden at once, then everything fetched again
-      const markGone = (list: CatalogCard[]) => list.map((c) => (c.id === gone.id ? { ...c, isHidden: true } : c))
+      const markGone = (list: CatalogCard[]) => list.map((c) => (c.id === gone.id ? { ...c, isHidden: true, mergedCard: { id: keep.id, name: keep.name, setName: keep.setName, number: keep.number } } : c))
       setCards(markGone)
       setGlobalResults(markGone)
       setActionSuccess(`Merged "${gone.name}" into "${keep.name}" — "${gone.name}" is hidden now.${linkedProduct ? ' The kept card takes its price live from TCGplayer.' : ''}${badgeNote}`)
@@ -1457,6 +1459,7 @@ export function CatalogBrowser() {
               stagnantIds={stagnantIds}
               rowRefs={rowRefs.current}
               highlightedId={highlightedId}
+              onJumpToSet={handleJumpToSet}
             />
           )}
         </>
@@ -1744,7 +1747,8 @@ function CardTable({
                   'border-b border-slate-900 transition-colors duration-500',
                   groupChanged && i > 0 && 'border-t border-slate-700',
                   highlightedId === c.id && 'bg-violet-500/20',
-                  c.isHidden && 'opacity-40',
+                  // a merged card's "Merged into" line (in the name cell) stays readable
+                  c.isHidden && (c.mergedCard ? '[&>td:not([data-name-cell])]:opacity-40' : 'opacity-40'),
                 )}
               >
                 <td className="pl-3 py-2 whitespace-nowrap">
@@ -1787,12 +1791,32 @@ function CardTable({
                     />
                   ) : <div className="w-8 h-11 bg-slate-800 rounded" />}
                 </td>
-                <td className="px-3 py-2 text-ink" title={c.name}>
+                <td data-name-cell className="px-3 py-2 text-ink" title={c.name}>
+                  <div className={cn(c.isHidden && c.mergedCard && 'opacity-40')}>
                   <CardName name={c.name} />
                   {c.isCustom && <span className="ml-2 text-[0.625rem] font-bold uppercase text-violet-600 border border-violet-300 rounded px-1 py-0.5">custom</span>}
                   {c.isHidden && <span className="ml-2 text-[0.625rem] font-bold uppercase text-slate-500 border border-slate-700 rounded px-1 py-0.5">hidden</span>}
                   {stagnantIds?.has(c.id) && <span className="ml-2 text-[0.625rem] font-bold uppercase text-amber-700 border border-amber-300 rounded px-1 py-0.5" title="Stagnant price — nothing updates it on its own (no sync price, TCGplayer product or PriceCharting link). Staff only; see Stagnant prices.">stagnant</span>}
                   {c.notes && <StickyNote size={11} className="inline ml-2 text-amber-500 align-text-top" aria-label="Has notes" />}
+                  </div>
+                  {c.mergedCard && (
+                    <div className="mt-0.5 flex items-center gap-1 text-xs text-slate-400">
+                      <Merge size={12} className="shrink-0" />
+                      <span>
+                        Merged into{' '}
+                        {c.mergedCard.setName && onJumpToSet ? (
+                          <button
+                            onClick={() => onJumpToSet(c.mergedCard!.setName, c.mergedCard!.id)}
+                            className="font-medium text-ink underline underline-offset-2 text-left"
+                            title={`Open the card that was kept (${c.mergedCard.id})`}
+                          >
+                            {c.mergedCard.name}
+                          </button>
+                        ) : <span className="font-medium text-ink">{c.mergedCard.name}</span>}
+                        {c.mergedCard.setName && <> · {c.mergedCard.setName}{c.mergedCard.number && ` #${c.mergedCard.number}`}</>}
+                      </span>
+                    </div>
+                  )}
                 </td>
                 {showSetColumn && (
                   <td className="px-3 py-2">
@@ -1871,6 +1895,7 @@ function CardTable({
                       <DetailField label="Rarity" value={c.rarity ? rarityLabel(game, c.rarity) : '—'} />
                       <DetailField label="Source" value={c.isCustom ? 'Custom (added manually)' : 'Scraped from upstream'} />
                       <DetailField label="Hidden" value={c.isHidden ? 'Yes' : 'No'} />
+                      {c.mergedCard && <DetailField label="Merged into (ID)" value={c.mergedCard.id} mono />}
                       {c.publicCode && <DetailField label="Public code" value={c.publicCode} mono />}
                       {c.cardType && <DetailField label="Card type" value={c.cardType} />}
                       {c.tags && c.tags.length > 0 && <DetailField label="Tags" value={c.tags.join(', ')} />}

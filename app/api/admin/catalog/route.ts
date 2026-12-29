@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { loadCatalog, sortCatalogCards } from '@/lib/api/catalog'
+import { loadCatalog, loadCatalogMap, sortCatalogCards } from '@/lib/api/catalog'
+import { mergedCardOf } from '@/lib/api/mergedCard'
 import type { Game } from '@/lib/types'
 import { ALL_GAMES } from '@/lib/types'
 import { verifyAdminRequest } from '@/lib/firebase/verifyAdminRequest'
@@ -21,6 +22,7 @@ interface CatalogCard {
   marketPriceFoil?: number
   hidden?: boolean
   source?: 'scraped' | 'manual'
+  mergedInto?: string
 }
 
 // Staff fields a collector never sees
@@ -46,10 +48,12 @@ export async function GET(request: Request) {
   const catalog = await loadCatalog<CatalogCard>(game)
   const filtered = catalog.filter((c) => (!setName || c.setName === setName) && (!prefix || c.id.startsWith(prefix)) && (staff || !c.hidden))
   const sorted = sortCatalogCards(filtered)
+  const byId = await loadCatalogMap<CatalogCard>(game)
 
   const cards = sorted.map((c) => {
     const out: Record<string, unknown> = { ...c, isCustom: c.source === 'manual', isHidden: !!c.hidden }
     if (!staff) for (const k of STAFF_ONLY) delete out[k]
+    else if (c.mergedInto) out.mergedCard = mergedCardOf(c, byId)
     return out
   })
 

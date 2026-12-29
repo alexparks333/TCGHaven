@@ -112,7 +112,9 @@ and is listed in `catalog_meta/merges` → `{ [catalog]: { [oldId]: keptId } }`.
 write their own collection, so each person's app moves their copies the next time it opens
 (`components/CardMergeMigrator.tsx`, mounted in `ClientWrapper`): `apiId`, name, set, set code,
 number, photo and rarity become the kept card's (`copyFieldsFrom()`); condition, grade, quantity,
-purchase price, `priceAtEntry` and notes stay, so the portfolio shows the price change. A kept
+purchase price, `priceAtEntry` and notes stay, so the portfolio shows the price change. In Admin
+Catalog the hidden card's row says **Merged into {kept card}**, a link to it (`mergedCard`, worked
+out by the staff routes — `lib/api/mergedCard.ts`). A kept
 hand-added Riftbound card takes over the other's TCGplayer product (`tcgProductId`) and its price;
 in every other game the synced card has to be the one kept (the merge refuses otherwise).
 

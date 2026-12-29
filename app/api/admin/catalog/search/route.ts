@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { loadCatalog } from '@/lib/api/catalog'
+import { loadCatalog, loadCatalogMap } from '@/lib/api/catalog'
+import { mergedCardOf } from '@/lib/api/mergedCard'
 import { searchCatalog, parseQuery } from '@/lib/api/cardSearch'
 import { searchOptionsFor } from '@/lib/api/searchTerms'
 import { getSetsForGame } from '@/lib/api/search'
@@ -29,6 +30,7 @@ interface CatalogCard {
   publicCode?: string
   notes?: string
   priceSource?: string
+  mergedInto?: string
 }
 
 // Whole-catalog name search across every set for a game, independent of whichever single set is
@@ -51,8 +53,9 @@ export async function GET(request: Request) {
   const staff = !(await verifyAdminRequest(request))
 
 
-  const [catalog, sets] = await Promise.all([
+  const [catalog, byId, sets] = await Promise.all([
     loadCatalog<CatalogCard>(game),
+    loadCatalogMap<CatalogCard>(game),
     getSetsForGame(game),
   ])
 
@@ -83,7 +86,7 @@ export async function GET(request: Request) {
       setName: c.setName,
       setCode: c.setCode,
       publicCode: c.publicCode,
-      ...(staff ? { notes: c.notes, priceSource: c.priceSource } : {}),
+      ...(staff ? { notes: c.notes, priceSource: c.priceSource, mergedCard: mergedCardOf(c, byId) } : {}),
       rarity: c.rarity,
       imageUrl: c.imageUrl,
       marketPrice: c.marketPrice,
