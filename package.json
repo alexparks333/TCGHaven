@@ -16,6 +16,8 @@
     "test:search": "node --experimental-strip-types --no-warnings lib/api/cardSearch.test.mts",
     "test:rebase": "node --experimental-strip-types --no-warnings lib/rebase.test.mts",
     "test:relief": "node --experimental-strip-types --no-warnings lib/reliefLevels.test.mts",
+    "review": "node scripts/review-lookup.mjs",
+    "test:review-ids": "node --experimental-strip-types --no-warnings lib/reviewIds.test.mts",
     "test:scan": "node --experimental-strip-types --no-warnings lib/scan/scanMatch.test.mts",
     "test:realscans": "node --experimental-strip-types --no-warnings scripts/scanner-realscans.mts",
     "test:variants": "node scripts/lib/pokemon-variants.test.mjs",

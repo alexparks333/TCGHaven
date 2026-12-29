@@ -11,6 +11,7 @@ import { GradedTag, useGradedStatus, type GradedStatus } from './GradedTag'
 import { cardImage, NO_CARD_IMAGE } from '@/lib/cardImage'
 import { cn, formatUSD as formatCurrency } from '@/lib/utils'
 import { GAME_COLORS, GAME_LABELS } from '@/lib/types'
+import { reviewId } from '@/lib/reviewIds'
 import type { ReviewGame } from '@/lib/api/review'
 import { timeAgo } from '@/lib/timeAgo'
 
@@ -48,6 +49,35 @@ interface Placement {
   displayName?: string
   image?: ImageChoice
   decidedAt?: string
+  // Review ID numbers (lib/api/review.ts numberPlacements — given by the server on read)
+  reviewNo?: number
+  cardNo?: number
+  numberedAt?: string
+}
+
+// `YGO-0007` for a review, `YGO-0007-12` for a card — what staff quote to the research agent
+// (docs/needs-review-research.md). Unset until the server has numbered it (a moment after a sync).
+const batchNoOf = (list: Placement[]) => list.find((p) => p.reviewNo != null && p.numberedAt === p.addedAt)?.reviewNo
+const cardIdOf = (game: ReviewGame, p: Placement) =>
+  p.reviewNo != null && p.cardNo != null && p.numberedAt === p.addedAt ? reviewId(game, p.reviewNo, p.cardNo) : null
+
+/** An ID chip; a click copies it (to paste to the research agent) */
+function IdChip({ id, className }: { id: string | null; className?: string }) {
+  const [copied, setCopied] = useState(false)
+  if (!id) return null
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        navigator.clipboard?.writeText(id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1200) }).catch(() => {})
+      }}
+      title="Copy this ID — quote it to the research agent"
+      className={cn('font-mono text-[0.6875rem] font-semibold px-1.5 py-0.5 rounded border border-slate-700 text-slate-400 hover:text-ink hover:border-slate-500 tabular-nums', className)}
+    >
+      {copied ? 'Copied' : id}
+    </button>
+  )
 }
 
 type ImageChoice = 'tcgplayer' | 'riot' | 'none'
@@ -182,9 +212,14 @@ async function loadReviewSide(game: ReviewGame): Promise<ReviewSide | null> {
     const groupOrder = Array.from(new Set(sets.map((s) => s.cardexGroup ?? 'Other')))
     return { groupOrder, sets, placements: data.placements, completedReviews: data.completedReviews }
   }
-  const res = await fetch(`/api/set-registry?fresh=${Date.now()}`, { cache: 'no-store' })
+  // Sets from the registry; placements from the placements GET, which numbers them (review IDs)
+  const [res, numbered] = await Promise.all([
+    fetch(`/api/set-registry?fresh=${Date.now()}`, { cache: 'no-store' }),
+    fetch(`/api/set-registry/placements?game=${game}&fresh=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  ])
   const reg = res.ok ? await res.json() as RegistryResponse : null
-  return reg?.[game as 'riftbound' | 'lorcana'] ?? null
+  const side = reg?.[game as 'riftbound' | 'lorcana'] ?? null
+  return side && numbered?.placements ? { ...side, placements: numbered.placements } : side
 }
 
 export function PlacementsReview({ game = 'riftbound' }: { game?: ReviewGame }) {
@@ -435,6 +470,7 @@ export function PlacementsReview({ game = 'riftbound' }: { game?: ReviewGame }) 
                   <div key={b.at} className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/30 px-3 py-2 text-sm">
                     <Check size={14} className="text-emerald-700 shrink-0" />
                     <span className="text-ink font-medium">{GAME_LABEL[game]} · Sync · {syncTime(b.at)}</span>
+                    {batchNoOf(b.list) != null && <IdChip id={reviewId(game, batchNoOf(b.list)!)} />}
                     <span className="text-xs text-slate-500">{b.list.length} cards · completed {timeAgo(completedAt.get(b.at)!)}</span>
                     <div className="ml-auto flex items-center gap-1">
                       <button onClick={() => setOpenBatch(b.at)} className="text-xs px-2.5 py-1 rounded-lg text-slate-400 hover:text-ink hover:bg-slate-800/60">Look again</button>
@@ -509,6 +545,7 @@ function BatchNode({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="text-[0.625rem] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded text-white" style={{ background: GAME_COLORS[game] }}>{GAME_LABEL[game]}</span>
+            {batchNoOf(list) != null && <IdChip id={reviewId(game, batchNoOf(list)!)} />}
             {complete
               ? <span className="text-[0.6875rem] font-semibold text-emerald-700 flex items-center gap-1"><Check size={12} /> Done</span>
               : <span className="text-[0.6875rem] font-semibold" style={{ color: ACCENT }}>{list.length - done} to review</span>}
@@ -705,6 +742,7 @@ function ReviewBoard({
             <div className="flex items-center gap-2">
               <span className="text-[0.625rem] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded text-white" style={{ background: GAME_COLORS[game] }}>{GAME_LABEL[game]}</span>
               <h2 className="text-lg font-bold text-ink">Sync · {syncTime(at)}</h2>
+              {batchNoOf(placements) != null && <IdChip id={reviewId(game, batchNoOf(placements)!)} />}
             </div>
             <div className="text-xs text-slate-500">Accept what’s right · Ignore to decide next sync · Deny to never see it again</div>
           </div>
@@ -956,6 +994,7 @@ function CardTile({
   onBringBack: () => void
   decided?: string // Reviewed tab: "Accepted · 2 min ago"
 }) {
+  const game = useReviewGame()
   return (
     <div className="group">
       <div
@@ -1031,7 +1070,7 @@ function CardTile({
           <span className="truncate">{p.number}{denied && p.previousSetName ? ` · was ${p.previousSetName}` : showSet ? ` · ${p.setName ?? 'Couldn’t place'}` : ''}</span>
           {!!price && <span className="font-semibold text-slate-400 shrink-0">{formatCurrency(price)}</span>}
         </div>
-        <div className="mt-1"><GradedTag status={graded} /></div>
+        <div className="mt-1 flex items-center gap-1.5 flex-wrap"><IdChip id={cardIdOf(game, p)} /><GradedTag status={graded} /></div>
         {decided && (
           <div className={cn('mt-1 text-[0.6875rem] font-semibold', denied ? 'text-red-700' : p.ignored ? 'text-slate-500' : 'text-emerald-700')}>{decided}</div>
         )}
@@ -1174,7 +1213,7 @@ function FocusViewer({
     <div className="fixed inset-0 z-50 bg-[#1b140e]/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
       <div className="relative w-full max-w-4xl max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl bg-[#f3e8d2] shadow-2xl border border-[#d6c49f]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between px-5 py-3 border-b border-[#d6c49f]/70 text-xs text-slate-500">
-          <span>Card {index + 1} of {total}</span>
+          <span className="flex items-center gap-2">Card {index + 1} of {total}<IdChip id={cardIdOf(game, p)} /></span>
           <span className="hidden sm:inline">Pick a set, then Accept (Enter) · Ignore · Deny · ← → to browse · Esc to close</span>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-black/5 text-slate-500"><X size={16} /></button>
         </div>

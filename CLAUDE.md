@@ -29,6 +29,7 @@ in that area:**
 | Push notifications (friend requests / accepted): FCM, `push_devices`, the notify route, the APNs key and service account | `docs/push-notifications.md` |
 | Haven Premium: what it unlocks, the locks, payments (Stripe + RevenueCat), promo codes, Apple's cut, the Small Business Program, automatic costs | `docs/premium-business.md` |
 | The App Store listing text (v1.0, submitted 2026-12-11) | `docs/app-store-listing.md` |
+| **Researching Needs Review cards** — the Owner quotes a review / card ID (`YGO-0007`, `YGO-0007-12`); look it up, research where each card belongs, recommend (never change anything) | `docs/needs-review-research.md` (`npm run review -- <ID> --sets`) |
 | Pricing stagnant cards by hand (the update-stagnant-prices command follows it) | `docs/stagnant-prices-agent.md` |
 | The support page (`/support`), support reports and the staff Support tab | `docs/support.md` |
 | **Coming soon**: Badges and Communities hidden on the live site, shown on localhost (`lib/comingSoon.ts`) | `docs/coming-soon.md` |

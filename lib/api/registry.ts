@@ -88,6 +88,13 @@ export interface RiftboundPlacement {
   // The picture staff chose for it: TCGplayer's photo, Riot's art for the same card, or none.
   // Unset = TCGplayer's photo when there is one, else Riot's art.
   image?: 'tcgplayer' | 'riot' | 'none'
+  // Its Needs Review ID (`YGO-0007-12` — reviewId() in lib/reviewIds.ts): the sync's review number in
+  // its game (linear, oldest first) and its card number in that review, given once and never changed.
+  // `numberedAt` = the addedAt it was numbered in — an ignored card offered again by a later sync is in
+  // a new review, so it gets new numbers there (numberPlacements()).
+  reviewNo?: number
+  cardNo?: number
+  numberedAt?: string
   // When staff last accepted / ignored / denied / moved it (unset while it's waiting for review)
   decidedAt?: string
 }

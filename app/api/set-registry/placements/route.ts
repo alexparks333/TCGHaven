@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { doc, getDoc, updateDoc, serverTimestamp } from 'firebase/firestore'
 import { db } from '@/lib/firebase/config'
 import { RegistryRejection, type RiftboundPlacement } from '@/lib/api/registry'
-import { updateReviewSide, loadReviewSide, loadReviewSets, isReviewGame, type ReviewGame, type ReviewSetInfo } from '@/lib/api/review'
+import { updateReviewSide, loadReviewSide, loadReviewSets, isReviewGame, numberPlacements, type ReviewGame, type ReviewSetInfo } from '@/lib/api/review'
 import { loadCatalog, invalidateCatalogCache } from '@/lib/api/catalog'
 import { ensureAdminAuth } from '@/lib/firebase/adminAuth'
 import { verifyAdminRequest } from '@/lib/firebase/verifyAdminRequest'
@@ -72,14 +72,28 @@ async function riotArt(publicCode: string | undefined): Promise<string> {
 // lib/api/review.ts says where each one's review is stored.
 // `game` defaults to riftbound.
 
-// GET ?game=pokemon — a game's review, for the Needs Review board (Riftbound's and Lorcana's are
-// also on GET /api/set-registry; Pokémon's and One Piece's have their own docs). Those two also
-// list the sets a card can be placed in.
+// GET ?game=pokemon — a game's review, for the Needs Review board, with every card's review ID
+// (numbered here the first time a sync's cards are read). Games off the registry (Pokémon, One
+// Piece, Yu-Gi-Oh!, the TCGplayer games) also list the sets a card can be placed in.
 export async function GET(request: Request) {
   const game = new URL(request.url).searchParams.get('game')
   if (!isReviewGame(game)) return NextResponse.json({ error: 'game must be a game with Needs Review (lib/api/review.ts REVIEW_GAMES)' }, { status: 400 })
-  const [side, sets] = await Promise.all([loadReviewSide(game), loadReviewSets(game)])
-  return NextResponse.json({ ...side, ...(sets ? { sets } : {}) }, { headers: { 'Cache-Control': 'no-store' } })
+  let [side, sets] = await Promise.all([loadReviewSide(game), loadReviewSets(game)])
+  // Review IDs (YGO-0007-12): a sync's new cards get theirs the first time the review is read —
+  // saved on the latest copy, so they're the same for everyone and never change (lib/api/review.ts)
+  // Best effort: the review still loads (without IDs) if numbering can't be saved right now
+  let numberingError: string | undefined
+  if (numberPlacements(structuredClone(side.placements))) {
+    try {
+      await ensureAdminAuth()
+      await updateReviewSide(game, (s) => { numberPlacements(s.placements) })
+      side = await loadReviewSide(game)
+    } catch (e) {
+      numberingError = (e as Error).message
+      console.error(`Numbering ${game}'s review failed:`, e)
+    }
+  }
+  return NextResponse.json({ ...side, ...(sets ? { sets } : {}), ...(numberingError ? { numberingError } : {}) }, { headers: { 'Cache-Control': 'no-store' } })
 }
 
 export async function POST(request: Request) {

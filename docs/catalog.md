@@ -425,6 +425,12 @@ grouped by Cardex group; it can't make a new set (no registry side). The Needs R
 game at a time from its tabs, each with its waiting count. Not yet: Magic and My Little Pony (their
 cards aren't TCGplayer products, so a placement needs a card id instead of a product id).
 
+**Review IDs** (2026-12-29): every review and card has an ID staff quote to the research agent —
+`YGO-0007` (a game's 7th review, linear, oldest first) and `YGO-0007-12` (its 12th card). Numbered
+by GET /api/set-registry/placements the first time a sync's cards are read, saved on the placement
+(`reviewNo` / `cardNo` / `numberedAt`), never reused (`lib/reviewIds.ts`, `npm run test:review-ids`).
+Looked up with `npm run review -- <ID>`; the research brief is docs/needs-review-research.md.
+
 **MTG** has no registry involvement at all either, exactly like Pokémon (its set list comes live
 from `api.scryfall.com/sets`). It's by far the biggest sync (~102k printings) and runs daily in its
 own GitHub Actions job, `.github/workflows/sync-mtg.yml` (09:00 UTC, `npm run download-cards --

@@ -92,6 +92,9 @@ export async function loadReviewSets(game: ReviewGame): Promise<ReviewSetInfo[] 
   return null
 }
 
+// Review IDs (YGO-0007-12) — lib/reviewIds.ts
+export { REVIEW_PREFIX, reviewId, numberPlacements } from '@/lib/reviewIds'
+
 export function isReviewGame(game: unknown): game is ReviewGame {
   return typeof game === 'string' && (REVIEW_GAMES as string[]).includes(game)
 }
