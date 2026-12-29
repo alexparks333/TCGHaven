@@ -158,7 +158,13 @@ the scorecard). They are stored and shown as TCGplayer's full names — Yu-Gi-Oh
   read by `getYugiohSets()` → `/api/sets?game=yugioh` (10-minute cache). TCGplayer has no set type, so
   `setTypeOf()` assigns one of six groups by regex on the set name, first match wins: Promos & Prizes,
   Tins & Mega Packs, Structure Decks, Starter & Theme Decks, Collections & Special Sets, else Booster
-  Sets (`SET_TYPE_LABELS`). Custom sets made with Admin Catalog's "New Set" live in `registry/main`
+  Sets (`SET_TYPE_LABELS`). A reprint or regional printing ("(25th Anniversary Edition)", "(Worldwide
+  English)", "(2020 Date Reprint)") is typed by the name before its bracket, so it sits with its
+  original. Clean-up 2026-12-29: 58 sets misfiled in Booster Sets (Champion / Sneak Preview packs, "… SE"
+  packs, video-game and book promos, Dark Beginning / Dark Revelation, Advent Calendars, Demo Pack…)
+  named in the rules — Booster Sets 224 → 180. Promo-type sets go through Needs Review; cards already
+  live when their set became a promo count as accepted (`existingIds`). Groups change with the next sync
+  (it rewrites `catalog_meta/yugioh`). Custom sets made with Admin Catalog's "New Set" live in `registry/main`
   `yugioh.sets`. In a set, cards sort by number (numeric), then rarity.
 - **Colour / label:** "Yu-Gi-Oh!", `#5b4a8a` (`lib/types.ts`).
 - **Hand overrides (rule 43):** `rarityOverride` / `setOverride` from Admin Catalog win over the sync

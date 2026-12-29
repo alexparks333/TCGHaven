@@ -39,6 +39,10 @@ interface SetOption {
 // edits go through POST /api/set-registry/placements: Riftbound's and Lorcana's TCGplayer promo
 // cards are all `tcg-` cards; Pokémon's and One Piece's `tcg-` cards also include whole sets and
 // versions built from TCGplayer (synced like any other card), so only the review's carry `fromReview`.
+// Games whose sets live on registry/main and can be tidied in Admin Catalog: Merge into… and the
+// empty-sets notice (lib/api/emptySets.ts EMPTY_SET_GAMES)
+const MERGE_SET_GAMES: Game[] = ['onepiece', 'lorcana', 'riftbound']
+
 function isReviewCard(game: string, card: Pick<CatalogCard, 'id' | 'fromReview'>): boolean {
   if (!card.id.startsWith('tcg-')) return false
   if (game === 'riftbound' || game === 'lorcana') return true
@@ -366,6 +370,12 @@ export function CatalogBrowser() {
   const [sets, setSets] = useState<SetOption[]>([])
   const [activeSet, setActiveSet] = useState<SetOption | null>(null)
   const [cards, setCards] = useState<CatalogCard[]>([])
+  // The category clean-up tools (2026-12-29): registry sets with no cards (lib/api/emptySets.ts), and
+  // Merge into… — every card of the open set moved to another one, as hand overrides the syncs keep
+  const [emptySets, setEmptySets] = useState<string[]>([])
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const [mergeTarget, setMergeTarget] = useState('')
+  const [merging, setMerging] = useState(false)
   // Rarity bubbles above the table (2026-11-24): pick any number to narrow the list; none = every card
   const [rarityPick, setRarityPick] = useState<Set<string>>(new Set())
   // Rarity groups (scripts/lib/rarity-override.mjs): the window, groups added there that no card is in
@@ -726,6 +736,90 @@ export function CatalogBrowser() {
     }
   }
 
+  const canMergeSets = isAdmin && MERGE_SET_GAMES.includes(activeGame)
+  const loadEmptySets = useCallback(() => {
+    if (!canMergeSets) { setEmptySets([]); return }
+    adminFetch(`/api/set-registry/empty?game=${activeGame}`)
+      .then((r) => (r.ok ? r.json() : { sets: [] }))
+      .then((d: { sets?: string[] }) => setEmptySets(d.sets ?? []))
+      .catch(() => setEmptySets([]))
+  }, [canMergeSets, activeGame])
+  useEffect(() => { loadEmptySets() }, [loadEmptySets])
+
+  async function removeEmptySets() {
+    setActionError(null)
+    setActionSuccess(null)
+    if (!window.confirm(`Remove ${emptySets.length} empty set${emptySets.length === 1 ? '' : 's'} from the ${activeGame} set list? None of them holds a card:\n\n${emptySets.join('\n')}`)) return
+    try {
+      const res = await adminFetch('/api/set-registry/empty', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ game: activeGame, setNames: emptySets }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+      setActionSuccess(`Removed ${data.removed.length} empty set${data.removed.length === 1 ? '' : 's'}.`)
+      loadEmptySets()
+      reloadSets(activeSet?.name)
+    } catch (err) {
+      setActionError(`Couldn't remove the empty sets: ${(err as Error).message}`)
+    }
+  }
+
+  // Every card of the open set into another set — each a hand override the syncs keep (setPatch, as
+  // Edit card → Set does); a Needs Review card through its review record. The emptied set then leaves
+  // the list (a custom one stays, for Delete Set). The cards keep their id, name, number and photo.
+  async function mergeSetInto(targetName: string) {
+    const from = activeSet
+    const target = sets.find((s) => s.name === targetName)
+    if (!from || !target || target.name === from.name) return
+    setActionError(null)
+    setActionSuccess(null)
+    setMerging(true)
+    try {
+      const snap = await getDocs(query(collection(db, 'catalog', activeGame, 'cards'), where('setName', '==', from.name)))
+      const all = snap.docs.map((d) => ({ ...(d.data() as Omit<CatalogCard, 'id'>), id: d.id })) as CatalogCard[]
+      if (!window.confirm(`Move all ${all.length} card${all.length === 1 ? '' : 's'} of "${from.name}" into "${target.name}"?\n\nCollectors who logged them will see "${target.name}" as their set. Each card keeps its name, number and photo, and syncs keep the move.`)) return
+      const review = all.filter((c) => isReviewCard(activeGame, c))
+      const plain = all.filter((c) => !isReviewCard(activeGame, c))
+      if (review.length) {
+        const res = await adminFetch('/api/set-registry/placements', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ game: activeGame, changes: review.map((c) => ({ productId: Number(c.id.slice(4)), setName: target.name })) }),
+        })
+        if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `Moving the Needs Review cards failed (${res.status})`)
+      }
+      // One Piece: only the set name (a card's own `set` is its printed code prefix, kept as it is)
+      const to = activeGame === 'riftbound' ? { setName: target.name, setCode: target.code }
+        : activeGame === 'onepiece' ? { setName: target.name }
+        : { setName: target.name, ...(target.code ? { set: target.code } : {}) }
+      for (let i = 0; i < plain.length; i += 450) {
+        const batch = writeBatch(db)
+        for (const c of plain.slice(i, i + 450)) {
+          const fix = setPatch(c, to)
+          batch.update(doc(db, 'catalog', activeGame, 'cards', c.id), { ...fix, setOverride: fix.setOverride ?? deleteField(), setAuto: fix.setAuto ?? deleteField(), updatedAt: serverTimestamp() })
+        }
+        await batch.commit()
+      }
+      await refreshCatalogCaches(activeGame)
+      let removed = false
+      if (!from.isCustom) {
+        const res = await adminFetch('/api/set-registry/empty', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ game: activeGame, setNames: [from.name] }),
+        })
+        removed = res.ok && ((await res.json().catch(() => ({}))).removed ?? []).includes(from.name)
+      }
+      setMergeOpen(false)
+      setActionSuccess(`Moved ${all.length} card${all.length === 1 ? '' : 's'} from "${from.name}" into "${target.name}".${removed ? ` "${from.name}" is gone from the set list.` : from.isCustom ? ` "${from.name}" is empty now — Delete Set removes it.` : ''}`)
+      reloadSets(target.name)
+      loadEmptySets()
+    } catch (err) {
+      setActionError(`Merge failed: ${(err as Error).message}`)
+    } finally {
+      setMerging(false)
+    }
+  }
+
   function jumpToRow(id: string | undefined) {
     if (!id) return false
     const row = rowRefs.current.get(id)
@@ -960,7 +1054,51 @@ export function CatalogBrowser() {
             Delete Set
           </button>
         )}
+        {canMergeSets && activeSet && (
+          <button
+            onClick={() => { setMergeTarget(''); setMergeOpen((v) => !v) }}
+            disabled={merging}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-50"
+            title="Move every card of this set into another set (a duplicate spelling, a junk set) — syncs keep the move"
+          >
+            <Layers size={14} /> Merge into…
+          </button>
+        )}
       </div>
+
+      {canMergeSets && mergeOpen && activeSet && (
+        <div className="flex flex-wrap items-center gap-2 text-xs bg-slate-900/50 border border-slate-800 rounded-lg px-3 py-2 mb-4">
+          <span className="text-slate-400">Move every card of <span className="text-ink font-semibold">{activeSet.name}</span> into</span>
+          <select
+            value={mergeTarget}
+            onChange={(e) => setMergeTarget(e.target.value)}
+            className="bg-slate-950 border border-slate-800 rounded px-1.5 py-1 text-slate-300 max-w-[22rem]"
+          >
+            <option value="">Pick a set…</option>
+            {sets.filter((s) => s.name !== activeSet.name).map((s) => (
+              <option key={s.name} value={s.name}>{s.name}{s.code ? ` [${s.code}]` : ''}{s.cardCount != null ? ` · ${s.cardCount}` : ''}</option>
+            ))}
+          </select>
+          <button
+            disabled={!mergeTarget || merging}
+            onClick={() => mergeSetInto(mergeTarget)}
+            className="px-3 py-1.5 rounded-lg font-semibold bg-violet-600 text-white disabled:opacity-50 flex items-center gap-1.5"
+          >
+            {merging && <Loader2 size={12} className="animate-spin" />} Merge
+          </button>
+          <button onClick={() => setMergeOpen(false)} className="px-2 py-1.5 rounded-lg text-slate-400 hover:text-ink">Cancel</button>
+        </div>
+      )}
+
+      {canMergeSets && emptySets.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs bg-amber-100/30 border border-amber-200/60 rounded-lg px-3 py-2 mb-4 text-amber-800">
+          <AlertCircle size={14} className="shrink-0" />
+          <span title={emptySets.join('\n')}>
+            {emptySets.length} set{emptySets.length === 1 ? '' : 's'} in the list hold{emptySets.length === 1 ? 's' : ''} no cards (not shown in the set picker): {emptySets.slice(0, 3).join(' · ')}{emptySets.length > 3 ? ` · +${emptySets.length - 3} more` : ''}
+          </span>
+          <button onClick={removeEmptySets} className="ml-auto px-2.5 py-1 rounded-lg font-semibold bg-amber-600/90 text-white hover:bg-amber-600">Remove</button>
+        </div>
+      )}
 
       {actionError && (
         <div className="flex items-start gap-2 text-red-600 text-xs bg-red-100/30 border border-red-200/50 rounded-lg px-3 py-2 mb-4">

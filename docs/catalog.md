@@ -431,6 +431,13 @@ by GET /api/set-registry/placements the first time a sync's cards are read, save
 (`reviewNo` / `cardNo` / `numberedAt`), never reused (`lib/reviewIds.ts`, `npm run test:review-ids`).
 Looked up with `npm run review -- <ID>`; the research brief is docs/needs-review-research.md.
 
+**Set clean-up tools** (Admin Catalog, One Piece / Lorcana / Riftbound — 2026-12-29): **Merge into…**
+moves every card of the open set into another set — each a hand override the syncs keep (`setPatch`,
+rule 43; a Needs Review card through its review record) — then removes the emptied set from the
+registry. An amber notice lists **empty sets** (registry sets with no card under their name, hidden
+ones included — they're also left out of the set picker) with a Remove button; each is re-checked
+against Firestore before it goes (`lib/api/emptySets.ts`, `GET/POST /api/set-registry/empty`).
+
 **MTG** has no registry involvement at all either, exactly like Pokémon (its set list comes live
 from `api.scryfall.com/sets`). It's by far the biggest sync (~102k printings) and runs daily in its
 own GitHub Actions job, `.github/workflows/sync-mtg.yml` (09:00 UTC, `npm run download-cards --

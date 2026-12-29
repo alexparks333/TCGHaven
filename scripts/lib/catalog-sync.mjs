@@ -1234,7 +1234,10 @@ export async function downloadLorcana() {
 // The first run records every promo already in the catalog as accepted, in one review that's
 // filed as completed, so switching this on doesn't drop hundreds of known cards on staff.
 // `setIdByName` (Pokémon): a card's `set` is its set's id, so a card staff moved follows to that id.
-async function reviewTcgplayerPromos(game, promoById, groups, { setIdByName = null } = {}) {
+// `existingIds` (Yu-Gi-Oh!, the TCGplayer games): cards already in the catalog before this run. One of
+// them with no review entry is accepted as it is, like the first run's backlog — it was live before it
+// counted as a promo (its set's type changed: a Cardex group fix, 2026-12-29), so it isn't new.
+async function reviewTcgplayerPromos(game, promoById, groups, { setIdByName = null, existingIds = null } = {}) {
   const strip = (card) => { delete card._groupId; return card }
   const own = REVIEW_DOCS[game]
   let side
@@ -1265,9 +1268,9 @@ async function reviewTcgplayerPromos(game, promoById, groups, { setIdByName = nu
   for (const card of promoById.values()) {
     const productId = card.id.replace(/^tcg-/, '')
     let p = byProduct.get(productId)
-    if (!p && own && (firstRun || baseline.has(productId))) {
-      // Accepted as found (first run's backlog) — kept where the sync placed it
-      if (firstRun) { newBaseline.push(Number(productId)); changed = true }
+    if (!p && own && (firstRun || baseline.has(productId) || existingIds?.has(card.id))) {
+      // Accepted as found (first run's backlog, or live before it counted as a promo) — kept where the sync placed it
+      if (!baseline.has(productId)) { newBaseline.push(Number(productId)); changed = true }
       cards.push(strip(card))
       continue
     }
@@ -1310,7 +1313,7 @@ async function reviewTcgplayerPromos(game, promoById, groups, { setIdByName = nu
       await savePlacementsOnLatest(game, {
         added, reoffered,
         completed: firstRun && !own ? { at: nowIso, completedAt: nowIso } : null,
-        baseline: own && firstRun ? newBaseline : null,
+        baseline: own && newBaseline.length ? newBaseline : null,
       })
     } catch (err) {
       console.warn(`   ⚠️  Couldn't save ${game} promo review to the registry: ${err.message}`)
@@ -2533,7 +2536,7 @@ async function reviewPromoSets(game, plan, setTypeOf) {
   const promoById = new Map()
   for (const card of plan.cards) if (promoGroups.has(card.tcgGroupId)) promoById.set(card.id, { ...card, _groupId: card.tcgGroupId })
   const groupNames = plan.tcg.groups.map((g) => ({ groupId: g.groupId, setName: String(g.name ?? '').trim() }))
-  const review = await reviewTcgplayerPromos(game, promoById, groupNames)
+  const review = await reviewTcgplayerPromos(game, promoById, groupNames, { existingIds: new Set(plan.existing.keys()) })
   const reviewed = new Map(review.cards.map((c) => [c.id, c]))
   const cards = plan.cards.filter((c) => !promoById.has(c.id) || reviewed.has(c.id)).map((c) => reviewed.get(c.id) ?? c)
   return { cards, hideIds: review.hideIds, unhideIds: review.unhideIds, newPlacements: review.newPlacements }

@@ -109,15 +109,22 @@ export function pricesOf(rows) {
  * Which Cardex group a set belongs to, from its name — TCGplayer has no set type for Yu-Gi-Oh!.
  * Checked in order: the first rule that matches wins.
  */
+// Cleaned up 2026-12-29 (the Owner: too many sets misfiled): anything unmatched falls to Booster Sets,
+// so the promos, game / book promos and reprint collections that landed there are named here — Champion
+// and Sneak Preview packs, the "… SE" packs, the video-game and book promos, one-card oddities.
 const SET_TYPE_RULES = [
-  ['promo', /promo|prize|championship|tournament|winner'?s pack|thank you pack|\bots\b|hobby league|duelist league|sneak peek|participation|judge|magazine|video game|mattel|valuable book|redemption|world duel carnival|shonen jump|event pack/i],
-  ['tin', /\btins?\b|mega-tin|mega pack/i],
+  ['promo', /promo|prize|championship|tournament|winner'?s pack|thank you pack|\bots\b|hobby league|duelist league|sneak peek|participation|judge|magazine|video game|mattel|valuable book|redemption|world duel carnival|shonen jump|event pack|champion pack|sneak preview|\sSE$|special editon$|duelist of the roses|eternal duelist soul|reshef of destruction|power of chaos|duel master'?s guide|\bps2\b|nintendo ds|\bxbox\b|forbidden legacy|stairway to the destined duel|falsebound kingdom|duel monsters international|movie exclusive pack|twilight edition|ultimate edition 2|samurai assault|x-saber power-up|light and darkness power pack/i],
+  ['tin', /\btins?\b|mega-tin|mega-? ?pack/i],
   ['structure', /structure deck/i],
-  ['starter', /starter|2-player|demo deck|deck: |decks:|\bdecks?\b(?! of)/i],
-  ['special', /duelist pack|collection|legendary|battle pack|hidden arsenal|duel terminal|gold|premium|rarity|retro pack|turbo pack|astral pack|dark legends|maximum|anniversary|special edition|value box|box set|collector'?s box|movie pack|duel devastator|history|chronicles|savage strike|reprint/i],
+  ['starter', /starter|2-player|demo deck|demo pack|beginner'?s pack|deck: |decks:|\bdecks?\b(?! of)/i],
+  ['special', /duelist pack|collection|legendary|battle pack|hidden arsenal|duel terminal|gold|premium|rarity|retro pack|turbo pack|astral pack|dark legends|maximum|anniversary|special edition|value box|box set|collector'?s box|movie pack|duel devastator|history|chronicles|savage strike|reprint|advent calendar|dark beginning|dark revelation|deluxe edition|advanced edition/i],
 ]
+// A reprint or regional printing of a set sits with its original: "Metal Raiders (25th Anniversary
+// Edition)", "(Worldwide English)", "(2020 Date Reprint)" are typed by the name before the bracket.
+const EDITION_SUFFIX = /\s*\((?:25th Anniversary Edition|Worldwide English|2020(?: Date)? Reprint)\)\s*$/i
 export function setTypeOf(groupName) {
-  for (const [type, re] of SET_TYPE_RULES) if (re.test(groupName)) return type
+  const name = String(groupName ?? '').replace(EDITION_SUFFIX, '')
+  for (const [type, re] of SET_TYPE_RULES) if (re.test(name)) return type
   return 'booster'
 }
 
