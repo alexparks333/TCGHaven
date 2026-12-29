@@ -26,7 +26,9 @@ export async function POST(request: Request) {
   if (!isEmptySetGame(body?.game) || !names?.length) {
     return NextResponse.json({ error: 'Expected { game: "onepiece"|"lorcana"|"riftbound", setNames: string[] }' }, { status: 400 })
   }
-  await ensureAdminAuth()
+  try { await ensureAdminAuth() } catch (e) {
+    return NextResponse.json({ error: `Nothing was removed — this server couldn't sign in to the database (${(e as Error).message}).` }, { status: 503 })
+  }
   const removed = await removeEmptyRegistrySets(body.game, names)
   invalidateSetsCache(body.game)
   return NextResponse.json({ ok: true, removed })

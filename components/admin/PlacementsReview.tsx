@@ -314,8 +314,8 @@ export function PlacementsReview({ game = 'riftbound' }: { game?: ReviewGame }) 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ game, changes }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+      const data = await res.json().catch(() => ({ error: `The server didn't answer properly (HTTP ${res.status}) — nothing was saved.` }))
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status} — nothing was saved.`)
       setRegistry((r) => (r ? { ...r, placements: data.placements } : r))
       if (isUndo) setUndo(null)
       else {
@@ -427,8 +427,8 @@ export function PlacementsReview({ game = 'riftbound' }: { game?: ReviewGame }) 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(complete ? { game, completeReview: at } : { game, reopenReview: at }),
       })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+      const data = await res.json().catch(() => ({ error: `The server didn't answer properly (HTTP ${res.status}) — nothing was saved.` }))
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status} — nothing was saved.`)
       setRegistry((r) => (r ? { ...r, placements: data.placements, completedReviews: data.completedReviews } : r))
       return true
     } catch (err) {
@@ -447,7 +447,7 @@ export function PlacementsReview({ game = 'riftbound' }: { game?: ReviewGame }) 
           <h2 className="text-lg font-bold text-ink">New {GAME_LABEL[game]} promos found by syncs</h2>
         </div>
         <p className="text-slate-400 text-sm mb-4">Only odd cards come here — promos and other TCGplayer-only products (new regular sets arrive on their own). Open a sync to accept, ignore or deny its cards, then complete it.</p>
-        {error && !openBatch && <div className="text-xs text-red-600 mb-3">{error}</div>}
+        {error && !openBatch && <div className="mb-3 rounded-xl border border-red-300 bg-red-100/60 px-3 py-2 text-sm font-medium text-red-800">{error}</div>}
         {activeBatches.length === 0 ? (
           <div className="text-sm text-slate-400 py-4">All caught up — every sync review is complete.</div>
         ) : (
@@ -767,7 +767,12 @@ function ReviewBoard({
             </div>
           </div>
         </div>
-        {error && <div className="px-4 md:px-8 pb-2 text-xs text-red-600">{error}</div>}
+        {error && (
+          // A failed save puts the cards back as they were — said loudly, or it looks like decisions don't stick
+          <div className="mx-4 md:mx-8 mb-2 flex items-start gap-2 rounded-xl border border-red-300 bg-red-100/60 px-3 py-2 text-sm font-medium text-red-800">
+            <X size={16} className="shrink-0 mt-0.5" /> <span>{error}</span>
+          </div>
+        )}
       </div>
 
       <div className="flex flex-col lg:flex-row">

@@ -109,7 +109,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Expected { changes: [{ productId: number, setName?, reviewed?, denied?, displayName? }] }' }, { status: 400 })
   }
 
-  await ensureAdminAuth()
+  // This server signs in as the sync account to write (ADMIN_EMAIL / ADMIN_PASSWORD). If it can't —
+  // e.g. a dev server whose .env.local has old credentials — say so plainly: nothing is saved
+  try { await ensureAdminAuth() } catch (e) { return signInFailed(e) }
   type SetInfo = ReviewSetInfo
   // Sets kept off the registry (Pokémon, One Piece, Yu-Gi-Oh!, the TCGplayer engine's games) — read before the transaction (it must not fetch)
   const ownSets = (await loadReviewSets(game)) ?? undefined
@@ -242,4 +244,11 @@ export async function POST(request: Request) {
   if (changedCards > 0) invalidateCatalogCache(game)
 
   return NextResponse.json({ ok: true, placements, completedReviews: completed, changedCards, images })
+}
+
+function signInFailed(e: unknown) {
+  console.error('Needs Review: this server could not sign in to save:', e)
+  return NextResponse.json({
+    error: `Nothing was saved — this server couldn't sign in to the database (${(e as Error).message}). On a dev server, check ADMIN_EMAIL / ADMIN_PASSWORD in .env.local; the live site is unaffected.`,
+  }, { status: 503 })
 }
