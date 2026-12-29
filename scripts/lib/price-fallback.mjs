@@ -20,6 +20,7 @@
 // Pure apart from the injected loadCache/saveCache/fetchImpl, so it's testable without Firestore.
 
 import { normSetName } from './text-norm.mjs'
+import { tcgRowPrice } from './tcgplayer-price.mjs'
 
 export const FALLBACK_REFRESH_MS = 24 * 60 * 60 * 1000
 // Backup source data older than this is ignored — a months-old price is worse than none.
@@ -63,7 +64,8 @@ export function fromTcgplayerBlock(prices) {
   const p = (k) => {
     const v = prices[k]
     if (!v || typeof v !== 'object') return 0
-    return pos(v.market) || pos(v.marketPrice) || pos(v.mid) || pos(v.midPrice)
+    // Market, else the listings' middle when they agree (tcgplayer-price.mjs)
+    return tcgRowPrice(v)
   }
   const normal = p('normal') || p('1stEditionNormal') || p('unlimited') || p('1stEdition')
   const holo = p('holofoil') || p('1stEditionHolofoil') || p('unlimitedHolofoil')

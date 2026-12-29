@@ -284,12 +284,105 @@ export function gradedPriceKey(company, grade, tier) {
   return `g${Math.floor(n)}`
 }
 
-/** The graded price for this slab from a card's graded block, or 0 when there isn't one */
+/** The graded price for this slab from a card's graded block, or 0 when there isn't one (or when
+ *  PriceCharting's price for that grade isn't believable — untrustedGrades) */
 export function gradedPriceFor(prices, { company, grade, tier } = {}) {
   if (!prices) return 0
   const key = gradedPriceKey(company, grade, tier)
-  const p = key ? Number(prices[key]) : 0
+  if (!key || untrustedGrades(prices).has(key)) return 0
+  const p = Number(prices[key])
   return Number.isFinite(p) && p > 0 ? p : 0
+}
+
+// ── Grade prices that can't be right (2026-12-29) ──────────────────────────────────────────────
+// PriceCharting prices a grade from its few sales and fills the grades above from it. One odd sale
+// (a different version, a mislisting) then shows up as a cliff: Black & White Oshawott at $16.50
+// in grade 7 and $820.28 in grade 8; Diamond & Pearl Munchlax $59.04 → $2,364.60 at grade 9, with
+// 9.5 and every 10 built on it; Riftbound Teemo $12.79 → $810. A grade that costs more than 15× the
+// grade below it — 50× for 9 → 9.5, where vintage Magic's BGS 9.5s really do jump (Unlimited Birds of
+// Paradise $405 → $12,101) — is a cliff when it's also over $150. That grade and every one above it,
+// the 10s included, aren't believed: those slabs show the raw price ("Raw est."), the same as a
+// grade PriceCharting has no sales for. 309 price ladders on 2026-12-29 (Pokémon 246, Japanese 47,
+// Magic 13, Riftbound 3). The PSA 10 premium over 9.5 is real and never counted as a cliff.
+export const GRADE_LADDER = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g95']
+const CLIFF = 15, CLIFF_95 = 50, CLIFF_MIN = 150
+
+/** The grade keys of one price block not to believe (a Set; empty when the ladder is sound) */
+export function untrustedGrades(prices) {
+  const out = new Set()
+  if (!prices) return out
+  let last = 0, from = -1
+  for (let i = 0; i < GRADE_LADDER.length; i++) {
+    const v = Number(prices[GRADE_LADDER[i]])
+    if (!(v > 0)) continue
+    if (last > 0 && v > CLIFF_MIN && v > last * (GRADE_LADDER[i] === 'g95' ? CLIFF_95 : CLIFF)) { from = i; break }
+    last = v
+  }
+  if (from < 0) return out
+  for (const k of GRADE_LADDER.slice(from)) if (k in prices) out.add(k)
+  for (const k of Object.keys(prices)) if (!GRADE_LADDER.includes(k)) out.add(k)   // the 10s
+  return out
+}
+
+// ── A slab worth a fraction of the raw card is another card's price (2026-12-29) ─────────────────
+// PriceCharting's row for a TCGplayer id is sometimes a different printing than the card: Magic's
+// serialized / special-foil printings get the plain card's slabs (Ravnica Remastered Sacred Foundry
+// 409z, $1,374.99 raw, PSA 10 $66), Riftbound metal cards the paper card's (Sivir, Prize Wall,
+// $1,499.98 raw, PSA 10 $0.99). When even the best slab price (PSA/BGS/CGC/SGC 10, 9.5, 9) is under
+// 40% of the raw price of the printing that row stands for, and that raw price is $20 or more, the
+// row isn't this card's: it's left out, so its slabs show the raw price ("Raw est."). Staff links
+// (via 'staff') are never second-guessed. 78 rows on 2026-12-29 (Magic 52, Japanese 14, Pokémon 9,
+// Riftbound 3).
+const TOP_GRADES = ['psa10', 'bgs10', 'cgc10', 'sgc10', 'g95', 'g9']
+const MISMATCH_RATIO = 0.4, MISMATCH_MIN_RAW = 20
+
+/** The raw (TCGplayer) price of the printing a PriceCharting row stands for: '' = the card itself
+ *  (its ordinary printing: Normal, else Holo; else its only price), or a version ('foil', 'reverse',
+ *  '1st' …) */
+export function printingRawPrice(card, variant = '') {
+  const vp = card?.variantPrices ?? {}
+  const pos = (n) => (Number(n) > 0 ? Number(n) : 0)
+  if (variant === 'foil') return pos(card?.marketPriceFoil)
+  if (variant === 'reverse') return pos(vp['unlimited:reverse'])
+  if (variant === '1st' || variant === 'shadowless' || variant === 'limited') return Math.max(pos(vp[`${variant}:holofoil`]), pos(vp[`${variant}:normal`]))
+  if (variant) return 0
+  if (pos(vp['unlimited:normal']) || pos(vp['unlimited:holofoil'])) return Math.max(pos(vp['unlimited:normal']), pos(vp['unlimited:holofoil']))
+  return pos(card?.marketPrice) || pos(card?.marketPriceFoil)
+}
+
+/** Whether a row's slab prices are too far under the raw card to be this card's */
+export function slabsBelowRaw(prices, raw) {
+  if (!(raw >= MISMATCH_MIN_RAW) || !prices) return false
+  const bad = untrustedGrades(prices)
+  const top = Math.max(0, ...TOP_GRADES.filter((k) => !bad.has(k)).map((k) => Number(prices[k]) || 0))
+  return top > 0 && top < raw * MISMATCH_RATIO
+}
+
+/** Entries without the rows that aren't the card (slabsBelowRaw) → { entries, dropped } — an entry
+ *  whose card row goes keeps its versions (p: {}); one left with nothing goes. */
+export function dropMismatchedRows(entries, cards) {
+  const byId = new Map((cards ?? []).map((c) => [c.id, c]))
+  const dropped = []
+  const out = []
+  for (const e of entries) {
+    const card = byId.get(e.id)
+    if (!card || e.via === 'staff') { out.push(e); continue }
+    let p = e.p ?? {}
+    if (Object.keys(p).length && slabsBelowRaw(p, printingRawPrice(card, ''))) { dropped.push({ id: e.id, variant: '', raw: printingRawPrice(card, '') }); p = {} }
+    let v = e.v
+    if (v) {
+      v = Object.fromEntries(Object.entries(v).filter(([k, x]) => {
+        const bad = slabsBelowRaw(x?.p, printingRawPrice(card, k))
+        if (bad) dropped.push({ id: e.id, variant: k, raw: printingRawPrice(card, k) })
+        return !bad
+      }))
+      if (!Object.keys(v).length) v = undefined
+    }
+    if (!Object.keys(p).length && !v) continue
+    const { v: _old, ...rest } = e
+    out.push({ ...rest, p, ...(v && { v }) })
+  }
+  return { entries: out, dropped }
 }
 
 // ── Graded links: PriceCharting cards that didn't link by TCGplayer id (2026-11-21) ───────────

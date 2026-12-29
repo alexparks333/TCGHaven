@@ -30,6 +30,7 @@
 // Pure functions only — catalog-sync.mjs's downloadOnePiece() fetches and writes;
 // scripts/onepiece-source-report.mjs runs the same build read-only.
 
+import { tcgRowPrice } from './tcgplayer-price.mjs'
 import { cleanJpName, jpImageUrl } from './pokemon-jp.mjs'
 
 export const CARD_CODE = /^[A-Z0-9]+-\d+$/
@@ -86,9 +87,9 @@ export function productOf(rows) {
   for (const r of rows) {
     const sub = String(r.subTypeName ?? '').trim()
     if (finishes.some((f) => f.sub === sub)) continue
-    // Market, else mid — never the low listing (one lowball listing isn't the card's price; same
-    // rule as the other TCGplayer engines)
-    const p = parseFloat(r.marketPrice) || parseFloat(r.midPrice) || 0
+    // Market, else the listings' middle when they agree — never the low listing itself (one
+    // lowball listing isn't the card's price): tcgplayer-price.mjs, the rule every engine shares
+    const p = tcgRowPrice(r)
     finishes.push({ sub, price: Math.round(p * 100) / 100 })
   }
   finishes.sort((x, y) => Number(/foil/i.test(x.sub)) - Number(/foil/i.test(y.sub)))

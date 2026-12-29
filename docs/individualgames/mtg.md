@@ -36,6 +36,11 @@ tail of promos. Since *Murders at Karlov Manor* (February 2024) the main booster
 Printed in about ten languages; Scryfall's `default_cards` file gives each printing once, in English
 where an English version exists. **We cover paper English printings only** (plus the odd
 foreign-only printing Scryfall lists in `default_cards`). Arena / MTGO digital cards are left out.
+A non-English printing that shares an English printing's set and collector number isn't a card of its
+own (`dropForeignTwins()`, `mtg-printings.mjs`): Scryfall once listed the Japanese copies of Japan
+Showcase cards that way, and 80 sat in the catalog unpriced beside their English twins (Foundations,
+Teenage Mutant Ninja Turtles, Aetherdrift, Edge of Eternities, Reality Fracture, Lorwyn Eclipsed) until
+they were merged into them on 2026-12-29.
 
 Scryfall (scryfall.com) is an independent, free fan database — the de-facto Magic reference. It is not
 Wizards and not TCGplayer, but it carries TCGplayer product ids and prices on every card.

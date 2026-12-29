@@ -42,7 +42,7 @@ loadEnvLocal()
 // After the env is loaded: catalog-sync.mjs initialises Firebase when imported
 const { ensureSignedIn, getCatalogDb } = await import('./lib/catalog-sync.mjs')
 const { readCompressedSnapshot } = await import('./lib/snapshot-codec.mjs')
-const { parsePcCsv, pickByTcgId, matchCatalog, applyManualLinks, suggestLinks, backupMatch, validateBackup, backupAllowed, ungradedPrices } = await import('./lib/pricecharting.mjs')
+const { parsePcCsv, pickByTcgId, matchCatalog, applyManualLinks, suggestLinks, backupMatch, validateBackup, backupAllowed, ungradedPrices, dropMismatchedRows } = await import('./lib/pricecharting.mjs')
 const { wantsPriceChartingPrice } = await import('./lib/stagnant.mjs')
 const { matchPriceCharting } = await import('./lib/kayou-mlp.mjs')
 const { buildGradedHistory, GRADED_HISTORY_COLLECTION } = await import('./lib/graded-history.mjs')
@@ -221,7 +221,10 @@ async function main() {
   for (const key of Object.keys(slimCards)) {
     try {
       const { withProductId, sharedProductIds } = matchedBy[key]
-      const entries = applyManualLinks([...matchedBy[key].entries, ...(backupBy[key] ?? [])], rows, linksBy[key].links, linksBy[key].blocked)
+      // Rows whose slabs are a fraction of the raw card are another printing's (pricecharting.mjs
+      // dropMismatchedRows) — left out, so those slabs show the raw price; staff links stay
+      const { entries, dropped } = dropMismatchedRows(applyManualLinks([...matchedBy[key].entries, ...(backupBy[key] ?? [])], rows, linksBy[key].links, linksBy[key].blocked), slimCards[key])
+      if (dropped.length) console.log(`   ${key}: ${dropped.length} PriceCharting row(s) left out — slabs far under the raw card (another printing's prices)`)
       // Stagnant cards' raw price from PriceCharting's ungraded price — the catalog sync applies it
       // (stagnant.mjs livePriceFromPriceCharting). docs/catalog.md "Stagnant prices".
       // Kayou My Little Pony: its PriceCharting rows have no TCGplayer id, so its own matcher pairs them

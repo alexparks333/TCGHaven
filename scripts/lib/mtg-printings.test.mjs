@@ -1,7 +1,7 @@
 // Offline tests for mtg-printings.mjs — `npm run test:mtg-printings`. Cards are real Scryfall
 // cards trimmed to the fields the sync reads.
 import assert from 'node:assert/strict'
-import { mtgPrintingFields, specialFoilOf, matchSpecialFoils } from './mtg-printings.mjs'
+import { mtgPrintingFields, specialFoilOf, matchSpecialFoils, dropForeignTwins } from './mtg-printings.mjs'
 
 // ── An ordinary printing: the classic pair only, nothing new stored ──
 {
@@ -51,6 +51,19 @@ import { mtgPrintingFields, specialFoilOf, matchSpecialFoils } from './mtg-print
   assert.equal(f.foilLabel, 'Ripple Foil')
   assert.deepEqual(f.variantPrices, { 'unlimited:normal': 0.76, 'unlimited:foil': 2.87 })
   assert.equal(f.tcgProductId, 553532, 'the card keeps its own TCGplayer product')
+}
+
+// ── Foreign-language twins: Foundations #438 Doubling Season (English $812.44, Japanese unpriced) ──
+{
+  const cards = [
+    { id: 'en438', set: 'fdn', number: '438', lang: 'en' },
+    { id: 'ja438', set: 'fdn', number: '438', lang: 'ja' },
+    { id: 'ja-only', set: 'p4ed', number: '12', lang: 'ja' },   // a foreign-only printing stays
+    { id: 'noLang', set: 'fdn', number: '1' },                  // no lang = English
+  ]
+  assert.deepEqual(dropForeignTwins(cards).map((c) => c.id), ['en438', 'ja-only', 'noLang'])
+  const byId = new Map([['a', 'en'], ['b', 'ja']])
+  assert.deepEqual(dropForeignTwins([{ id: 'a', set: 's', number: '1' }, { id: 'b', set: 's', number: '1' }], (c) => byId.get(c.id)).map((c) => c.id), ['a'])
 }
 
 console.log('mtg-printings: all tests passed')

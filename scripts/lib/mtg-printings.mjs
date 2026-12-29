@@ -116,3 +116,20 @@ export async function matchSpecialFoils(cards, groups, productsOf) {
   }
   return out
 }
+
+// ── Foreign-language twins (2026-12-29) ─────────────────────────────────────────────────────────
+// Scryfall's default_cards gives a printing in English where one exists, plus "foreign-only"
+// printings — and it counts the Japanese-language copies of Japan Showcase / booster-fun treatments
+// (Foundations' fracture-foil Doubling Season #438, Teenage Mutant Ninja Turtles, Aetherdrift, Edge
+// of Eternities …) as their own printings under the SAME set and collector number as the English
+// one. TCGplayer lists only the one product (its id is on the English card), so the Japanese twin
+// sat in the catalog as a second, never-priced copy of the card — 80 of them on 2026-12-29. A
+// non-English printing whose set and number an English printing already has isn't a card of its own.
+/** Cards without the non-English printings an English printing shares a set + number with.
+ *  `langOf(card)` → the card's Scryfall `lang` ('en', 'ja' …; missing = English). */
+export function dropForeignTwins(cards, langOf = (c) => c.lang) {
+  const isEn = (c) => (langOf(c) ?? 'en') === 'en'
+  const english = new Set(cards.filter(isEn).map((c) => `${c.set}|${c.number}`))
+  return cards.filter((c) => isEn(c) || !english.has(`${c.set}|${c.number}`))
+}
+

@@ -148,6 +148,8 @@ count (SV4a: 293 of 484, M2a: 373 of 486, Start Deck 100: 517).
 
 **Ghost Normals (2026-12-29).** TCGplayer prices a "Normal" beside the Holo on 65 holo-only cards (Rare Holo, ex …) — holos sellers filed as Normal; almost all FireRed & LeafGreen (20), Emerald (19), Deoxys (14), Team Rocket Returns (11). `lib/printings.ts` `ghostPrintings()` hides that printing from Add Card, search and the scanner (`hiddenPrintings`); the catalog keeps its price, so a copy already saved as Normal keeps it and still sees its chip when edited. A holo-only card priced *only* as Normal (metal / jumbo cards, "(Non-Holo)" products, Evolutions' secret rares, World Championship Decks — 259) is left alone.
 
+**Prices that can't be right (2026-12-29).** A printing priced only from the middle of listings far apart (no sales; a $90 and a $69,420 listing) is unpriced, and the card doesn't keep that price as its last one — `tcgplayer-price.mjs`, docs/search-prices-cardex.md "Reading a TCGplayer row" (22 English, 91 Japanese prices). English 1st Edition / Shadowless prices under 75% of Unlimited (and $5+ below) are old, thin sales and unpriced too (Base Set 1st Edition Charizard $500, Neo Discovery 1st Edition Espeon $175, Team Rocket 1st Edition Dark Charizard $265.83). Japanese: 39 duplicate TCGplayer listings (the smI Flareon/Vaporeon/Jolteon-GX starter sets, Pokémon VS Janine's Arbok — same page, no photo, no price) were merged into the listing with the photo.
+
 Inventory copies save `edition` / `finish`. `cardIdentityKey()` keeps a non-Unlimited edition and a
 Reverse Holo as their own Inventory rows. Cardex ownership ignores edition.
 

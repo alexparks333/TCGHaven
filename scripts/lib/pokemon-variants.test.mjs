@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import {
   classifySubtype, newPriceEntry, addPriceRow, legacyFields, variantPrice, editionsOf, finishesOf,
-  defaultEdition, defaultFinish, historyNeedsVariants,
+  defaultEdition, defaultFinish, historyNeedsVariants, keepLastPrices, DISTRUSTED_PRICE,
 } from './pokemon-variants.mjs'
 import { priceTuple, tupleToFields } from './price-history.mjs'
 
@@ -156,6 +156,71 @@ assert.equal(build([]).marketPrice, 0)
   assert.equal(defaultEdition(f.variantPrices), 'unlimited', 'default stays a priced printing')
   assert.equal(variantPrice(f.variantPrices, { edition: '1st', finish: 'holofoil' }), 0)
   assert.equal('unpricedPrintings' in build([{ name: 'Pidgey', subTypeName: 'Normal', marketPrice: '0.2' }]), false, 'absent when none')
+}
+
+// ── A middle of listings far apart is no price (tcgplayer-price.mjs, 2026-12-29) ──────────────
+{
+  // Japanese Cosmog SM-P: no sales, listings $90 … $69,420.67 → was priced $34,755.34
+  const cosmog = build([{ name: 'Cosmog', subTypeName: 'Normal', marketPrice: '', lowPrice: '90', midPrice: '34755.34', highPrice: '69420.67' }], { ownProduct: true })
+  assert.equal(cosmog.marketPrice, 0)
+  assert.deepEqual(cosmog.variantPrices, {})
+  assert.deepEqual(cosmog.unpricedPrintings, ['unlimited:normal'], 'shown as "no price", not hidden')
+  assert.equal(cosmog[DISTRUSTED_PRICE], true)
+  // …and the price it had yesterday (made from those listings) doesn't stay
+  const old = { marketPrice: 34755.34, marketPriceFoil: 0, lowPriceNM: 90, lowPriceNMFoil: 0, variantPrices: { 'unlimited:normal': 34755.34 } }
+  assert.equal(keepLastPrices(cosmog, old).marketPrice, 0)
+  // A product with nothing in its rows still keeps its last price (unchanged)
+  const empty = build([{ name: 'Pikachu', subTypeName: 'Normal', marketPrice: '', lowPrice: '' }], { ownProduct: true })
+  assert.equal(empty[DISTRUSTED_PRICE], undefined)
+  assert.equal(keepLastPrices(empty, old).marketPrice, 34755.34)
+  // Listings that agree: the middle still stands in (a lone $850 listing; $0.19–$0.45)
+  assert.equal(build([{ name: 'X', subTypeName: 'Holofoil', marketPrice: '', lowPrice: '850', midPrice: '850', highPrice: '850' }]).marketPriceFoil, 850)
+  assert.equal(build([{ name: 'X', subTypeName: 'Normal', marketPrice: '', lowPrice: '0.19', midPrice: '0.32', highPrice: '0.45' }]).marketPrice, 0.32)
+  // A market price is always the price, however the listings look
+  assert.equal(build([{ name: 'X', subTypeName: 'Normal', marketPrice: '5.46', lowPrice: '30', midPrice: '30', highPrice: '30' }]).marketPrice, 5.46)
+  // One distrusted printing beside a priced one: the card keeps its price, that printing says "no price"
+  const two = build([
+    { name: 'Regigigas EX', subTypeName: '1st Edition Holofoil', marketPrice: '2.99', lowPrice: '5.99', midPrice: '7', highPrice: '8' },
+    { name: 'Regigigas EX', subTypeName: 'Unlimited Holofoil', marketPrice: '', lowPrice: '4.99', midPrice: '5007.25', highPrice: '10009.5' },
+  ], { ownProduct: true })
+  assert.deepEqual(two.variantPrices, { '1st:holofoil': 2.99 })
+  assert.deepEqual(two.unpricedPrintings, ['unlimited:holofoil'])
+  assert.equal(two[DISTRUSTED_PRICE], undefined)
+}
+
+// ── English Pokémon: a 1st Edition / Shadowless price below Unlimited isn't believed ─────────────
+{
+  const rows = [
+    { name: 'Charizard', subTypeName: 'Unlimited Holofoil', marketPrice: '1632.93' },  // Base Set (Shadowless): Shadowless
+    { name: 'Charizard', subTypeName: '1st Edition Holofoil', marketPrice: '500' },
+  ]
+  const en = newPriceEntry({ earlyPrintsWorthMore: true })
+  for (const r of rows) addPriceRow(en, r, { unlimitedIs: 'shadowless' })
+  addPriceRow(en, { name: 'Charizard', subTypeName: 'Holofoil', marketPrice: '1047.87' })
+  const f = legacyFields(en)
+  assert.deepEqual(f.variantPrices, { 'shadowless:holofoil': 1632.93, 'unlimited:holofoil': 1047.87 })
+  assert.deepEqual(f.unpricedPrintings, ['1st:holofoil'])
+  // Japanese (and anything not asking for it): 1st Edition can be the cheaper print — left alone
+  const jp = build([
+    { name: 'Kabuto', subTypeName: '1st Edition', marketPrice: '21.14' },
+    { name: 'Kabuto', subTypeName: 'Unlimited', marketPrice: '49.99' },
+  ])
+  assert.deepEqual(jp.variantPrices, { '1st:normal': 21.14, 'unlimited:normal': 49.99 })
+  // A 1st Edition worth more stays (Jungle Snorlax)
+  const sn = newPriceEntry({ earlyPrintsWorthMore: true })
+  addPriceRow(sn, { name: 'Snorlax', subTypeName: '1st Edition Holofoil', marketPrice: '445.14' })
+  addPriceRow(sn, { name: 'Snorlax', subTypeName: 'Unlimited Holofoil', marketPrice: '164.03' })
+  assert.deepEqual(legacyFields(sn).variantPrices, { '1st:holofoil': 445.14, 'unlimited:holofoil': 164.03 })
+  // Cheap prints close together are noise, not a stale sale — kept (Gym Heroes Celadon City Gym, Fire Energy)
+  const gym = newPriceEntry({ earlyPrintsWorthMore: true })
+  addPriceRow(gym, { name: 'Celadon City Gym', subTypeName: '1st Edition', marketPrice: '2.53' })
+  addPriceRow(gym, { name: 'Celadon City Gym', subTypeName: 'Unlimited', marketPrice: '2.62' })
+  assert.deepEqual(legacyFields(gym).variantPrices, { '1st:normal': 2.53, 'unlimited:normal': 2.62 })
+  // …and close-but-pricey ones too (Neo Destiny Dark Scizor $169.69 vs $192.46: 88%)
+  const sc = newPriceEntry({ earlyPrintsWorthMore: true })
+  addPriceRow(sc, { name: 'Dark Scizor', subTypeName: '1st Edition Holofoil', marketPrice: '169.69' })
+  addPriceRow(sc, { name: 'Dark Scizor', subTypeName: 'Unlimited Holofoil', marketPrice: '192.46' })
+  assert.equal(Object.keys(legacyFields(sc).variantPrices).length, 2)
 }
 
 console.log('pokemon-variants: all tests passed')

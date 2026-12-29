@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import * as F from './price-fallback.mjs'
 import { buildDailyEntries } from './price-history.mjs'
+import { tcgRowPrice, midAgrees, tcgRowDistrusted } from './tcgplayer-price.mjs'
 const NOW = Date.parse('2026-10-25T12:00:00Z')
 const day = 864e5
 let t = 0; const test = (n, f) => Promise.resolve(f()).then(() => { t++; console.log('✓', n) })
@@ -166,5 +167,23 @@ await test('price history skips Cardmarket estimates only', () => {
     { id: 'c', set: 's', marketPrice: 3, priceSource: 'tcgplayer-backup' }], new Date(NOW))
   const p = JSON.parse([...e.values()][0].value).p
   assert.deepEqual(Object.keys(p).sort(), ['a', 'c'])
+})
+await test('tcgRowPrice: market first; the middle only when the listings agree', () => {
+  assert.equal(tcgRowPrice({ marketPrice: '5.46', lowPrice: '30', midPrice: '30' }), 5.46)
+  assert.equal(tcgRowPrice({ marketPrice: '', lowPrice: '90', midPrice: '34755.34', highPrice: '69420.67' }), 0)   // JP Cosmog
+  assert.equal(tcgRowPrice({ marketPrice: null, lowPrice: 25, midPrice: 85007.35, highPrice: 169714.7 }), 0)    // League Poffin
+  assert.equal(tcgRowPrice({ marketPrice: null, lowPrice: 850, midPrice: 850, highPrice: 850 }), 850)          // one listing
+  assert.equal(tcgRowPrice({ marketPrice: null, lowPrice: 0.24, midPrice: 0.25, highPrice: 0.9 }), 0.25)
+  assert.equal(tcgRowPrice({ marketPrice: null, lowPrice: 1.26, midPrice: 13.3, highPrice: 25.34 }), 0)        // 10× apart
+  assert.equal(tcgRowPrice({ market: 0, mid: 2 }), 2, 'no lowest listing to check: kept, as before')
+  assert.equal(tcgRowPrice({ marketPrice: '', midPrice: '' }), 0)
+  assert.equal(midAgrees(1, 6), true, 'within $5')
+  assert.equal(midAgrees(100, 301), false)
+  assert.equal(tcgRowDistrusted({ marketPrice: null, lowPrice: 90, midPrice: 34755.34 }), true)
+  assert.equal(tcgRowDistrusted({ marketPrice: null, lowPrice: 850, midPrice: 850 }), false)
+  assert.equal(tcgRowDistrusted({ marketPrice: '', midPrice: '' }), false, 'nothing listed: not distrusted, just empty')
+})
+await test('tcgplayer block: a middle of listings far apart is no price', () => {
+  assert.deepEqual(F.fromTcgplayerBlock({ holofoil: { low: 25, mid: 85007.35, high: 169714.7 } }), { m: 0, mf: 0 })
 })
 console.log(`\n${t} tests passed`)

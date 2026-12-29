@@ -119,6 +119,23 @@ for Pokémon, Lorcana, Riftbound and One Piece; daily jobs for Japanese Pokémon
 the TCGplayer-engine games). `lowPriceNM` / `lowPriceNMFoil` are TCGplayer's lowest listing in any
 condition and are never used for pricing.
 
+**Reading a TCGplayer row (2026-12-29)** — `scripts/lib/tcgplayer-price.mjs` `tcgRowPrice()`, used by
+the Pokémon (English and Japanese), Lorcana and One Piece syncs and Pokémon's backup layer: the market
+price; with none (nothing sold), the middle of the listings only when it's within 3× (or $5) of the
+lowest listing; otherwise the printing is unpriced ("no price" in Add Card — `unpricedPrintings` — and
+a card with nothing priced is stagnant, so PriceCharting's ungraded price or staff price it). One
+troll listing used to make the middle absurd: a Japanese Cosmog promo showed $34,755.34 (listings $90
+and $69,420.67), a League Buddy-Buddy Poffin $85,007.35. A card whose only price was such a middle
+doesn't keep it as "last price" either (`keepLastPrices`, `DISTRUSTED_PRICE`). 22 English and 91
+Japanese prices on 2026-12-29. A market price far *below* the cheapest listing is left alone: on old
+cards the one listing is usually an overpriced lone seller and the sales are the better number.
+
+**English Pokémon early prints** — a 1st Edition or Shadowless price under 75% of the same card's
+Unlimited price (and $5 or more below it) is an old, thin sale and is left unpriced
+(`entryVariantPrices`, `earlyPrintsWorthMore`): Base Set 1st Edition Charizard showed $500 against
+Unlimited $1,047.87 (its cheapest listing: $100,000). Not Japanese — there the later prints can be
+the rarer ones.
+
 **Per game** — the source, which field holds which printing, fallbacks and unpriced cards are in
 each case study's §6 "Prices":
 [Pokémon](./individualgames/pokemon.md#6-prices) ·

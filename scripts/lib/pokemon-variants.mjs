@@ -11,6 +11,13 @@
 // Plain .mjs (like price-history.mjs) so the sync script and the Next.js app share one copy:
 // scripts/lib/catalog-sync.mjs builds the prices, lib/pricing.ts reads them.
 
+import { tcgRowPrice, tcgRowDistrusted } from './tcgplayer-price.mjs'
+
+const EARLY_PRINT_FLOOR = 0.75, EARLY_PRINT_GAP = 5   // entryVariantPrices
+
+/** On a card built today whose only price was distrusted (legacyFields) — see keepLastPrices */
+export const DISTRUSTED_PRICE = Symbol.for('tcghaven.distrustedPrice')
+
 // also the default-edition order. 'limited' is Yu-Gi-Oh!'s Limited Edition (yugioh-tcgplayer.mjs)
 export const EDITIONS = ['unlimited', 'shadowless', '1st', 'limited']
 // rainbow / cold: Flesh and Blood (cold: Lorcana's Cold Foil too); foil: Magic / Riftbound; etched: Magic
@@ -60,13 +67,14 @@ export function classifySubtype(subTypeName, { unlimitedIs = 'unlimited' } = {})
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100
 
 /**
- * Accumulator for one card's TCGplayer rows. TCGplayer files variants under the card's own
+ * Accumulator for one card's TCGplayer rows. `earlyPrintsWorthMore` (English Pokémon): a 1st Edition
+ * or Shadowless price below the same card's Unlimited one is not believed — see entryVariantPrices. TCGplayer files variants under the card's own
  * number — "Charizard (Black Dot Error)" shares 004/102 with Charizard, as do stamped/staff/
  * prerelease copies. The plain-named product is the card itself: once it has set a price for a
  * printing, a "(...)" variant row never overwrites it.
  */
-export function newPriceEntry() {
-  return { market: {}, low: {}, plain: new Set(), exists: new Set(), weak: { market: 0, low: 0 } }
+export function newPriceEntry({ earlyPrintsWorthMore = false } = {}) {
+  return { market: {}, low: {}, plain: new Set(), exists: new Set(), distrusted: new Set(), weak: { market: 0, low: 0 }, earlyPrintsWorthMore }
 }
 
 // A bare number in brackets TCGplayer adds to tell same-named cards apart ("Pikachu (1)",
@@ -76,7 +84,8 @@ export const NUMBER_TAG = /\s*\(\d+[a-z]?\)/g
 export function addPriceRow(entry, row, opts = {}) {
   const v = classifySubtype(row.subTypeName, opts)
   if (!v) return
-  const price = parseFloat(row.marketPrice) || parseFloat(row.midPrice) || 0
+  // Market, else the listings' middle only when the listings agree (tcgplayer-price.mjs)
+  const price = tcgRowPrice(row)
   const low = parseFloat(row.lowPrice) || 0
   if (v.weak) {
     if (price > 0 && !entry.weak.market) entry.weak.market = price
@@ -88,6 +97,11 @@ export function addPriceRow(entry, row, opts = {}) {
   // A printing the card itself is sold in, priced or not (Base Set 1st Edition Mewtwo has a row but
   // no sales) — shown in Add Card as "no price" rather than hidden (unpricedOf)
   if (!isVariantProduct) entry.exists.add(key)
+  // Listed, but its only price was a middle of listings far apart: on sale, unpriced today ("no
+  // price") — and the card mustn't keep an old price made from those listings (keepLastPrices).
+  // `ownProduct`: the card IS this product (a tcg- / jp- card), so a "(…)" in its name doesn't make
+  // the row another product's.
+  if ((!isVariantProduct || opts.ownProduct) && tcgRowDistrusted(row)) entry.distrusted.add(key)
   if (isVariantProduct && entry.plain.has(key)) return
   if (!isVariantProduct && price > 0) entry.plain.add(key)
   if (price > 0) entry.market[key] = price
@@ -98,6 +112,23 @@ export function addPriceRow(entry, row, opts = {}) {
 export function entryVariantPrices(entry) {
   const out = {}
   for (const [k, v] of Object.entries(entry.market)) if (v > 0) out[k] = round2(v)
+  // English Pokémon's 1st Edition and Shadowless prints are never worth less than the same card's
+  // Unlimited print. A price well under it (below 75%, and $5 or more less) is an old, thin sale
+  // against today's market (2026-12-29: Base Set 1st Edition Charizard $500 against Unlimited
+  // $1,047.87 — its cheapest listing was $100,000; Neo Discovery 1st Edition Espeon $175 vs $445.97;
+  // Neo Destiny Dark Espeon $201.60 vs $534.87; Team Rocket Dark Charizard $265.83 vs $389.32). It's
+  // left unpriced ("no price", unpricedOf) rather than shown. Cheap prints within a little of each
+  // other (Gym Heroes Celadon City Gym $2.53 vs $2.62) are just noise and stay.
+  if (entry.earlyPrintsWorthMore) {
+    for (const f of FINISHES) {
+      const unl = out[variantKey('unlimited', f)] ?? 0
+      if (!(unl > 0)) continue
+      for (const e of ['1st', 'shadowless']) {
+        const k = variantKey(e, f)
+        if (out[k] > 0 && out[k] < unl * EARLY_PRINT_FLOOR && unl - out[k] >= EARLY_PRINT_GAP) { delete out[k]; entry.distrusted?.add(k) }
+      }
+    }
+  }
   if (!Object.keys(out).length && entry.weak.market > 0) out[variantKey('unlimited', 'normal')] = round2(entry.weak.market)
   return out
 }
@@ -192,7 +223,10 @@ export function legacyFields(entry) {
   const foil = pick(['holofoil', 'reverse'])
   return {
     variantPrices: vp,
-    ...unpricedField(entry.exists, vp),
+    ...unpricedField([...entry.exists, ...(entry.distrusted ?? [])], vp),
+    // Nothing priced, and a distrusted middle is why: keepLastPrices mustn't bring the old one back.
+    // A symbol key — carried through spreads to the sync's keepLastPrices, never written to Firestore.
+    ...(!Object.keys(vp).length && entry.distrusted?.size && { [DISTRUSTED_PRICE]: true }),
     marketPrice: round2(regular ? m(regular) : weakM),
     marketPriceFoil: round2(foil ? m(foil) : 0),
     lowPriceNM: round2(regular ? l(regular) : weakL),
@@ -207,6 +241,10 @@ export function legacyFields(entry) {
  */
 export function keepLastPrices(fresh, old) {
   if (!old || fresh.marketPrice > 0 || fresh.marketPriceFoil > 0 || Object.keys(fresh.variantPrices ?? {}).length) return fresh
+  // Today's only price was a middle of listings far apart (e.g. $90 and $69,420 — tcgplayer-price.mjs):
+  // the card IS unpriced, so yesterday's price, made from those same listings, doesn't stay. (A
+  // product with no rows, or rows with nothing in them, still keeps its last price.)
+  if (fresh[DISTRUSTED_PRICE]) return fresh
   const out = { ...fresh }
   for (const k of ['variantPrices', 'marketPrice', 'marketPriceFoil', 'lowPriceNM', 'lowPriceNMFoil']) if (old[k] !== undefined) out[k] = old[k]
   return out

@@ -66,7 +66,7 @@ export function cleanJpCardName(name) {
 export function jpCard(group, rows, old) {
   const first = rows[0]
   const entry = newPriceEntry()
-  for (const r of rows) addPriceRow(entry, r)
+  for (const r of rows) addPriceRow(entry, r, { ownProduct: true })
   const rarity = (first.extRarity ?? '').trim()
   return keepLastPrices({
     id: `jp-${first.productId}`,

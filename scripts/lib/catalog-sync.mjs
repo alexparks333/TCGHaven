@@ -30,12 +30,13 @@ import {
   dayDocId, encodePriceMap, decodePriceChunks, mergeFirsts,
 } from './price-history.mjs'
 import { fillPokemonPriceGaps } from './price-fallback.mjs'
+import { tcgRowPrice } from './tcgplayer-price.mjs'
 import { tcgKey, signatureNumberFixes, isUltimate } from './riftbound-tcgplayer.mjs'
 import { keepHandPrice, hasPrice, livePriceFromPriceCharting } from './stagnant.mjs'
 import { applyHandOverrides } from './rarity-override.mjs'
-import { keepLastPrices } from './pokemon-variants.mjs'
+import { keepLastPrices, DISTRUSTED_PRICE } from './pokemon-variants.mjs'
 import { matchHandAdded, linkedHandCard } from './hand-added-tcgplayer.mjs'
-import { mtgPrintingFields, specialFoilOf, matchSpecialFoils } from './mtg-printings.mjs'
+import { mtgPrintingFields, specialFoilOf, matchSpecialFoils, dropForeignTwins } from './mtg-printings.mjs'
 import { productIdOf } from './pricecharting.mjs'
 import { buildPokemonCatalog, productsFromRows, resolveIdCollisions, collidingIds } from './pokemon-tcgplayer.mjs'
 import { buildOnePieceCatalog, productsFromRows as opProductsFromRows } from './onepiece-tcgplayer.mjs'
@@ -257,8 +258,10 @@ async function syncToFirestore(game, freshCards, { hideIds = [], unhideIds = [],
     // Pokémon's TCGplayer-only (`tcg-`) and Japanese (`jp-`) cards are rebuilt from today's rows each sync: a
     // product with no price today keeps its last one instead of dropping to $0 (keepLastPrices), as every
     // other game's engine already does
-    const rebuilt = (game === 'pokemon' || game === 'pokemon-jp') && /^(tcg|jp)-/.test(sourceCard.id)
+    const kept = (game === 'pokemon' || game === 'pokemon-jp') && /^(tcg|jp)-/.test(sourceCard.id)
       ? keepLastPrices(sourceCard, existing) : sourceCard
+    // (the distrusted-price marker has done its job — never let it near a write)
+    const rebuilt = kept[DISTRUSTED_PRICE] ? (({ [DISTRUSTED_PRICE]: _, ...rest }) => rest)(kept) : kept
     const freshCard = livePriceFromPriceCharting(existing, rebuilt, pcRaw?.[sourceCard.id])
     // A price staff (or the stagnant-prices agent) set by hand stays until this sync has a real
     // one (scripts/lib/stagnant.mjs) — without this, the next sync wrote the card's $0 back. So does
@@ -1088,7 +1091,7 @@ export async function downloadLorcana() {
       const idx = {
         productId: col('productId'), name: col('name'), imageUrl: col('imageUrl'), imageCount: col('imageCount'),
         extRarity: col('extRarity'), extNumber: col('extNumber'),
-        marketPrice: col('marketPrice'), midPrice: col('midPrice'), subTypeName: col('subTypeName'),
+        marketPrice: col('marketPrice'), midPrice: col('midPrice'), lowPrice: col('lowPrice'), subTypeName: col('subTypeName'),
       }
       // Buffer candidate rows first — whether this group's unmatched cards actually get kept
       // depends on the group-wide ratio computed after this loop, not decided per-row.
@@ -1102,8 +1105,9 @@ export async function downloadLorcana() {
         const imageUrl    = tcgPhoto({ imageUrl: get(idx.imageUrl), imageCount: get(idx.imageCount) })
         const extRarity   = get(idx.extRarity) || 'Promo'
         const extNumber   = get(idx.extNumber)
-        // marketPrice can be empty for low-volume promos; fall back to midPrice
-        const marketPrice = parseFloat(get(idx.marketPrice)) || parseFloat(get(idx.midPrice)) || 0
+        // marketPrice can be empty for low-volume promos; the listings' middle stands in only when
+        // the listings agree (tcgplayer-price.mjs)
+        const marketPrice = tcgRowPrice({ marketPrice: get(idx.marketPrice), midPrice: get(idx.midPrice), lowPrice: get(idx.lowPrice) })
         const subTypeName = get(idx.subTypeName)
         if (!productId || !name || !extNumber) continue // sealed product row — no per-card fields
         candidates.push({ productId, name, imageUrl, extRarity, extNumber, marketPrice, subTypeName })
@@ -2401,6 +2405,7 @@ export async function planMtgCatalog() {
 
   const all = []
   const specialRaw = []
+  const langById = new Map()   // Scryfall id → lang, for dropForeignTwins
   let total = 0
   let skipped = 0
   for await (const line of rl) {
@@ -2440,6 +2445,7 @@ export async function planMtgCatalog() {
       // the TCGplayer product (how PriceCharting's graded prices find the card) — mtg-printings.mjs
       ...mtgPrintingFields(c),
     })
+    langById.set(c.id, c.lang ?? 'en')
     // A shared-number Surge / Ripple / Rainbow / Galaxy foil: priced from TCGplayer below
     if (specialFoilOf(c)) specialRaw.push({ id: c.id, name: c.name, set: c.set, collector_number: c.collector_number, finishes: c.finishes, promo_types: c.promo_types, prices: c.prices, tcgplayer_id: c.tcgplayer_id, tcgplayer_etched_id: c.tcgplayer_etched_id })
   }
@@ -2468,7 +2474,12 @@ export async function planMtgCatalog() {
       console.warn(`   Special foil prices skipped (tcgcsv): ${err.message}`)
     }
   }
-  console.log(`   ${total} total printings from Scryfall, ${all.length} kept after filtering (excluded digital-only/token/art/memorabilia)${skipped ? `, ${skipped} unparseable line(s) skipped` : ''}`)
+  // A Japanese copy of a printing the English one already is (same set + number) isn't its own card
+  const before = all.length
+  const kept = dropForeignTwins(all, (card) => langById.get(card.id))
+  all.length = 0
+  all.push(...kept)
+  console.log(`   ${total} total printings from Scryfall, ${all.length} kept after filtering (excluded digital-only/token/art/memorabilia${before > all.length ? `, ${before - all.length} foreign-language twin(s) of English printings` : ''})${skipped ? `, ${skipped} unparseable line(s) skipped` : ''}`)
 
   all.sort((a, b) => a.set.localeCompare(b.set) || a.number.localeCompare(b.number, undefined, { numeric: true }))
   return all

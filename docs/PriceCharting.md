@@ -197,6 +197,24 @@ Dry run on 2026-11-17 against the live catalog (fake CSV built from real ids): P
 Yu-Gi-Oh! all matched. Pokémon EN: only 8,056 of 28,692 cards carry a TCGplayer id (the `tcg-*` ones);
 Magic, Lorcana and Riftbound none — save `tcgProductId` in their syncs for full coverage.
 
+### Prices that can't be right (2026-12-29)
+
+Two guards, both falling back to the raw price ("Raw est."), never to another number:
+
+- **Grade cliffs** — `untrustedGrades()` in `scripts/lib/pricecharting.mjs`, applied inside
+  `gradedPriceFor()` so live prices, `gradedPricedKeys()` and the graded history all agree. A grade
+  more than 15× the grade below it (50× for 9 → 9.5, where vintage Magic BGS 9.5s really jump) and
+  over $150 is one odd sale that PriceCharting built the grades above on; that grade, every one above
+  it and the 10s aren't believed. Black & White Oshawott: $16.50 at 7, $820.28 at 8; Diamond & Pearl
+  Munchlax $59.04 → $2,364.60 at 9. 309 ladders (Pokémon 246, Japanese 47, Magic 13, Riftbound 3). The
+  PSA 10 premium over 9.5 is never a cliff (Base Set Chansey 9.5 $245 → PSA 10 $7,926 is real).
+- **Another printing's slabs** — `dropMismatchedRows()`, run by `pricecharting-sync.mjs` before it
+  writes: a row whose best believable slab (PSA/BGS/CGC/SGC 10, 9.5, 9) is under 40% of the raw price
+  of the printing it stands for (`printingRawPrice()`, $20 or more) is left out. Magic's serialized /
+  special foils got the plain card's (Sacred Foundry 409z: $1,374.99 raw, PSA 10 $66), Riftbound metal
+  cards the paper card's (Sivir, Prize Wall: $1,499.98 raw, PSA 10 $0.99). 78 rows (Magic 52,
+  Japanese 14, Pokémon 9, Riftbound 3). Staff links are never dropped.
+
 ## Cost estimate (monthly)
 
 | Item | Cost |

@@ -32,6 +32,7 @@
 
 import { normSetName, levenshtein } from './text-norm.mjs'
 import { fallbackPokemonSetId } from './pokemon-groups.mjs'
+import { tcgRowPrice } from './tcgplayer-price.mjs'
 import { EDITION_GROUPS, newPriceEntry, addPriceRow, legacyFields, classifySubtype, variantKey, NUMBER_TAG, keepLastPrices } from './pokemon-variants.mjs'
 import { cleanJpName, jpImageUrl, placeholderDates, JP_PROMO_ERA } from './pokemon-jp.mjs'
 
@@ -255,8 +256,8 @@ export function rarityTier(rarity) {
  * the caller has it — a product TCGplayer has no price for today keeps its last price.
  */
 export function tcgCard(product, set, old) {
-  const entry = newPriceEntry()
-  for (const r of product.rows) addPriceRow(entry, r)
+  const entry = newPriceEntry({ earlyPrintsWorthMore: true })
+  for (const r of product.rows) addPriceRow(entry, r, { ownProduct: true })
   return keepLastPrices({
     id: `tcg-${product.productId}`,
     name: product.name,
@@ -352,7 +353,7 @@ export function namesAgree(tcgName, ghName) {
 // Participation copy is unpriced while its [Staff] copy is $6,499.
 const SPECIAL_COPY = /\b(staff|winner|finalist|semi-?finalist|quarter-?finalist|top \d+|champion|misprint|error|stamped|judge|\d(st|nd|rd|th) place)\b/i
 const qualifierCount = (name) => (String(name).match(/[([]/g) ?? []).length
-const isPriced = (p) => p.rows.some((r) => (parseFloat(r.marketPrice) || parseFloat(r.midPrice)) > 0)
+const isPriced = (p) => p.rows.some((r) => tcgRowPrice(r) > 0)
 const baseScore = (p, gh) => (normSetName(p.name) === normSetName(gh.name) ? 100 : 0) + (nameKey(p.name) === nameKey(gh.name) ? 50 : 0)
   - (SPECIAL_COPY.test(p.name) ? 40 : 0) - qualifierCount(p.name) * 10 + (isPriced(p) ? 1 : 0)
 
@@ -431,7 +432,7 @@ export function buildPokemonCatalog({ ghSets, ghCards, groups, productsByGroup, 
   const priceEntryById = new Map() // GitHub card id → price entry
   const usedProducts = new Set()
   const link = (gh, product, how, editionOpts) => {
-    if (!priceEntryById.has(gh.id)) priceEntryById.set(gh.id, newPriceEntry())
+    if (!priceEntryById.has(gh.id)) priceEntryById.set(gh.id, newPriceEntry({ earlyPrintsWorthMore: true }))
     for (const r of product.rows) addPriceRow(priceEntryById.get(gh.id), r, editionOpts ?? {})
     usedProducts.add(product.productId)
     if (!editionOpts && !linkOf.has(gh.id)) linkOf.set(gh.id, { product, how })

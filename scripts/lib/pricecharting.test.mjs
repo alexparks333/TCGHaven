@@ -5,7 +5,7 @@ import {
   parsePcPrice, penniesToUsd, parsePcCsv, gradedFromRow, pickByTcgId, productIdOf, matchCatalog,
   gradedPriceKey, gradedPriceFor, pcProductUrl, pcIdUrl, pcVariantOf, gradedVariantKey,
   normPcNumber, pcNameParts, linkSlot, applyManualLinks, suggestLinks, backupMatch, validateBackup, backupAllowed,
-  ungradedPrices,
+  ungradedPrices, untrustedGrades, printingRawPrice, slabsBelowRaw, dropMismatchedRows,
 } from './pricecharting.mjs'
 import { GRADED_ORDER, gradedTuple, tupleToGraded, buildGradedHistory } from './graded-history.mjs'
 import { gunzip } from './price-history.mjs'
@@ -278,6 +278,55 @@ assert.equal(linkSlot('foil', 'Ursula - Deceiver (Foil)'), '', 'on a separate fo
   const vOnly = applyManualLinks([], [{ ...rows[2], 'manual-only-price': '$300' }], { lone: { foil: '902' } }, {})
   assert.equal(vOnly[0].pc, '902')
   assert.deepEqual(ungradedPrices([{ id: 'lone' }], rows, vOnly), {}, 'no foil loose price on a normal card')
+}
+
+// ── Grade cliffs: one odd sale isn't a grade's price (2026-12-29, real ladders) ──
+{
+  // Diamond & Pearl Munchlax: $59.04 at 8, then $2,364.60 at 9 — 9, 9.5 and every 10 built on it
+  const munchlax = { g2: 8, g3: 9, g4: 11, g5: 13, g6: 16, g7: 20, g8: 59.04, g9: 2364.6, g95: 2601, psa10: 2838, bgs10: 3689, cgc10: 32.5, sgc10: 1703, bgs10bl: 18445 }
+  assert.deepEqual([...untrustedGrades(munchlax)].sort(), ['bgs10', 'bgs10bl', 'cgc10', 'g9', 'g95', 'psa10', 'sgc10'])
+  assert.equal(gradedPriceFor(munchlax, { company: 'PSA', grade: '9' }), 0, 'raw est. instead')
+  assert.equal(gradedPriceFor(munchlax, { company: 'PSA', grade: '10' }), 0)
+  assert.equal(gradedPriceFor(munchlax, { company: 'PSA', grade: '8' }), 59.04, 'below the cliff stays')
+  // Oshawott: $16.50 at 7 → $820.28 at 8
+  assert.ok(untrustedGrades({ g6: 12, g7: 16.5, g8: 820.28, g9: 900, psa10: 980 }).has('g8'))
+  // Sound ladders are untouched — the PSA 10 premium is real (Base Set Chansey, Nidoqueen)
+  assert.equal(untrustedGrades({ g7: 60, g8: 120, g9: 230, g95: 245.38, psa10: 7926.31 }).size, 0)
+  assert.equal(untrustedGrades({ g1: 55, g5: 31, g8: 53.23, g9: 200.16, g95: 220, psa10: 1999.99 }).size, 0)
+  // Vintage Magic's BGS 9.5 jumps are real up to 50× (Unlimited Birds of Paradise $405 → $12,101)
+  assert.equal(untrustedGrades({ g8: 300, g9: 405, g95: 12101 }).size, 0)
+  assert.ok(untrustedGrades({ g9: 5, g95: 546, psa10: 557 }).has('g95'), 'Riftbound Glorious Executioner: 109×')
+  // A jump under $150 isn't counted (cheap cards' thin sales)
+  assert.equal(untrustedGrades({ g7: 2, g8: 40 }).size, 0)
+  assert.equal(untrustedGrades(undefined).size, 0)
+}
+
+// ── A slab worth a fraction of the raw card is another printing's price (2026-12-29) ──
+{
+  const foundry = { id: 'sf', marketPrice: 0, marketPriceFoil: 1374.99 }            // Ravnica Remastered 409z, foil-only
+  assert.equal(printingRawPrice(foundry), 1374.99)
+  assert.equal(slabsBelowRaw({ psa10: 66, bgs10: 86, cgc10: 17 }, 1374.99), true)
+  const nido = { id: 'n', variantPrices: { 'unlimited:holofoil': 31.05, 'unlimited:reverse': 35.99 } }
+  assert.equal(printingRawPrice(nido), 31.05)
+  assert.equal(printingRawPrice(nido, 'reverse'), 35.99)
+  assert.equal(slabsBelowRaw({ g9: 200.16, psa10: 1999.99 }, 31.05), false)
+  assert.equal(slabsBelowRaw({ psa10: 5 }, 15), false, 'cheap cards are left alone (raw under $20)')
+  // Legendary Collection Mewtwo: the card row is the holo ($88 raw), not the $3,300 reverse — kept
+  const mewtwo = { id: 'm', variantPrices: { 'unlimited:normal': 88.03, 'unlimited:reverse': 3300 } }
+  const sivir = { id: 's', marketPrice: 1499.98, marketPriceFoil: 0 }
+  const entries = [
+    { id: 'm', p: { g9: 266.87, psa10: 2003.78 }, v: { reverse: { p: { psa10: 9000 } } } },
+    { id: 's', p: { g9: 1, psa10: 0.99 } },
+    { id: 'sf', p: { psa10: 66 }, v: { foil: { p: { psa10: 2500 } } } },
+    { id: 'staff', p: { psa10: 1 }, via: 'staff' },
+  ]
+  const { entries: kept, dropped } = dropMismatchedRows(entries, [mewtwo, sivir, foundry, { id: 'staff', marketPrice: 500 }])
+  assert.deepEqual(kept.map((e) => e.id), ['m', 'sf', 'staff'])
+  assert.deepEqual(kept.find((e) => e.id === 'sf'), { id: 'sf', p: {}, v: { foil: { p: { psa10: 2500 } } } }, 'its foil version stays')
+  assert.deepEqual(dropped.map((d) => `${d.id}:${d.variant}`), ['s:', 'sf:'])
+  // A ladder cliff's grades don't count as the "best slab" (they already show the raw price)
+  assert.equal(slabsBelowRaw({ g8: 5, g9: 2000, psa10: 2100 }, 100), false, 'nothing believable left to judge')
+  assert.equal(slabsBelowRaw({ g8: 5, g9: 20, g95: 2000, psa10: 2100 }, 100), true, 'the believable 9 ($20) is under 40% of $100')
 }
 
 console.log('pricecharting: all tests passed')
