@@ -7,6 +7,7 @@
 import type { CatalogKey, Game, Language } from '../types'
 import { loadVisibleCatalog, invalidateCatalogCache } from '../api/catalog'
 import { getPokemonSets } from '../api/pokemon'
+import { getMtgSets } from '../api/mtg'
 import { getSetsForGame } from '../api/search'
 import { ghostPrintings } from '../printings'
 import { readClues, matchScan, catalogIndex, printedName, fold, tagBonus, type ScanCandidate, type OcrLine, type ScanCard, type ScanCatalog, type ScanCatalogKey, type SlabLabel } from './scanMatch'
@@ -25,6 +26,7 @@ export interface ScanMatch {
   score: number
   why: string
   exact: boolean
+  named?: boolean             // its whole name was read along the top (decide.ts trayVerdict)
   // How much the scan looks like this card's photo, by the trained picture AI (cosine similarity:
   // a right card ~0.5–0.9 on a real scan) — null when the phone sent no fingerprint or the card
   // isn't in the picture index yet (lib/scan/picture.ts, docs/scanner-ai.md)
@@ -85,6 +87,27 @@ const GAME_CATALOGS: Record<Game, ScanCatalogKey[]> = {
 
 type RawCard = ScanCard & { rarity?: string; hidden?: boolean; imageUrl?: string; marketPrice?: number; marketPriceFoil?: number; variantPrices?: Record<string, number> }
 
+// Magic's set sizes and years: before 2014 a card prints "244/249" and "© 2013", no set code
+// (scanMatch.ts). Kept for a day, refreshed behind the scans; a scan never waits more than
+// MTG_SETS_WAIT_MS for Scryfall — without the list, cards match by set code and name as before.
+const MTG_SETS_FRESH_MS = 24 * 60 * 60 * 1000
+const MTG_SETS_WAIT_MS = 3000
+let mtgSets: { at: number; sets: NonNullable<ScanCatalog['sets']> } | null = null
+let mtgSetsLoading: Promise<void> | null = null
+async function mtgScanSets(): Promise<NonNullable<ScanCatalog['sets']>> {
+  if (!mtgSets || Date.now() - mtgSets.at > MTG_SETS_FRESH_MS) {
+    mtgSetsLoading ??= getMtgSets()
+      .then((sets) => {
+        const sized = sets.filter((s) => s.cardCount > 0)
+        if (sized.length) mtgSets = { at: Date.now(), sets: sized.map((s) => ({ id: s.code, name: s.name, total: s.cardCount, ...(s.printedSize && { printedTotal: s.printedSize }), year: parseInt(s.releaseDate, 10) || 0 })) }
+      })
+      .catch(() => {})
+      .finally(() => { mtgSetsLoading = null })
+    if (!mtgSets) await Promise.race([mtgSetsLoading, new Promise((r) => setTimeout(r, MTG_SETS_WAIT_MS))])
+  }
+  return mtgSets?.sets ?? []
+}
+
 async function scanCatalog(key: ScanCatalogKey): Promise<ScanCatalog & { cards: RawCard[] }> {
   const cards = await loadVisibleCatalog<RawCard>(key as CatalogKey)
   if (key === 'pokemon') {
@@ -95,6 +118,7 @@ async function scanCatalog(key: ScanCatalogKey): Promise<ScanCatalog & { cards: 
     const sets = await getSetsForGame('pokemon', 'ja').catch(() => [])
     return { key, cards, sets: sets.map((s) => ({ id: s.code, name: s.name, total: s.cardCount })) }
   }
+  if (key === 'mtg') return { key, cards, sets: await mtgScanSets() }
   return { key, cards }
 }
 
@@ -235,6 +259,7 @@ export async function matchScannedCard(lines: OcrLine[], games: Game[], fingerpr
       score: c.score,
       why: c.why,
       exact: c.exact,
+      ...(c.named && { named: true }),
       picture: sims[i] === null ? null : Math.round(sims[i]! * 1000) / 1000,
       printings: printingsOf(card, c.catalog === 'pokemon-jp' ? 'pokemon' : c.catalog),
       ...(holoTwin.has(`${c.catalog}:${c.id}`) && { holoTwin: true }),

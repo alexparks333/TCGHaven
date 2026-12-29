@@ -67,7 +67,7 @@ tray: ✓ added, ? pick one, ! not found               ◀──  the answer
 | One Piece | "OP05-119", "P-001" | Reprints keep the original code (The Best, Pre-Release…); parallels tie on text and the picture decides |
 | Lorcana | "143/204 • EN • 10" | Number + set number |
 | Riftbound | "OGN • 048/298" | Metal / Judge / Nexus reprints print the original code; "★" picks Signature |
-| Magic | "BLB • EN" + "0280" | Stamped promos (`pmh3` 222s) are offered as close seconds; old cards without a code go by name |
+| Magic | "BLB • EN" + "0280" | Stamped promos (`pmh3` 222s) are offered as close seconds. Before mid-2014 there's no set code: "244/249" + "© 2013" + the name find the set (below) |
 | Yu-Gi-Oh! | "MAMS-EN001" (under the art, right) + name on top | Code read anywhere, O as 0; rarity versions share a code and tie on text — the picture or the person picks; 1st / Unlimited / Limited offered as the Finish row |
 | Gundam / Digimon / Palworld | "GD01-118" / "BT26-066", "ST1-01" / "EBP01-001" | Read anywhere; parallels and alternate arts tie on text — the picture or the person picks |
 | Flesh and Blood | "WTR040" + name on top | Either side of a double-sided number; Rainbow / Cold Foil and 1st Edition offered as the Finish row |
@@ -161,6 +161,26 @@ About 70 scans of mostly vintage Pokémon, plus Unowns and some trainers.
 Not fixed (asked, the right card in the list): holo / non-holo twins whose number isn't read, Deck
 Exclusives / World Championship reprints with the same number, Riftbound prerelease promos.
 
+## Lessons from a Magic deck (2026-12-29)
+
+89 scans of older Magic: 58 added, 18 asked, 13 dropped; after these fixes 77 / 9 / 3. Replayed on
+544 earlier scans too: 9 more added, all right by their photos.
+- **Old Magic cards have a number but no set code.** Before M15 (mid-2014) the card prints "244/249"
+  and "© 2013", which were read and then ignored. Number + printed set size + year + the name now name
+  the printing (M10–M14 are all 249 cards, so the year matters). A last digit lost ("146a/15" for
+  /158) still counts when the year fits. Sizes and years come from Scryfall's set list (`server.ts`
+  `mtgScanSets`, kept a day); without it, cards match by set code and name as before.
+- **A whole name read along the top is asked about, not dropped**, when the picture is at least 0.4
+  alike (`NAMED_PICTURE`): a name many Magic cards share scores only 59.
+- **One stray character isn't a Japanese card.** A misread "山" switched off the name check and
+  Pharika's Chosen came back as Dedenne. Three or more Japanese characters are needed.
+- **A same-name card the number rules out no longer cancels the picture's lead** (`beatsEach` in
+  `decide`), but the picture never adds a card whose text comes second: a 1st Edition Machamp looked
+  most like the Shadowless one.
+
+Not fixed (needs the app): tiny black text on dark red borders, the outline catching the card
+underneath in a pile, and cards read upside down.
+
 ## When a server isn't ready: "busy", never a guess (2026-11-13)
 
 A server keeps each game's catalog in memory. On 2026-11-13, right after two deploys, some fresh
@@ -178,14 +198,14 @@ answered. Three guards now:
 ## The real-scan check (every deploy)
 
 `.github/workflows/checks.yml` starts the production build and runs **64 real iPhone scans**
-through it (`npm run test:realscans -- <url>`, `scripts/scanner-realscans.mts`) — 71 since the
-same day's Unown [C], misread Zangoose and a 109-card session's hard cases. Each scan is judged
+through it (`npm run test:realscans -- <url>`, `scripts/scanner-realscans.mts`) — 117 since
+2026-12-29 (a 109-card session's hard cases, then 46 from a Magic deck). Each scan is judged
 exactly as the phone would (`decide.ts` `shortlist` → `decide` → `trayVerdict`, shared with
 `scanner.ts`), searching all 12 games. The deploy is blocked when:
 - any scan would be **added as the wrong card**;
-- fewer than 43 are added right, or fewer than 52 have the right card first (2026-11-13: 45 and 54).
+- fewer than 77 are added right, or fewer than 97 have the right card first (2026-12-29: 80 and 100).
 
-Text only (37 / 48 measured; limits 35 / 46) when the test file's fingerprints come from a different
+Text only (67 / 80 measured; limits 64 / 77) when the test file's fingerprints come from a different
 model than the published one, e.g. right after a retrain. The test file
 (`scripts/scanner-realscans.json`) holds each scan's OCR text, its AI fingerprint and the right card
 — no photos. Rebuild it after publishing a new model, or after adding scans to

@@ -549,4 +549,50 @@ assert.deepEqual(top([L('the', 0.5)]), [])
   assert.deepEqual(readClues([L('カスミのコダック', 0.05, 0.05)]).jaNames, ["misty's psyduck"].map(fold))
 }
 
+// From a Magic deck (2026-12-29): cards before mid-2014 print no set code
+{
+  const old: ScanCatalog = {
+    key: 'mtg',
+    cards: [
+      { id: 'm14-244', name: 'Mountain', number: '244', set: 'm14' }, { id: 'm13-244', name: 'Mountain', number: '244', set: 'm13' },
+      { id: 'm10-244', name: 'Mountain', number: '244', set: 'm10' }, { id: 'm14-52', name: 'Divination', number: '52', set: 'm14' },
+      { id: 'm13-47', name: 'Divination', number: '47', set: 'm13' },
+      { id: 'ori-262', name: 'Swamp', number: '262', set: 'ori' }, { id: 'bfz-262', name: 'Swamp', number: '262', set: 'bfz' },
+      { id: 'dka-146', name: 'Chalice of Life // Chalice of Death', number: '146', set: 'dka' }, { id: 'inr-471', name: 'Chalice of Life // Chalice of Death', number: '471', set: 'inr' },
+    ],
+    sets: [
+      { id: 'm14', name: 'Magic 2014', total: 249, year: 2013 }, { id: 'm13', name: 'Magic 2013', total: 249, year: 2012 }, { id: 'm10', name: 'Magic 2010', total: 249, year: 2009 },
+      { id: 'ori', name: 'Magic Origins', total: 288, printedTotal: 272, year: 2015 }, { id: 'bfz', name: 'Battle for Zendikar', total: 299, printedTotal: 274, year: 2015 },
+      { id: 'dka', name: 'Dark Ascension', total: 158, year: 2012 }, { id: 'inr', name: 'Innistrad Remastered', total: 491, printedTotal: 287, year: 2025 },
+    ],
+  }
+  const read = (...ls: OcrLine[]) => matchScan(readClues(ls), [old])
+  // The number, the set's size and the year name the printing (M10–M14 are all 249 cards)
+  const m = read(L('Mountain', 0.05, 0.04), L('™ & © 2013 Wizards of the Coast 244/249', 0.93))
+  assert.equal(m[0].id, 'm14-244')
+  assert.equal(m[0].exact, true)
+  assert.ok(m[0].score - m[1].score >= 10)
+  assert.equal(read(L('Divination', 0.05, 0.04), L('™ & © 2013 Wizands of the Coast 52/249', 0.9))[0].id, 'm14-52')
+  // A last digit lost: "146a/15" for 146a/158, with the year
+  const c = read(L('Chalice of Life', 0.05, 0.04), L('TM & © 1993-2012 Wizards of the Coast LLC 146a/15', 0.95))
+  assert.equal(c[0].id, 'dka-146')
+  assert.equal(c[0].exact, true)
+  // A set of exactly the size read beats a near miss of the same year (272 vs 274)
+  const s = read(L('Swamp', 0.05, 0.04), L('262/272 L', 0.92), L('© 2015 Wizards of the Coast', 0.94))
+  assert.equal(s[0].id, 'ori-262')
+  assert.equal(s.some((x) => x.id === 'bfz-262' && x.exact), false)
+  // The number alone never names a card whose name wasn't read
+  assert.equal(read(L('Something Else', 0.05, 0.04), L('© 2013 Wizards of the Coast 244/249', 0.93)).some((x) => x.exact), false)
+  // One stray character isn't a Japanese card; a Japanese name is
+  assert.equal(readClues([L("Pharika's Chosen", 0.05, 0.04), L('山', 0.5)]).japanese, false)
+  assert.equal(readClues([L('ピッピ', 0.05, 0.05)]).japanese, true)
+  // A whole name read along the top is asked about when the picture is fairly alike, else dropped
+  assert.equal(trayVerdict('pick', { exact: false, score: 59, named: true }, null, 0.45), 'pick')
+  assert.equal(trayVerdict('pick', { exact: false, score: 59, named: true }, null, 0.35), 'reject')
+  // A same-name card the number rules out (text 59) doesn't cancel the picture's lead over the tie…
+  assert.equal(decide([{ key: 'm14', score: 100, exact: true }, { key: 'ths', score: 100, exact: true }, { key: 'm13', score: 59, exact: false }], undefined, [0.86, 0.33, 0.89]).status, 'matched')
+  // …but the picture never adds a card whose text comes second (1st Edition Machamp vs Shadowless)
+  assert.equal(decide([{ key: 'base-8', score: 93, exact: true }, { key: 'shadowless', score: 89, exact: true }, { key: 'other', score: 65, exact: false }], undefined, [0.41, 0.62, 0.55]).status, 'pick')
+}
+
 console.log('scan matching: all tests passed')

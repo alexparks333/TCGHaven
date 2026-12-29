@@ -40,6 +40,7 @@ export interface MtgSet {
   name: string
   releaseDate: string
   cardCount: number
+  printedSize?: number // the "/249" printed on its cards, where Scryfall gives it (the scanner)
   setType?: string
   source?: string
 }
@@ -67,11 +68,12 @@ export async function getMtgSets(): Promise<MtgSet[]> {
         const data = await res.json()
         const fetched: MtgSet[] = (data.data ?? [])
           .filter((s: { digital?: boolean; set_type?: string }) => !s.digital && !MTG_EXCLUDED_SET_TYPES.has(s.set_type ?? ''))
-          .map((s: { code: string; name: string; released_at?: string; card_count?: number; set_type?: string }) => ({
+          .map((s: { code: string; name: string; released_at?: string; card_count?: number; printed_size?: number; set_type?: string }) => ({
             code: s.code,
             name: s.name,
             releaseDate: s.released_at ?? '',
             cardCount: s.card_count ?? 0,
+            ...(s.printed_size && { printedSize: s.printed_size }),
             setType: s.set_type,
           }))
         if (fetched.length > 0) {

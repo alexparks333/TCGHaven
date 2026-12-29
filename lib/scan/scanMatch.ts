@@ -48,7 +48,7 @@ export interface ScanCatalog {
   key: ScanCatalogKey
   cards: ScanCard[]
   // Pokémon sets (EN: id + total incl. secret rares; JP: id + name "SV4K: Ancient Roar")
-  sets?: Array<{ id: string; name: string; total?: number; printedTotal?: number }>
+  sets?: Array<{ id: string; name: string; total?: number; printedTotal?: number; year?: number }>
 }
 
 export interface ScanCandidate {
@@ -60,6 +60,7 @@ export interface ScanCandidate {
   // An identifier was read (number, code), or the name belongs to one card only. False = found by
   // a name many printings share — never added without asking.
   exact: boolean
+  named?: boolean // its whole name was read along the top (decide.ts trayVerdict: asked about, not dropped)
 }
 
 export interface ScanClues {
@@ -85,6 +86,7 @@ export interface ScanClues {
   pokemonWords: boolean       // "HP", "Weakness", "Retreat" — printed on every Pokémon card
   slab: SlabLabel | null      // a graded card's label (PSA / CGC / BGS / SGC), when one was read
   riftboundPromo: boolean     // "156/219 • P" — the promo mark after a Riftbound number
+  years: number[]             // Magic's copyright line: "© 2013 Wizards of the Coast"
   yugiohWords: boolean        // "ATK/", "DEF/", "[Spell Card]" — printed on Yu-Gi-Oh! cards only
 }
 
@@ -203,13 +205,16 @@ const FRACTION = new RegExp(`(?:^|[^A-Za-z0-9])([A-Z]{0,4}?)(${DIGITISH}{1,3})([
 export function readClues(lines: OcrLine[], barcodes?: string[]): ScanClues {
   const clues: ScanClues = {
     fractions: [], letterNums: [], promos: [], starPromo: [], opCodes: [], ygoCodes: [], fabCodes: [], jpPromos: [], lorcanaSet: [], mtgSets: [], loneNumbers: [],
-    bottomTokens: [], bottomNumbers: [], nameLines: [], words: new Set(), tags: new Set(), japanese: false, jaNames: [], pokemonWords: false, slab: null, riftboundPromo: false, topLines: [], yugiohWords: false,
+    bottomTokens: [], bottomNumbers: [], nameLines: [], words: new Set(), tags: new Set(), japanese: false, jaNames: [], pokemonWords: false, slab: null, riftboundPromo: false, topLines: [], yugiohWords: false, years: [],
   }
   const add = <T>(arr: T[], v: T, same: (a: T) => boolean) => { if (!arr.some(same)) arr.push(v) }
 
+  // One or two stray characters are a misread, not a Japanese card: a "山" read off Pharika's Chosen
+  // switched off its name check and it came back as Dedenne (2026-12-29). Real ones read 8+.
+  clues.japanese = lines.reduce((n, l) => n + (String(l.text ?? '').match(/[\u3040-\u30ff\u4e00-\u9faf\uff66-\uff9f]/g)?.length ?? 0), 0) >= 3
+
   for (const line of lines) {
     const raw = String(line.text ?? '').slice(0, 200)
-    if (/[\u3040-\u30ff\u4e00-\u9faf\uff66-\uff9f]/.test(raw)) clues.japanese = true
     const text = latin(raw)
     for (const w of fold(text).split(' ')) if (w) clues.words.add(w)
     // Old Unowns print only "Unown" as the name; the letter is in the text ("Unown [C]", or "(C]")
@@ -296,6 +301,11 @@ export function readClues(lines: OcrLine[], barcodes?: string[]): ScanClues {
       add(clues.loneNumbers, n, (o) => o === n)
     }
     if (line.y + line.h >= 0.8) {
+      // the copyright line's (last) year — only beside something like "Wizards of the Coast"
+      if (/w\w{0,3}[rz]\w*|coa|cou|goa|cea/i.test(text)) {
+        const ys = Array.from(text.matchAll(/(?<!\d)((?:19|20)\d{2})(?!\d)/g)).map((m) => +m[1]).filter((y) => y >= 1993 && y <= 2030)
+        if (ys.length) add(clues.years, Math.max(...ys), (o) => o === Math.max(...ys))
+      }
       // Set codes and marks: "OGN", "BLB", "SV4K", "SM2+", "M6a" — also "SM 9b" read as two words,
       // and "s1la" (S11a with a 1 read as l)
       const parts = text.split(/[\s•·*|/]+/).map((p) => p.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9+]+$/g, '')).filter(Boolean)
@@ -497,6 +507,7 @@ interface CatIndex {
   names: Map<string, ScanCard[]>     // folded name (and printed name) → cards
   marks: Map<string, Set<string>>    // Japanese set mark → set ids
   totals: Map<string, number>        // set id → card count
+  years: Map<string, number>         // set id → release year (Magic)
   printed: Map<string, number>       // set id → the size printed on its cards, when it's smaller (no secret rares)
 }
 const indexCache = new Map<string, { sig: string; at: number; index: CatIndex }>()
@@ -507,7 +518,7 @@ export function catalogIndex(cat: ScanCatalog): CatIndex {
   const sig = `${cat.cards.length}|${cat.cards[0]?.id}|${cat.cards[cat.cards.length - 1]?.id}|${cat.sets?.length ?? 0}`
   const hit = indexCache.get(cat.key)
   if (hit && hit.sig === sig && Date.now() - hit.at < INDEX_TTL_MS) return hit.index
-  const index: CatIndex = { byId: new Map(), byNum: new Map(), byOpCode: new Map(), byYgoCode: new Map(), byFabCode: new Map(), bySet: new Map(), rb: new Map(), names: new Map(), marks: new Map(), totals: new Map(), printed: new Map() }
+  const index: CatIndex = { byId: new Map(), byNum: new Map(), byOpCode: new Map(), byYgoCode: new Map(), byFabCode: new Map(), bySet: new Map(), rb: new Map(), names: new Map(), marks: new Map(), totals: new Map(), printed: new Map(), years: new Map() }
   for (const c of cat.cards) {
     index.byId.set(c.id, c)
     const k = numKey(c.number)
@@ -534,6 +545,7 @@ export function catalogIndex(cat: ScanCatalog): CatIndex {
   }
   for (const st of cat.sets ?? []) {
     index.totals.set(st.id, st.total ?? 0)
+    if (st.year) index.years.set(st.id, st.year)
     if (st.printedTotal) index.printed.set(st.id, st.printedTotal)
     const mk = jpSetMark(st.name)
     if (!mk) continue
@@ -667,6 +679,7 @@ export function matchScan(clues: ScanClues, catalogs: ScanCatalog[]): ScanCandid
     const why2 = wrongName ? `${reason} · name differs` : reason
     if (!prev || prev.score < score) best.set(key, { catalog, id: c.id, name: c.name, score, why: why2, exact: isExact || (!!prev?.exact && !wrongName) })
     else if (isExact && !prev.exact) prev.exact = true
+    if (named.has(whole)) best.get(key)!.named = true
   }
 
   // A graded slab's label names the card outright: number + set (+ name)
@@ -806,6 +819,29 @@ export function matchScan(clues: ScanClues, catalogs: ScanCatalog[]): ScanCandid
     }
 
     if (cat.key === 'mtg') {
+      // Before M15 (2014) Magic printed no set code: "244/249" and "© 2013" name the set instead.
+      // Only ever with the card's name read too — many sets share a size (M10–M14 are all 249)
+      for (const f of clues.fractions) {
+        if (f.pre) continue
+        for (const c of ix.byNum.get(numKey(f.num)) ?? []) {
+          const size = ix.printed.get(c.set ?? '') ?? ix.totals.get(c.set ?? '') ?? 0
+          const full = String(size), den = String(f.den)
+          const exactSize = f.den === size
+          // a last digit lost or misread ("146a/15" for /158)
+          const nearSize = !exactSize && full.length === 3 && (full.startsWith(den) && den.length === 2 || den.length === 3 && full.slice(0, 2) === den.slice(0, 2))
+          if (!exactSize && !nearSize) continue
+          // the set code was read: it already names the set
+          if (clues.mtgSets.some((s) => ix.bySet.has(s)) && !clues.mtgSets.includes(String(c.set))) continue
+          if (!named.has(fold(printedName(c.name)))) continue
+          const year = ix.years.get(c.set ?? '') ?? 0
+          const sameYear = clues.years.includes(year)
+          if (clues.years.length && !clues.years.some((y) => Math.abs(y - year) <= 1)) continue
+          if (nearSize && !sameYear) continue
+          // a set of exactly the size read, with this name and number, beats a near miss
+          if (nearSize && (ix.byNum.get(numKey(f.num)) ?? []).some((o) => (ix.printed.get(o.set ?? '') ?? ix.totals.get(o.set ?? '')) === f.den && fold(o.name) === fold(c.name))) continue
+          offer('mtg', c, (exactSize ? 50 : 42) + (sameYear ? 15 : 0), `number ${f.num}/${f.den}${sameYear ? ` © ${year}` : ''}`)
+        }
+      }
       const tokenSets = new Set(clues.bottomTokens.map((t) => t.toLowerCase()))
       const sets = new Set(clues.mtgSets)
       // "176a/264" (a double-faced card's front) is collector number 176 in the catalog

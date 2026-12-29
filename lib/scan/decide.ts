@@ -120,7 +120,12 @@ export function decide<T extends Scored>(candidates: T[], distances?: Array<numb
     const pictureNamesIt = first.exact === false && first.score > 0 && s1 !== null && s1 >= AI_NAMES_IT && aiLead >= AI_NAMES_LEAD && !twin
       && (!second || first.final - second.final >= MIN_LEAD + 5)
     // The text alone puts it ahead, or the picture does — clearly
-    const ahead = !second || first.score - second.score >= MIN_LEAD || aiLead >= AI_DECISIVE
+    // (each rival beaten by one or the other — a same-name card the number already rules out doesn't
+    // count against the picture's lead. Only when no card's text beats the answer's: a real 1st
+    // Edition Machamp looked most like the Shadowless one, which its text put second)
+    const beatsEach = ranked.slice(1).every((c) => c.score <= first.score
+      && (first.score - c.score >= MIN_LEAD || (s1 !== null && s1 - (c.similarity ?? -1) >= AI_DECISIVE)))
+    const ahead = !second || first.score - second.score >= MIN_LEAD || aiLead >= AI_DECISIVE || beatsEach
     if ((first.exact !== false || pictureNamesIt) && pictureOk && !vetoed && ahead && first.final >= AUTO_ACCEPT && (!second || first.final - second.final >= MIN_LEAD)) status = 'matched'
     else if (first.final >= 30 || (sBest !== null && sBest >= AI_OFFER)) status = 'pick'
     return { ranked, status }
@@ -149,6 +154,9 @@ export interface Offered extends Scored {
 export const MAX_COMPARE = 40
 // A name read this clearly is asked about even with no number (trayVerdict)
 export const NAME_READ = 70
+// …and so is a card whose whole name was read along the top, when the picture is at least this alike
+// (a name many Magic cards share scores 59, so a perfectly read one was dropped — 2026-12-29)
+export const NAMED_PICTURE = 0.4
 // A picture-only find shown in the tray (asked about, never added): this alike or more
 export const PICTURE_SHOWS = 0.55
 
@@ -165,11 +173,11 @@ export function shortlist<T extends Offered>(candidates: T[]): { close: T[]; res
 /** What the tray does with a decided scan: add it ('matched'), ask ('pick'), or drop it and ask for
  *  another scan ('reject') — nothing found, or only a loose guess (a word on a screen that happens
  *  to be a card name) — unless the picture clearly says which card it is */
-export function trayVerdict(status: ScanStatus, top: { exact: boolean; score: number } | undefined, topDistance: number | null, topPicture: number | null): ScanStatus | 'reject' {
+export function trayVerdict(status: ScanStatus, top: { exact: boolean; score: number; named?: boolean } | undefined, topDistance: number | null, topPicture: number | null): ScanStatus | 'reject' {
   const pictured = (topDistance !== null && topDistance <= 0.3) || (topPicture !== null && topPicture >= PICTURE_SHOWS)
   // A name read clearly off a card (a Japanese name translated, a full name with its HP line —
   // NAME_READ and up) is asked about, never dropped: old Japanese cards have no number, so a holo
   // Muk was dropped five times running with the right card first in its list (2026-11-13)
-  const loose = !top || status === 'none' || (status === 'pick' && (!top.exact || top.score < 55) && !pictured && top.score < NAME_READ)
+  const loose = !top || status === 'none' || (status === 'pick' && (!top.exact || top.score < 55) && !pictured && top.score < NAME_READ && !(top.named && (topPicture ?? 0) >= NAMED_PICTURE))
   return loose ? 'reject' : status
 }
