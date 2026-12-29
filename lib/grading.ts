@@ -32,10 +32,12 @@ const halves = (from: number, to: number) => {
 
 export const GRADERS: Record<string, GraderInfo> = {
   // PSA: whole grades, and half grades from 1.5 to 8.5 — never a 9.5. No premium labels.
+  // The quick chips are whole grades only (Owner, 2026-12-29: half grades are rare enough that
+  // they clutter the row); a half grade is still accepted through "Other".
   PSA: {
     id: 'PSA', name: 'PSA',
     grades: ['10', '9', ...halves(8.5, 1)],
-    quick: ['10', '9', '8.5', '8', '7.5', '7'],
+    quick: ['10', '9', '8', '7', '6', '5'],
     tens: [],
     subgrades: false,
     cert: { hint: '8–9 digits', numeric: true, lookup: (c) => `https://www.psacard.com/cert/${encodeURIComponent(c)}` },
