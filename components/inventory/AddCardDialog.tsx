@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef, useMemo } from 'react'
-import { X, Search, Loader2, ChevronDown, AlertCircle, Plus, Check, Award, ExternalLink } from 'lucide-react'
+import { X, Search, Loader2, ChevronDown, AlertCircle, Plus, Check, Award, ExternalLink, ArrowRight } from 'lucide-react'
 import { useStore } from '@/lib/store'
 import { useShallow } from 'zustand/react/shallow'
 import { useAuth } from '@/components/auth/AuthProvider'
@@ -19,7 +19,7 @@ import { cardImage } from '@/lib/cardImage'
 import { FullSlab } from '@/components/SlabCase'
 import { GRADER_CHOICES, graderOf, gradeWord, isValidGrade, SUBGRADE_KEYS, type GradeTier, type Subgrades } from '@/lib/grading'
 import { CardName } from '@/components/CardName'
-import { displayCurrency, toDisplay, toUSD } from '@/lib/currency'
+import { currencySymbol, displayCurrency, toDisplay, toUSD } from '@/lib/currency'
 import { fetchCardPrice } from '@/components/PriceAutoUpdater'
 import { PriceChartingCredit, gradedLabel } from '@/components/GradedPriceTag'
 import type { GradedSource } from '@/lib/api/gradedPrices'
@@ -1004,34 +1004,53 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
                     </button>
                   ))}
                 </div>
-                {gradeMode === 'send' && (
-                  <div className="mt-3 space-y-1.5">
-                    <label className="field-label">What grading cost ({displayCurrency().code})</label>
-                    <input
-                      className="input"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      inputMode="decimal"
-                      placeholder="e.g. 25"
-                      value={feeText}
-                      onChange={(e) => setFeeText(e.target.value)}
-                    />
-                    <p className="text-[0.6875rem] text-slate-500 leading-snug">
-                      Added to what you&apos;ve invested in this card
-                      {(() => {
-                        const before = splitSend ? invested(form, 1) : invested({ ...form, gradingFee: oldFee })
-                        return `: ${formatCurrency(before)} → ${formatCurrency(before + sendFee)}`
-                      })()}
-                      . It now carries its graded price, so your gain is that minus what you&apos;ve invested.
-                      {splitSend && ` One of your ${form.quantity} copies goes to grading as its own card; the other ${form.quantity - 1} stay as they are.`}
-                    </p>
-                  </div>
-                )}
+                {gradeMode === 'send' && (() => {
+                  const before = splitSend ? invested(form, 1) : invested({ ...form, gradingFee: oldFee })
+                  return (
+                    <div className="mt-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-3">
+                      <div className="flex items-end gap-3">
+                        <div className="flex-1 min-w-0">
+                          <label className="field-label">What grading cost</label>
+                          <div className="relative">
+                            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-500">{currencySymbol()}</span>
+                            <input
+                              className="input-field pl-7 tabular-nums"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              inputMode="decimal"
+                              placeholder="25.00"
+                              aria-label={`What grading cost (${displayCurrency().code})`}
+                              value={feeText}
+                              onChange={(e) => setFeeText(e.target.value)}
+                            />
+                          </div>
+                        </div>
+                        {/* What's invested in this card, before → after the fee */}
+                        <div className="shrink-0 text-right pb-1.5">
+                          <div className="text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-slate-500">Invested</div>
+                          <div className="flex items-center justify-end gap-1.5 tabular-nums">
+                            <span className={cn('text-xs', sendFee > 0 ? 'text-slate-500 line-through decoration-slate-400' : 'text-ink font-semibold text-sm')}>{formatCurrency(before)}</span>
+                            {sendFee > 0 && (
+                              <>
+                                <ArrowRight size={12} className="text-slate-500" />
+                                <span className="text-sm font-semibold text-ink">{formatCurrency(before + sendFee)}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <p className="text-[0.6875rem] text-slate-500 leading-snug">
+                        The fee is added to what you&apos;ve invested. Once graded, the card carries its graded price, so your gain is that price minus what you&apos;ve invested.
+                        {splitSend && ` One of your ${form.quantity} copies goes to grading as its own card; the other ${form.quantity - 1} stay as they are.`}
+                      </p>
+                    </div>
+                  )
+                })()}
                 {gradeMode === 'edit' && !!form.gradingCompany && oldFee > 0 && (
                   <div className="mt-3 space-y-1.5">
                     <label className="field-label">Grading costs paid ({displayCurrency().code})</label>
-                    <input className="input" type="number" min="0" step="0.01" inputMode="decimal" value={feeEditText} onChange={(e) => setFeeEditText(e.target.value)} />
+                    <input className="input-field" type="number" min="0" step="0.01" inputMode="decimal" value={feeEditText} onChange={(e) => setFeeEditText(e.target.value)} />
                   </div>
                 )}
                 {gradeMode === 'edit' && !!form.gradingCompany && (
