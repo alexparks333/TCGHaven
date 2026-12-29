@@ -45,11 +45,12 @@ const TIME_FRAME_OPTIONS: { value: 'entry' | '1d' | '7d' | '30d' | '365d'; label
 const ROW_STEP = 60
 const BASELINE_KEY = { '1d': 'd1', '7d': 'd7', '30d': 'd30', '365d': 'd365' } as const
 
-// "Last seen" totals (2026-12-28, the Owner): opening Portfolio shows, in grey, the numbers you saw last
-// time — Collection Value as it was, P&L and Return as they were for that same window (24H, 1W…) —
-// then rolls ONCE to today's when the fresh prices are in. Kept on this device per view (window,
-// floor, games, groups, "- sold"), since each view shows different totals.
-type SeenTotals = { value: number; pnl: number; pnlPct: number }
+// "Last seen" Collection Value (2026-12-28, the Owner): opening Portfolio shows, in grey, the value you
+// saw last time, then rolls ONCE to today's when the fresh prices are in. Collection Value only — P&L and
+// Return are never held: they're always the picked window's (24H, 1W…) numbers from the prices on hand
+// (2026-12-29, the Owner: holding them showed −$0.00 / −0.00%). Kept on this device per view (floor,
+// games, groups), since each view shows a different value. Older saves also carry pnl / pnlPct: unread.
+type SeenTotals = { value: number }
 const SEEN_MAX_VIEWS = 30
 const seenStorageKey = (uid: string) => `tcghaven:portfolio-seen:${uid}`
 function readSeen(uid: string | undefined): Record<string, SeenTotals> {
@@ -280,14 +281,11 @@ export default function PortfolioPage() {
   // shows numbers that differ from last time), the tiles hold the last-seen numbers in grey; whatever
   // lands in between (cached prices, live prices, baselines) doesn't move them. When the hold ends they
   // roll once to the live totals.
-  const viewKey = `${timeFrame}|${calcFloor}|${includeSold ? 1 : 0}|${[...activeGames].sort().join(',')}|${[...hiddenGroups].sort().join(',')}`
+  const viewKey = `v|${calcFloor}|${[...activeGames].sort().join(',')}|${[...hiddenGroups].sort().join(',')}`
   const seen = useRef<Record<string, SeenTotals> | null>(null)
   if (seen.current === null && uid) seen.current = readSeen(uid)
   const lastSeen = seen.current?.[viewKey] ?? null
-  const differsFromSeen = lastSeen !== null && (
-    formatCurrency(lastSeen.value) !== formatCurrency(totals.value)
-    || formatCurrency(lastSeen.pnl) !== formatCurrency(totals.pnl)
-    || formatPercent(lastSeen.pnlPct) !== formatPercent(totals.pnlPct))
+  const differsFromSeen = lastSeen !== null && formatCurrency(lastSeen.value) !== formatCurrency(totals.value)
   const [settling, setSettling] = useState(true)
   useEffect(() => {
     if (!priceLoad.complete || !settling) return
@@ -300,17 +298,19 @@ export default function PortfolioPage() {
     if (!uid || holding || demo !== null || !priceLoad.complete) return
     const map = seen.current ?? {}
     const prev = map[viewKey]
-    if (prev && prev.value === totals.value && prev.pnl === totals.pnl && prev.pnlPct === totals.pnlPct) return
+    if (prev && prev.value === totals.value) return
     delete map[viewKey]   // re-added last: the most recently seen views are the ones kept
-    map[viewKey] = { value: totals.value, pnl: totals.pnl, pnlPct: totals.pnlPct }
+    map[viewKey] = { value: totals.value }
     const keys = Object.keys(map)
     for (const k of keys.slice(0, Math.max(0, keys.length - SEEN_MAX_VIEWS))) delete map[k]
     seen.current = map
     try { localStorage.setItem(seenStorageKey(uid), JSON.stringify(map)) } catch { /* full or blocked: fine */ }
-  }, [uid, holding, demo, priceLoad.complete, viewKey, totals])
+  }, [uid, holding, demo, priceLoad.complete, viewKey, totals.value])
 
-  const shown = demo !== null ? { ...totals, ...demo } : holding && lastSeen ? { ...totals, ...lastSeen } : totals
-  const staleLook = pricesRefreshing || demoUpdating || holding
+  // Only Collection Value takes the last-seen number; P&L and Return always show the window's own
+  const shown = demo !== null ? { ...totals, ...demo } : holding && lastSeen ? { ...totals, value: lastSeen.value } : totals
+  const pnlStale = pricesRefreshing || demoUpdating
+  const staleLook = pnlStale || holding
 
 
   // By-game breakdown — respects floor + activeGames but always shows selected games
@@ -484,7 +484,7 @@ export default function PortfolioPage() {
             {noWindowHistory
               ? <span className="text-xl md:text-2xl font-bold text-slate-500">—</span>
               : <span className={`text-xl md:text-2xl font-bold ${shown.pnl >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                  <RollingNumber value={`${shown.pnl > 0 ? '+' : ''}${formatCurrency(shown.pnl)}`} updating={staleLook} />
+                  <RollingNumber value={`${shown.pnl > 0 ? '+' : ''}${formatCurrency(shown.pnl)}`} updating={pnlStale} />
                 </span>}
             {showHistoryNote
               ? <span className="text-[0.625rem] text-slate-500">{noWindowHistory ? `No prices from ${windowAgo} ago yet` : `${periodCardCount} card${periodCardCount !== 1 ? 's' : ''} w/ history`}</span>
@@ -501,7 +501,7 @@ export default function PortfolioPage() {
             {noWindowHistory
               ? <span className="text-xl md:text-2xl font-bold text-slate-500">—</span>
               : <span className={`text-xl md:text-2xl font-bold ${shown.pnlPct >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                  <RollingNumber value={formatPercent(shown.pnlPct)} updating={staleLook} />
+                  <RollingNumber value={formatPercent(shown.pnlPct)} updating={pnlStale} />
                 </span>}
             {showHistoryNote && (
               <span className="text-[0.625rem] text-slate-500">
