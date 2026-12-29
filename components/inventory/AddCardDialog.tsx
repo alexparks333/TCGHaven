@@ -20,7 +20,7 @@ import { FullSlab } from '@/components/SlabCase'
 import { GRADER_CHOICES, graderOf, gradeWord, isValidGrade, SUBGRADE_KEYS, type GradeTier, type Subgrades } from '@/lib/grading'
 import { CardName } from '@/components/CardName'
 import { currencySymbol, displayCurrency, toDisplay, toUSD } from '@/lib/currency'
-import { fetchCardPrice } from '@/components/PriceAutoUpdater'
+import { fetchCardPrice, fetchCardPrices } from '@/components/PriceAutoUpdater'
 import { PriceChartingCredit, gradedLabel } from '@/components/GradedPriceTag'
 import type { GradedSource } from '@/lib/api/gradedPrices'
 import { ALL_GAMES } from '@/lib/types'
@@ -365,21 +365,57 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
   // price), so the Market Price field shows that, with the credit, once a grade is picked. Asked of
   // the same price route Inventory uses; null = not a slab, or not answered yet.
   const [gradedQuote, setGradedQuote] = useState<{ key: string; price: number; source?: GradedSource } | null>(null)
-  const quoteKey = form.apiId && form.gradingCompany && form.grade
-    ? [form.game, form.apiId, form.isFoil ? 1 : 0, form.edition ?? '', form.finish ?? '', form.language ?? '', form.gradingCompany, form.grade, form.gradeTier ?? ''].join('|')
-    : ''
+  // One printing of the card (what decides its prices before any slab) + one slab of it
+  const printingKey = form.apiId ? [form.game, form.apiId, form.isFoil ? 1 : 0, form.edition ?? '', form.finish ?? '', form.language ?? ''].join('|') : ''
+  const slabKey = (company: string, grade: string, tier?: string | null) => `${printingKey}|${company}|${grade}|${tier ?? ''}`
+  const quoteKey = printingKey && form.gradingCompany && form.grade ? slabKey(form.gradingCompany, form.grade, form.gradeTier) : ''
   // Answers kept per slab, so going back to a grade already asked about is instant
   const quoteCache = useRef(new Map<string, { price: number; source?: GradedSource }>())
+  // Every slab of this printing — each company's every grade, and each kind of 10 — asked for in
+  // one request as soon as the card is picked (and again when its printing changes), so picking a
+  // grade shows its price at once. A grade typed under Other that isn't listed is asked alone.
+  const prefetch = useRef<{ key: string; done: Promise<void> } | null>(null)
+  useEffect(() => {
+    if (!printingKey) return
+    const t = setTimeout(() => {
+      const slabs: Array<{ key: string; card: Card }> = []
+      for (const company of GRADER_CHOICES) {
+        if (company === 'Other') continue
+        const info = graderOf(company)
+        const tiers = [null, ...(info?.tens ?? []).map((x) => x.tier).filter(Boolean)] as Array<GradeTier | null>
+        for (const grade of info?.grades ?? QUICK_GRADES) {
+          for (const tier of grade === '10' ? tiers : [null]) {
+            const key = slabKey(company, grade, tier)
+            if (quoteCache.current.has(key)) continue
+            slabs.push({ key, card: { ...form, id: `q${slabs.length}`, gradingCompany: company, grade, gradeTier: tier ?? undefined } as Card })
+          }
+        }
+      }
+      if (!slabs.length) return
+      const done = fetchCardPrices(slabs.map((x) => x.card)).then((r) => {
+        if (!r) return
+        for (const x of slabs) quoteCache.current.set(x.key, { price: r.prices[x.card.id] ?? 0, source: r.graded[x.card.id] })
+      }, () => {})
+      prefetch.current = { key: printingKey, done }
+    }, 100)
+    return () => clearTimeout(t)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [printingKey])
   useEffect(() => {
     if (!quoteKey) { setGradedQuote(null); return }
+    let stale = false
+    const answer = (r: { price: number; source?: GradedSource }) => { quoteCache.current.set(quoteKey, r); if (!stale) setGradedQuote({ key: quoteKey, ...r }) }
+    const askAlone = () => fetchCardPrice({ ...form, id: 'quote' } as Card, { company: form.gradingCompany!, grade: form.grade, tier: form.gradeTier ?? null })
+      .then((r) => r, () => ({ price: 0 })).then(answer)
     const known = quoteCache.current.get(quoteKey)
     if (known) { setGradedQuote({ key: quoteKey, ...known }); return }
-    let stale = false
-    const t = setTimeout(() => {
-      fetchCardPrice({ ...form, id: 'quote' } as Card, { company: form.gradingCompany!, grade: form.grade, tier: form.gradeTier ?? null })
-        .then((r) => r, () => ({ price: 0 }))
-        .then((r) => { quoteCache.current.set(quoteKey, r); if (!stale) setGradedQuote({ key: quoteKey, ...r }) })
-    }, 150)
+    // The whole-card request already on its way: wait for it, then ask alone only if it missed
+    const pending = prefetch.current?.key === printingKey ? prefetch.current.done : null
+    if (pending) {
+      pending.then(() => { if (stale) return; const got = quoteCache.current.get(quoteKey); if (got) answer(got); else askAlone() })
+      return () => { stale = true }
+    }
+    const t = setTimeout(askAlone, 150)
     return () => { stale = true; clearTimeout(t) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quoteKey])
