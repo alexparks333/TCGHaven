@@ -1314,6 +1314,15 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
               {catalogMarketPrice() > 0 && (
                 <div className="mt-1 text-sm font-semibold text-emerald-600">{formatCurrency(gradedMarket ? gradedMarket.price : conditionPrice(catalogMarketPrice(), form))}</div>
               )}
+              {/* A slab with no graded price for its grade (or no grade picked yet) is shown at the
+                  card's raw price — say so, so it doesn't read as the slab's price. Waits for the
+                  graded quote to answer, so it doesn't flash while one is coming. */}
+              {catalogMarketPrice() > 0 && form.gradingCompany && !gradedMarket && (!quoteKey || gradedQuote?.key === quoteKey) && (
+                <div className="text-[0.625rem] text-slate-500 leading-snug"
+                  title={form.grade ? `No ${form.gradingCompany} ${form.grade} sales on PriceCharting yet, so this is the card's raw price` : 'Pick a grade to see its graded price'}>
+                  Raw price{form.grade ? ` · no ${form.gradingCompany} ${form.grade} sales yet` : ''}
+                </div>
+              )}
             </div>
           </div>
         </div>
