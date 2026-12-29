@@ -19,6 +19,7 @@ import { AuthGuard } from '@/components/auth/AuthGuard'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { removeCard, removeCards, editCard as editCardInFirestore, saveSoldCard, newCardRef } from '@/lib/firebase/db'
 import { SOLD_VIA } from '@/lib/sold'
+import { gainBasis, invested } from '@/lib/entryBaseline'
 import { saveTrackedGames } from '@/lib/firebase/preferences'
 import { cn } from '@/lib/utils'
 
@@ -73,7 +74,8 @@ export default function InventoryPage() {
   const {
     cards, deleteCard, addSoldCard, activeGame, setActiveGame, updateCard,
     trackedGames, setTrackedGames,
-  } = useStore(useShallow((s) => ({ cards: s.cards, deleteCard: s.deleteCard, addSoldCard: s.addSoldCard, activeGame: s.activeGame, setActiveGame: s.setActiveGame, updateCard: s.updateCard, trackedGames: s.trackedGames, setTrackedGames: s.setTrackedGames })))
+    priceBaselines, gradedSources,
+  } = useStore(useShallow((s) => ({ priceBaselines: s.priceBaselines, gradedSources: s.gradedSources, cards: s.cards, deleteCard: s.deleteCard, addSoldCard: s.addSoldCard, activeGame: s.activeGame, setActiveGame: s.setActiveGame, updateCard: s.updateCard, trackedGames: s.trackedGames, setTrackedGames: s.setTrackedGames })))
   const { user, dataLoading } = useAuth()
   const router = useRouter()
   // Mac keyboards say ⌘ for the recently-sold click (read after the first render, so server and browser agree)
@@ -322,10 +324,14 @@ export default function InventoryPage() {
     const partial = qty < lotQty
     // Part of a lot: the sold cards get their own id, the rest stay in Inventory under the old one
     const soldId = partial ? newCardRef(user.uid).id : sellCard.id
+    // Grading fees go with the copies: the sold ones take their share, the rest keep theirs
+    const fee = sellCard.gradingFee && sellCard.gradingFee > 0 ? sellCard.gradingFee : 0
+    const keptFee = partial && fee ? { gradingFee: Math.round(fee * ((lotQty - qty) / lotQty) * 100) / 100 } : {}
     const soldCard: SoldCard = {
       ...sellCard,
       id: soldId,
       quantity: qty,
+      ...(partial && fee && { gradingFee: Math.round(fee * (qty / lotQty) * 100) / 100 }),
       soldDate: saleDate,
       soldPrice: toUSD(parseFloat(salePrice) || 0), // stored in USD
       soldAt,
@@ -341,11 +347,11 @@ export default function InventoryPage() {
 
     try {
       await Promise.race([saveSoldCard(user.uid, soldId, soldCardData), timeout])
-      if (partial) await Promise.race([editCardInFirestore(user.uid, cardId, { quantity: lotQty - qty }), timeout])
+      if (partial) await Promise.race([editCardInFirestore(user.uid, cardId, { quantity: lotQty - qty, ...keptFee }), timeout])
       else await Promise.race([removeCard(user.uid, cardId), timeout])
       // Both writes confirmed — now update local state
       addSoldCard(soldCard)
-      if (partial) updateCard(cardId, { quantity: lotQty - qty })
+      if (partial) updateCard(cardId, { quantity: lotQty - qty, ...keptFee })
       else deleteCard(cardId)
       setSellCard(null)
       setHoldProgress(0)
@@ -423,7 +429,7 @@ export default function InventoryPage() {
       // sort lots newest-first so rep is the latest purchase
       const sorted = [...lots].sort((a, b) => cardDate(b).localeCompare(cardDate(a)))
       const totalQty = lots.reduce((s, c) => s + c.quantity, 0)
-      const totalPaid = lots.reduce((s, c) => s + c.purchasePrice * c.quantity, 0)
+      const totalPaid = lots.reduce((s, c) => s + invested(c), 0)   // paid + grading fees
       const priced = lots.find((c) => (c.currentPrice ?? 0) > 0)
       return {
         key,
@@ -462,7 +468,7 @@ export default function InventoryPage() {
 
   const session = useMemo(() => {
     if (!sessionCards.length) return null
-    const paid = sessionCards.reduce((s, c) => s + c.purchasePrice * c.quantity, 0)
+    const paid = sessionCards.reduce((s, c) => s + invested(c), 0)
     const market = sessionCards.reduce((s, c) => s + copyValue(c), 0)
     const byGame = GAMES.map((game) => {
       const gc = sessionCards.filter((c) => c.game === game)
@@ -1024,7 +1030,9 @@ export default function InventoryPage() {
             {filtered.slice(0, renderLimit).map((card) => {
               const hasMarket = (card.currentPrice ?? 0) > 0
               const marketTotal = hasMarket ? card.currentPrice! * card.quantity : null
-              const pnl = hasMarket ? marketTotal! - card.purchasePrice * card.quantity : null
+              // Gain = worth − gain basis (paid, else the price the day added, + grading fees — lib/entryBaseline.ts)
+              const basis = gainBasis(card, priceBaselines, gradedSources)
+              const pnl = hasMarket && basis != null ? marketTotal! - basis * card.quantity : null
               return (
                 <div
                   key={card.id}
@@ -1128,7 +1136,7 @@ export default function InventoryPage() {
         {/* ── Sell Card Modal ── */}
         {sellCard && (() => {
           const lotQty = Math.max(1, sellCard.quantity || 1)
-          const paid = sellCard.purchasePrice * sellQty       // for the cards being sold
+          const paid = invested(sellCard, sellQty)       // for the cards being sold: paid + their grading fees
           const market = (sellCard.currentPrice ?? 0) * sellQty
           const salePriceNum = toUSD(parseFloat(salePrice) || 0) // USD, like paid
           // Profit = sale price (fees already out) − what they cost; no price paid = $0 (lib/sold.ts)

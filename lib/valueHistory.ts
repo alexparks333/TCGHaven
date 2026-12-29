@@ -1,8 +1,7 @@
 import { collection, doc, FieldPath, getDocs, limit, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore'
 import { db } from './firebase/config'
-import { entryBaseline } from './entryBaseline'
+import { entryBaseline, gainBasis, gradingFeeOf, invested } from './entryBaseline'
 import type { Card, Game, SoldCard } from './types'
-import { conditionPrice } from './pricing'
 import type { PriceBaseline } from './store'
 import type { GradedSource } from './api/gradedPrices'
 
@@ -19,11 +18,12 @@ import type { GradedSource } from './api/gradedPrices'
 // cards priced under each of a set of floors (FLOORS plus the floor set that day). A floor that day
 // didn't save uses the nearest lower one it did.
 
-/** Totals: v = value, c = cost (what was paid), e = the "since added" baseline */
-export interface GameDay { v: number; c: number; e: number }
-/** One group's totals (b: per floor, the totals of its cards priced UNDER that floor — [v, c, e];
+/** Totals: v = value, c = invested (what was paid + grading fees — lib/entryBaseline.ts), e = the price
+ *  the day added, k = the gain basis (since 2026-12-29; days saved before have none) */
+export interface GameDay { v: number; c: number; e: number; k?: number }
+/** One group's totals (b: per floor, the totals of its cards priced UNDER that floor — [v, c, e, k?];
  *  a floor missing from b = nothing under it) */
-export interface GroupDay extends GameDay { b?: Record<string, [number, number, number]> }
+export interface GroupDay extends GameDay { b?: Record<string, number[]> }
 /** One day: t = the floors it saved; g = game → group → totals ('_' = no group) */
 export interface DayTotals { t: number[]; g: Partial<Record<Game, Record<string, GroupDay>>> }
 export interface ValueDay { day: string; totals: DayTotals }
@@ -53,36 +53,42 @@ export function dayTotals(
   for (const card of cards) {
     const price = card.currentPrice ?? card.purchasePrice
     const v = price * card.quantity
-    const c = card.purchasePrice * card.quantity
-    // Since added — one rule with Portfolio (lib/entryBaseline.ts); unknown counts as today's value (no gain)
+    const c = invested(card)
+    // One rule with Portfolio (lib/entryBaseline.ts); unknown counts as today's value (no gain)
     const e = (entryBaseline(card, baselines, graded) ?? price) * card.quantity
-    const grp = ((g[card.game] ??= {})[card.group || NO_GROUP] ??= { v: 0, c: 0, e: 0 })
-    grp.v += v; grp.c += c; grp.e += e
+    const k = (gainBasis(card, baselines, graded) ?? price) * card.quantity
+    const grp = ((g[card.game] ??= {})[card.group || NO_GROUP] ??= { v: 0, c: 0, e: 0, k: 0 })
+    grp.v += v; grp.c += c; grp.e += e; grp.k! += k
     for (const f of t) {
       if (price >= f) continue
-      const under = ((grp.b ??= {})[String(f)] ??= [0, 0, 0])
-      under[0] += v; under[1] += c; under[2] += e
+      const under = ((grp.b ??= {})[String(f)] ??= [0, 0, 0, 0])
+      under[0] += v; under[1] += c; under[2] += e; under[3] += k
     }
   }
   for (const groups of Object.values(g)) for (const grp of Object.values(groups ?? {})) {
-    grp.v = round2(grp.v); grp.c = round2(grp.c); grp.e = round2(grp.e)
-    for (const k of Object.keys(grp.b ?? {})) grp.b![k] = grp.b![k].map(round2) as [number, number, number]
+    grp.v = round2(grp.v); grp.c = round2(grp.c); grp.e = round2(grp.e); grp.k = round2(grp.k ?? 0)
+    for (const f of Object.keys(grp.b ?? {})) grp.b![f] = grp.b![f].map(round2)
   }
   return { t, g }
 }
 
-/** One day's totals under the Portfolio's filters (games, hidden groups, price floor) */
-export function sumDay(totals: DayTotals, { games, hiddenGroups, floor }: ValueFilter): GameDay {
+/** One day's totals under the Portfolio's filters (games, hidden groups, price floor). k is null when
+ *  the day was saved before the gain basis was (2026-12-29) — worked out from the cards instead. */
+export function sumDay(totals: DayTotals, { games, hiddenGroups, floor }: ValueFilter): { v: number; c: number; e: number; k: number | null } {
   // The floor this day can apply: the largest it saved that isn't above the one set now
   let f: number | null = null
   if (floor > 0) for (const x of totals.t) if (x <= floor + 1e-9) f = x
-  const out = { v: 0, c: 0, e: 0 }
+  const out = { v: 0, c: 0, e: 0, k: 0 as number | null }
   for (const game of games) {
     for (const [group, grp] of Object.entries(totals.g[game] ?? {})) {
       if (group !== NO_GROUP && hiddenGroups.includes(group)) continue
       out.v += grp.v; out.c += grp.c; out.e += grp.e
+      out.k = out.k != null && grp.k != null ? out.k + grp.k : null
       const under = f != null ? grp.b?.[String(f)] : undefined
-      if (under) { out.v -= under[0]; out.c -= under[1]; out.e -= under[2] }
+      if (under) {
+        out.v -= under[0]; out.c -= under[1]; out.e -= under[2]
+        if (out.k != null) out.k = under.length > 3 ? out.k - under[3] : null
+      }
     }
   }
   return out
@@ -140,43 +146,43 @@ export function loadValueDays(uid: string): Promise<ValueDay[]> {
   return p
 }
 
-// ── Gains & Losses (Portfolio chart, 2026-12-29, the Owner) ────────────────────────────────────────
-// A copy's gain is measured from what was paid for it. Nothing paid ($0 / left empty — a gift, a pull,
-// a trade) → from its price the day it was added, so it starts at $0 and only its price changes count.
-// The daily snapshots keep each day's value (v) and since-added price (e); a copy's basis differs from
-// its since-added price by a fixed amount (paidShift), so a day's gain = v − e − the shifts of the
-// copies held that day — worked out from the cards' added / sold days, for past days too.
+// ── Gains & Losses over time (Portfolio chart, Analytics) ───────────────────────────────────────────
+// A day's gain = what was held that day minus its gain basis (lib/entryBaseline.ts), plus what every
+// sale up to that day made or lost. Days saved since 2026-12-29 carry the basis (k). Older days only have
+// the price the day added (e): the basis differs from it by fixed amounts per copy — what was paid
+// instead (from the day it was added) and grading fees (from the day it was graded) — so those days are
+// e + these shifts, worked out from the cards' added / graded / sold days.
 
-/** What one copy's gain is measured from, for the whole lot: what was paid, else its since-added price */
-export function paidShift(card: Card, baselines: Record<string, PriceBaseline>, graded: Record<string, GradedSource>): number {
-  if (!(card.purchasePrice > 0)) return 0
-  const entry = entryBaseline(card, baselines, graded) ?? card.currentPrice ?? card.purchasePrice
-  return (card.purchasePrice - entry) * card.quantity
-}
-
-/** What one sale made or lost: sold price − what was paid, else − its since-added price (the market
- *  price saved when it was added, discounted for its condition). A sold slab with nothing paid has only
- *  TCGplayer's ungraded price saved — measured from that, the whole graded premium looked like gain —
- *  so it counts as no gain or loss, as does any sale with neither price known. */
-export function saleGain(c: SoldCard): number {
-  const qty = c.quantity || 1
-  let basis: number
-  if (c.purchasePrice > 0) basis = c.purchasePrice
-  else if (!c.gradingCompany && c.priceAtEntry != null) basis = conditionPrice(c.priceAtEntry, c)
-  else basis = c.soldPrice / qty
-  return c.soldPrice - basis * qty
-}
-
-/** A sold lot's paidShift while it was held: what was paid − its since-added price (0 if nothing paid) */
-export function soldPaidShift(c: SoldCard): number {
-  if (!(c.purchasePrice > 0)) return 0
-  const qty = c.quantity || 1
-  const entry = !c.gradingCompany && c.priceAtEntry != null ? conditionPrice(c.priceAtEntry, c) : c.purchasePrice
-  return (c.purchasePrice - entry) * qty
-}
+export interface BasisEvent { day: string; shift: number; realized: number }
 
 /** The local day a copy joined the collection ('' = unknown: counted on every day) */
 export function addedDay(c: Pick<Card, 'createdAt' | 'purchaseDate'>): string {
   if (c.createdAt) { const d = new Date(c.createdAt); if (!isNaN(d.getTime())) return localDay(d) }
   return /^\d{4}-\d{2}-\d{2}/.test(c.purchaseDate ?? '') ? c.purchaseDate.slice(0, 10) : ''
+}
+
+/** A held (or, with `soldOn`, sold) lot's shifts from its price-the-day-added to its gain basis */
+export function basisEvents(card: Card, baselines: Record<string, PriceBaseline>, graded: Record<string, GradedSource>, soldOn?: string): BasisEvent[] {
+  const out: BasisEvent[] = []
+  const from = addedDay(card)
+  if (card.purchasePrice > 0) {
+    const entry = entryBaseline(card, baselines, graded) ?? card.currentPrice ?? card.purchasePrice
+    const shift = (card.purchasePrice - entry) * card.quantity
+    if (shift) out.push({ day: from, shift, realized: 0 })
+  }
+  const fee = gradingFeeOf(card)
+  if (fee) out.push({ day: card.gradedOn ?? from, shift: fee, realized: 0 })
+  if (soldOn) for (const e of [...out]) out.push({ day: soldOn, shift: -e.shift, realized: 0 })
+  return out
+}
+
+/** What one sale made or lost: sold price − the lot's gain basis (lib/entryBaseline.ts). A slab added
+ *  as a slab with nothing paid has only TCGplayer's ungraded price saved — measured from that, the
+ *  whole graded premium looked like gain — so it counts as no gain or loss, as does any sale with no
+ *  basis known. */
+export function saleGain(c: SoldCard): number {
+  const qty = c.quantity || 1
+  if (c.gradingCompany && !c.gradedOn && !(c.purchasePrice > 0)) return 0
+  const basis = gainBasis(c, {}, {})
+  return basis == null ? 0 : c.soldPrice - basis * qty
 }

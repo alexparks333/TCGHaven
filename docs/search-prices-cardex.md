@@ -91,6 +91,24 @@ and the **Cardex grid hover** (a card, not a copy: Near Mint). Copies below Near
 own Inventory / Portfolio row and profile tile (`cardIdentityKey` adds the condition). A friend's
 copies carry their condition once their app re-shares their Cardex (`SHARED_FIELDS`).
 
+### How money is counted — the one rule (2026-12-29)
+
+`lib/entryBaseline.ts` — every gain on every screen (Since Entry P&L, Top Performers, the card page,
+Inventory, the Gains & Losses chart, Analytics, the Sold page) uses it:
+
+- **Invested** (money actually spent, the Total Invested tile) = what was paid × quantity + grading fees.
+  A pull, gift or trade with nothing paid is $0.
+- **Gain basis** = what was paid — or, with nothing paid, the price the day it was added
+  (`entryBaseline()`), so it starts at $0 — plus grading fees. **Gain** = worth now − gain basis.
+- **Sent to Grade** (Edit card): asks what grading cost; the fee is added to `gradingFee`, a raw card
+  gets `gradedOn` and its graded price. Its basis keeps its RAW price the day added (so the grading jump
+  is a gain): bought $60, raw $90, graded for $25 into a $150 PSA 10 → invested $85, gain $65. One copy
+  of several splits off as its own card. **Edit Grade** fixes the grade (no money); taking the grade
+  off undoes a send (fee and `gradedOn` cleared).
+- A sale's profit = sold for − the lot's invested (Sold page) / − its gain basis (Gains & Losses).
+- Daily snapshots store the basis as `k` (since 2026-12-29); older days are worked out from each
+  copy's added / graded / sold days (`lib/valueHistory.ts` `basisEvents`).
+
 ### Where prices come from
 
 Every price is laid over from the shared catalog (rule 19; `copyPrice()` in `lib/pricing.ts` is the

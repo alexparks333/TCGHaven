@@ -80,8 +80,11 @@ An abridged view — the real type, with every game and field, is `Card` in `lib
   currentPrice?: number
   priceUpdatedAt?: string
   createdAt?: string
-  priceAtEntry?: number   // market price snapshotted when the card was first added — baseline
-                          // for Portfolio's "Since Entry" P&L timeframe
+  priceAtEntry?: number   // market price snapshotted when the card was first added (raw, Near Mint) —
+                          // the gain basis when nothing was paid (lib/entryBaseline.ts)
+  gradingFee?: number     // Sent to Grade (Edit card): grading costs for the whole lot, USD — part of
+                          // what's invested; split pro rata when part of the lot sells
+  gradedOn?: string       // YYYY-MM-DD it was sent to grade — absent for a card added as a slab
   gradingCompany?: string // e.g. "PSA", "CGC", "BGS", "SGC" — see cardIdentityKey() below; "Graded cards" below
   grade?: string          // e.g. "10", "9.5", "Authentic"
   group?: string          // user-defined group label (e.g. "Alex & Brother's Cards") — drives

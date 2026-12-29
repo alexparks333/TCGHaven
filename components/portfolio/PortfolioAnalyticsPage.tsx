@@ -75,7 +75,8 @@ export default function PortfolioAnalyticsPage() {
 
   // P&L and Return against each day's own "since added" baseline (saved with the day): the price
   // when added → earliest shared-history price → what was paid, as on Portfolio
-  const timeline = useMemo<TimelinePoint[]>(() => dailyValues.map(({ day, value, cost, entry }) => {
+  const timeline = useMemo<TimelinePoint[]>(() => dailyValues.map(({ day, value, cost, basis: entry }) => {
+    // P&L = worth − gain basis (paid, or the price the day added, + grading fees — lib/entryBaseline.ts)
     const pnl = value - entry
     return {
       day,

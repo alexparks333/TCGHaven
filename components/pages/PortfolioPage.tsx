@@ -12,7 +12,7 @@ import { passesSlabFilter, type PortfolioSort } from '@/lib/firebase/preferences
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { cn, formatCurrency, formatPercent, openEbaySearch, cardIdentityKey } from '@/lib/utils'
 import { GAME_COLORS, GAME_LABELS, type Game } from '@/lib/types'
-import { entryBaseline } from '@/lib/entryBaseline'
+import { gainBasis, invested } from '@/lib/entryBaseline'
 import dynamic from 'next/dynamic'
 import { LogoLoader } from '@/components/LogoLoader'
 import { cardImage } from '@/lib/cardImage'
@@ -89,7 +89,8 @@ export default function PortfolioPage() {
         // copyValue, lib/valueHistory.ts)
         const currentPrice = c.currentPrice ?? c.purchasePrice
         const currentVal = currentPrice * c.quantity
-        const cost = c.purchasePrice * c.quantity
+        // Money actually spent: what was paid + grading fees (lib/entryBaseline.ts — the one money rule)
+        const cost = invested(c)
 
         let pnl: number
         let pnlPct: number
@@ -100,10 +101,10 @@ export default function PortfolioPage() {
         // (the baselines come back graded for these slabs) — "—" until that history reaches back
         // far enough; since added is its graded price the day it was logged (lib/entryBaseline.ts).
         if (timeFrame === 'entry') {
-          // Since added: lib/entryBaseline.ts (one rule with the charts). A slab priced by
-          // PriceCharting is measured from its graded price the day it was logged; unknown → no
-          // gain shown, never the whole value
-          const baseline = entryBaseline(c, priceBaselines, gradedSources)
+          // Since added: measured from the gain basis — what was paid (nothing paid: the price the
+          // day it was added) plus grading fees (lib/entryBaseline.ts, one rule with the charts);
+          // unknown → no gain shown, never the whole value
+          const baseline = gainBasis(c, priceBaselines, gradedSources)
           if (baseline !== null) {
             pnl = (currentPrice - baseline) * c.quantity
             pnlPct = baseline > 0 ? ((currentPrice - baseline) / baseline) * 100 : 0
@@ -247,7 +248,7 @@ export default function PortfolioPage() {
       pnlPct = periodBase > 0 ? (pnl / periodBase) * 100 : 0
     } else {
       pnl = filtered.reduce((s, c) => s + c.pnl, 0)
-      // periodStartVal for 'entry' = baseline * qty (priceAtEntry ?? earliest ?? purchasePrice)
+      // periodStartVal for 'entry' = gain basis × qty (lib/entryBaseline.ts gainBasis)
       const entryBase = filtered.reduce((s, c) => s + c.periodStartVal, 0)
       pnlPct = entryBase > 0 ? (pnl / entryBase) * 100 : 0
     }

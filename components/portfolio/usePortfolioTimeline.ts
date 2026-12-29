@@ -3,15 +3,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '@/components/auth/AuthProvider'
 import { useStore } from '@/lib/store'
-import { addedDay, dayTotals, loadValueDays, localDay, paidShift, saleGain, soldPaidShift, sumDay, type ValueDay } from '@/lib/valueHistory'
+import { basisEvents, dayTotals, loadValueDays, localDay, saleGain, sumDay, type BasisEvent, type ValueDay } from '@/lib/valueHistory'
 import { useSoldCards } from '@/lib/soldCards'
 import type { Game } from '@/lib/types'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
 
-/** gain (with `withSales`) = what the cards held that day were worth minus what was paid for them (nothing
- *  paid: their price the day they were added), plus what every sale up to that day made or lost
- *  (lib/valueHistory.ts "Gains & Losses"). Without `withSales`: value − entry. */
-export interface TimelineDay { day: string; value: number; cost: number; entry: number; gain: number }
+/** value = worth that day; cost = invested (paid + grading fees); basis = the gain basis of what was held
+ *  (lib/entryBaseline.ts); gain = value − basis, plus (with `withSales`) what every sale up to that day
+ *  made or lost — the Gains & Losses chart */
+export interface TimelineDay { day: string; value: number; cost: number; basis: number; gain: number }
 
 /** The collection's value on each past day — for Portfolio Analytics and the Portfolio's
  *  "Over time" chart, so the two can never disagree. Read from the collector's own daily
@@ -57,29 +57,28 @@ export function usePortfolioTimeline(games: Game[], enabled = true, withSales = 
   const dailyValues = useMemo(() => {
     const filter = { games: gamesKey ? (gamesKey.split(',') as Game[]) : [], hiddenGroups: groupsKey ? groupsKey.split('\u0000') : [], floor: calcFloor }
     // Running totals by day, under the same game / group filters (and, for copies still owned, the floor
-    // by today's price): each sale's gain from its sold day on, and each copy's paid-price shift while
-    // it was held (from the day it was added until the day it sold)
+    // by today's price): for days saved without a gain basis, each copy's shift from its price the day
+    // added to its basis while it was held (lib/valueHistory.ts basisEvents); with `withSales`, each
+    // sale's gain from its sold day on
     const counts = (c: { game: Game; group?: string }) => filter.games.includes(c.game) && (!c.group || !filter.hiddenGroups.includes(c.group))
-    const events: { day: string; realized: number; shift: number }[] = []
+    const events: BasisEvent[] = []
+    for (const c of cards) {
+      if (!counts(c) || (calcFloor > 0 && (c.currentPrice ?? c.purchasePrice) < calcFloor)) continue
+      events.push(...basisEvents(c, priceBaselines, gradedSources))
+    }
     if (withSales) {
-      for (const c of cards) {
-        if (!counts(c) || (calcFloor > 0 && (c.currentPrice ?? c.purchasePrice) < calcFloor)) continue
-        const shift = paidShift(c, priceBaselines, gradedSources)
-        if (shift) events.push({ day: addedDay(c), realized: 0, shift })
-      }
       for (const c of soldCards) {
         if (!counts(c)) continue
-        events.push({ day: c.soldDate, realized: saleGain(c), shift: 0 })
-        const shift = soldPaidShift(c)
-        if (shift) events.push({ day: addedDay(c), realized: 0, shift }, { day: c.soldDate, realized: 0, shift: -shift })
+        events.push({ day: c.soldDate, shift: 0, realized: saleGain(c) }, ...basisEvents(c, {}, {}, c.soldDate))
       }
-      events.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
     }
+    events.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
     let ei = 0, realized = 0, shift = 0
     const sum = (d: ValueDay): TimelineDay => {
       const x = sumDay(d.totals, filter)
       while (ei < events.length && events[ei].day <= d.day) { realized += events[ei].realized; shift += events[ei].shift; ei++ }
-      return { day: d.day, value: x.v, cost: x.c, entry: x.e, gain: x.v - x.e - shift + realized }
+      const basis = x.k ?? x.e + shift
+      return { day: d.day, value: x.v, cost: x.c, basis, gain: x.v - basis + realized }
     }
     const past = loaded.days.filter((d) => d.day < today.day).map(sum)
     return cards.length > 0 || past.length === 0 ? [...past, sum(today)] : past

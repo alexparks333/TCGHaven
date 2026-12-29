@@ -12,6 +12,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { formatCurrency, formatPercent, formatDate, localDateString, openEbaySearch, cardexHref } from '@/lib/utils'
 import { conditionLabel, GAME_LABELS, GAME_COLORS } from '@/lib/types'
+import { gainBasis, gradingFeeOf, invested } from '@/lib/entryBaseline'
 import dynamic from 'next/dynamic'
 import { authFetch } from '@/lib/firebase/authFetch'
 import { usePremiumAccess } from '@/components/premium/PremiumProvider'
@@ -30,7 +31,7 @@ type Range = '30d' | '90d' | '1y' | 'all'
 export default function CardDetailPage() {
   const { cardId } = useParams<{ cardId: string }>()
   const router = useRouter()
-  const { cards } = useStore(useShallow((s) => ({ cards: s.cards })))
+  const { cards, priceBaselines, gradedSources } = useStore(useShallow((s) => ({ cards: s.cards, priceBaselines: s.priceBaselines, gradedSources: s.gradedSources })))
   const [range, setRange] = useState<Range>('all')
 
   const card = cards.find((c) => c.id === cardId)
@@ -107,9 +108,13 @@ export default function CardDetailPage() {
   }
 
   const currentVal = (card.currentPrice ?? card.purchasePrice) * card.quantity
-  const cost = card.purchasePrice * card.quantity
-  const pnl = currentVal - cost
-  const pnlPct = cost > 0 ? (pnl / cost) * 100 : 0
+  // The one money rule (lib/entryBaseline.ts): invested = paid + grading fees; the gain is measured from
+  // what was paid (nothing paid: the price the day it was added) plus grading fees
+  const cost = invested(card)
+  const fee = gradingFeeOf(card)
+  const basis = (gainBasis(card, priceBaselines, gradedSources) ?? (card.currentPrice ?? card.purchasePrice)) * card.quantity
+  const pnl = currentVal - basis
+  const pnlPct = basis > 0 ? (pnl / basis) * 100 : 0
   // Opens this card's set in the Cardex and goes to the card there (CardexPage's ?card= effect).
   // Japanese Pokémon has its own Cardex tab.
   const cardexLink = cardexHref(card)
@@ -178,9 +183,12 @@ export default function CardDetailPage() {
               <GradedPriceNote card={card} />
             </div>
             <div className="stat-card">
-              <span className="text-xs text-slate-500 uppercase tracking-wide font-semibold">Paid</span>
+              <span className="text-xs text-slate-500 uppercase tracking-wide font-semibold">Invested</span>
               <span className="text-2xl font-bold text-ink">{formatCurrency(cost)}</span>
-              <span className="text-xs text-slate-500">{formatCurrency(card.purchasePrice)} each</span>
+              <span className="text-xs text-slate-500">
+                {fee > 0 ? `${formatCurrency(card.purchasePrice * card.quantity)} paid + ${formatCurrency(fee)} grading` : `${formatCurrency(card.purchasePrice)} each`}
+              </span>
+              {!(card.purchasePrice > 0) && <span className="text-[0.625rem] text-slate-500">nothing paid: gains count from its price the day you added it</span>}
             </div>
             <div className="stat-card">
               <span className="text-xs text-slate-500 uppercase tracking-wide font-semibold">P&amp;L</span>

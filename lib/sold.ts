@@ -1,12 +1,14 @@
 import type { SoldCard, SoldVia } from './types'
+import { invested } from './entryBaseline'
 
 // The Sold page's money rules (2026-12-16, the Owner's Sold page rework) — shared by the Sold page and
 // the sell flow (InventoryPage), so a sale's numbers read the same everywhere.
 //
 //  · sold for  = soldPrice — what the seller got for the lot (`quantity` cards), entered with any fees
 //                already taken out (the Owner, 2026-12-16: no separate fees)
-//  · cost      = purchasePrice × quantity — no price paid means $0 (pulled from a pack, a gift), so
-//                the whole sale is profit (the Owner, 2026-12-17)
+//  · cost      = money actually spent: purchasePrice × quantity + grading fees (lib/entryBaseline.ts
+//                invested) — no price paid means $0 (pulled from a pack, a gift), so the whole sale is
+//                profit (the Owner, 2026-12-17)
 //  · profit    = sold for − cost
 
 export const SOLD_VIA: { id: SoldVia; label: string }[] = [
@@ -24,9 +26,9 @@ export interface SaleMoney {
   profit: number
 }
 
-export function saleMoney(c: Pick<SoldCard, 'soldPrice' | 'purchasePrice' | 'quantity'>): SaleMoney {
+export function saleMoney(c: Pick<SoldCard, 'soldPrice' | 'purchasePrice' | 'quantity' | 'gradingFee'>): SaleMoney {
   const soldFor = c.soldPrice || 0
-  const cost = c.purchasePrice > 0 ? c.purchasePrice * (c.quantity || 1) : 0
+  const cost = invested(c)
   return { soldFor, cost, profit: soldFor - cost }
 }
 

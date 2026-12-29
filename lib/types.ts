@@ -27,6 +27,10 @@ export interface Card {
   priceUpdatedAt?: string
   createdAt?: string
   priceAtEntry?: number   // market price snapshotted when card was first added
+  // Sent to Grade (Edit card, 2026-12-29): what grading cost for the whole lot (USD, added to what was
+  // invested — lib/entryBaseline.ts) and the local day it was graded. A card added as a slab has neither.
+  gradingFee?: number
+  gradedOn?: string       // YYYY-MM-DD
   gradingCompany?: string // e.g. "PSA", "CGC", "BGS", "SGC"
   grade?: string          // e.g. "10", "9.5", "Authentic"
   certNumber?: string     // the slab's certification number ("Slab ID") — looks the slab up on the grader's site

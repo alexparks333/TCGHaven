@@ -25,6 +25,7 @@ import { PriceChartingCredit, gradedLabel } from '@/components/GradedPriceTag'
 import type { GradedSource } from '@/lib/api/gradedPrices'
 import { ALL_GAMES } from '@/lib/types'
 import { useDebounce } from '@/lib/useDebounce'
+import { gradingFeeOf, invested } from '@/lib/entryBaseline'
 
 
 const GAMES: Game[] = [...ALL_GAMES]
@@ -174,6 +175,17 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
   const [newGroupOpen, setNewGroupOpen] = useState(false)
   // The "Other" grade box keeps exactly what's typed ("9" then "9.2"), even when it matches a chip
   const [gradeText, setGradeText] = useState(() => (quickGradesFor(editCard?.gradingCompany ?? '').includes(editCard?.grade ?? '') ? '' : editCard?.grade ?? ''))
+  // Editing a card, grading is one of two things (2026-12-29, the Owner): "Sent to Grade" — it went to a
+  // grader, which cost money (added to what's invested in it, lib/entryBaseline.ts) and it now carries
+  // its graded price — or "Edit Grade" — fixing the company / grade, no money involved. Adding a card
+  // keeps the plain Graded switch.
+  const [gradeMode, setGradeMode] = useState<'send' | 'edit' | null>(editCard?.gradingCompany ? 'edit' : null)
+  const [feeText, setFeeText] = useState('')
+  const oldFee = editCard ? gradingFeeOf(editCard) : 0
+  const [feeEditText, setFeeEditText] = useState(() => (oldFee ? String(toDisplay(oldFee)) : ''))
+  const sendFee = toUSD(parseFloat(feeText) || 0)
+  // Sending one copy of several: it becomes its own card, the rest stay as they are
+  const splitSend = gradeMode === 'send' && !!editCard && form.quantity > 1
   // The card preview: is the chosen card's art landscape (Star Wars leaders and bases, Riftbound
   // battlefields)? A slab holds those turned on their side.
   const [artLandscape, setArtLandscape] = useState(false)
@@ -472,8 +484,45 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
 
     if (editCard) {
       try {
-        await Promise.race([editCardInFirestore(user.uid, editCard.id, cardData), timeout])
-        updateCard(editCard.id, cardData)
+        if (gradeMode === 'send' && form.gradingCompany) {
+          // Sent to Grade: the fee joins what's invested in this copy; a raw card is graded from today
+          // (its gain basis keeps its raw price the day it was added — lib/entryBaseline.ts). A slab sent
+          // again (a regrade) just adds the fee.
+          const lotQty = Math.max(1, form.quantity)
+          const ownFee = splitSend ? oldFee / lotQty : oldFee
+          const graded = {
+            ...cardData,
+            gradingFee: Math.round((ownFee + sendFee) * 100) / 100,
+            ...(!editCard.gradingCompany ? { gradedOn: localDateString() } : editCard.gradedOn ? { gradedOn: editCard.gradedOn } : {}),
+          }
+          if (splitSend) {
+            // One copy to the grader as its own card (same day added, same price then); the rest stay
+            // as they were, with their share of any earlier fees
+            const ref = newCardRef(user.uid)
+            const copy: Omit<Card, 'id'> = { ...graded, quantity: 1, ...(editCard.priceAtEntry != null && { priceAtEntry: editCard.priceAtEntry }) }
+            const rest = { quantity: lotQty - 1, ...(oldFee && { gradingFee: Math.round((oldFee - ownFee) * 100) / 100 }) }
+            await Promise.race([saveCard(user.uid, ref.id, copy), timeout])
+            await Promise.race([editCardInFirestore(user.uid, editCard.id, rest), timeout])
+            addCard({ ...copy, id: ref.id })
+            updateCard(editCard.id, rest)
+          } else {
+            await Promise.race([editCardInFirestore(user.uid, editCard.id, graded), timeout])
+            updateCard(editCard.id, graded)
+          }
+          onClose()
+          return
+        }
+        // Edit Grade: the grading costs can be corrected; taking the grade off undoes a send (no fee,
+        // not graded) — so a card graded by mistake goes back to exactly what it was
+        const editFee = toUSD(parseFloat(feeEditText) || 0)
+        const data: Omit<Card, 'id'> = {
+          ...cardData,
+          ...(!form.gradingCompany
+            ? (editCard.gradingFee || editCard.gradedOn) && { gradingFee: null as never, gradedOn: null as never }
+            : editFee !== oldFee && { gradingFee: editFee > 0 ? editFee : (null as never) }),
+        }
+        await Promise.race([editCardInFirestore(user.uid, editCard.id, data), timeout])
+        updateCard(editCard.id, data)
         onClose()
       } catch (err) {
         console.error('Firestore edit failed:', err)
@@ -918,8 +967,84 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
           })()}
 
           {/* Graded — in the dialog's own parchment and walnut: a switch; on, the company and the
-              grade as chips, and the slab label it will carry */}
+              grade as chips, and the slab label it will carry. Editing a card: Sent to Grade / Edit Grade */}
           <div className={cn('haven-panel', form.gradingCompany && 'haven-panel-on')}>
+            {editCard ? (
+              <div>
+                <div className="flex items-center gap-3">
+                  <span className="haven-medallion w-8 h-8 shrink-0"><Award size={15} /></span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-ink">Grading</span>
+                    <span className="block text-xs text-slate-500">{editCard.gradingCompany ? `${editCard.gradingCompany} ${editCard.grade ?? ''}`.trim() : 'Not graded'}</span>
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 mt-3">
+                  {([['send', 'Sent to Grade'], ['edit', 'Edit Grade']] as const).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      aria-pressed={gradeMode === m}
+                      onClick={() => {
+                        setGradeText('')
+                        if (gradeMode === m) {
+                          // Tapped again: back to the card's own grading
+                          setGradeMode(editCard.gradingCompany ? 'edit' : null)
+                          setForm((f) => ({ ...f, gradingCompany: editCard.gradingCompany ?? '', grade: editCard.grade ?? '', certNumber: editCard.certNumber ?? '', gradeTier: editCard.gradeTier, subgrades: editCard.subgrades }))
+                          return
+                        }
+                        setGradeMode(m)
+                        // Sent to Grade: a new grade (and slab) to enter; Edit Grade: the card's own, to fix
+                        setForm((f) => m === 'send'
+                          ? { ...f, gradingCompany: f.gradingCompany || 'PSA', grade: '', certNumber: '', gradeTier: undefined, subgrades: undefined }
+                          : { ...f, gradingCompany: editCard.gradingCompany || 'PSA', grade: editCard.grade ?? '', certNumber: editCard.certNumber ?? '', gradeTier: editCard.gradeTier, subgrades: editCard.subgrades })
+                      }}
+                      className={cn('haven-chip h-9 text-xs font-semibold tracking-wide', gradeMode === m && 'haven-chip-on')}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {gradeMode === 'send' && (
+                  <div className="mt-3 space-y-1.5">
+                    <label className="field-label">What grading cost ({displayCurrency().code})</label>
+                    <input
+                      className="input"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      placeholder="e.g. 25"
+                      value={feeText}
+                      onChange={(e) => setFeeText(e.target.value)}
+                    />
+                    <p className="text-[0.6875rem] text-slate-500 leading-snug">
+                      Added to what you&apos;ve invested in this card
+                      {(() => {
+                        const before = splitSend ? invested(form, 1) : invested({ ...form, gradingFee: oldFee })
+                        return `: ${formatCurrency(before)} → ${formatCurrency(before + sendFee)}`
+                      })()}
+                      . It now carries its graded price, so your gain is that minus what you&apos;ve invested.
+                      {splitSend && ` One of your ${form.quantity} copies goes to grading as its own card; the other ${form.quantity - 1} stay as they are.`}
+                    </p>
+                  </div>
+                )}
+                {gradeMode === 'edit' && !!form.gradingCompany && oldFee > 0 && (
+                  <div className="mt-3 space-y-1.5">
+                    <label className="field-label">Grading costs paid ({displayCurrency().code})</label>
+                    <input className="input" type="number" min="0" step="0.01" inputMode="decimal" value={feeEditText} onChange={(e) => setFeeEditText(e.target.value)} />
+                  </div>
+                )}
+                {gradeMode === 'edit' && !!form.gradingCompany && (
+                  <button
+                    type="button"
+                    onClick={() => { setGradeText(''); setGradeMode(null); setForm((f) => ({ ...f, gradingCompany: '', grade: '', certNumber: '', gradeTier: undefined, subgrades: undefined })) }}
+                    className="mt-2 text-[0.6875rem] font-semibold text-slate-500 hover:text-ink underline underline-offset-2"
+                  >
+                    Not graded — take the grade off{oldFee > 0 ? ' (and its grading costs)' : ''}
+                  </button>
+                )}
+              </div>
+            ) : (
             <button
               type="button"
               role="switch"
@@ -934,6 +1059,7 @@ export function AddCardDialog({ defaultGame, editCard, prefill, onClose, onSaveE
               </span>
               <span className={cn('haven-switch', form.gradingCompany && 'haven-switch-on')}><span /></span>
             </button>
+            )}
 
             {!!form.gradingCompany && (
               <div className="mt-3.5 space-y-3.5">
