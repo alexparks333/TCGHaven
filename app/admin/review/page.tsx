@@ -8,12 +8,20 @@ import { cn } from '@/lib/utils'
 
 // Every game with Needs Review (lib/api/review.ts REVIEW_GAMES), one at a time from the tabs — a
 // board per game stacked down the page stopped working at 11 games (2026-12-28). Each tab shows how
-// many cards are waiting for a decision; the first game with some opens first.
+// many reviews are still open (2026-12-29, the Owner: reviews, not cards) — the same ones the board
+// lists above Completed; the first game with some opens first.
 const GAMES: ReviewGame[] = ['riftbound', 'lorcana', 'pokemon', 'onepiece', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']
 const REGISTRY_GAMES: ReviewGame[] = ['riftbound', 'lorcana']
 
-type Waiting = { reviewed?: boolean; denied?: boolean; ignored?: boolean }
-const waitingIn = (placements: Waiting[] | undefined) => (placements ?? []).filter((p) => !p.reviewed && !p.denied && !p.ignored).length
+type Waiting = { addedAt: string; reviewed?: boolean; denied?: boolean; ignored?: boolean }
+type Side = { placements?: Waiting[]; completedReviews?: Array<{ at: string }> }
+/** Open reviews: a sync's batch not filed under Completed (or with a card back in the queue) — as the board's isFiled() */
+function openReviews(side: Side | null | undefined): number {
+  const filed = new Set((side?.completedReviews ?? []).map((c) => c.at))
+  const batches = new Map<string, Waiting[]>()
+  for (const p of side?.placements ?? []) batches.set(p.addedAt, [...(batches.get(p.addedAt) ?? []), p])
+  return Array.from(batches).filter(([at, list]) => !(filed.has(at) && list.every((p) => p.reviewed || p.denied || p.ignored))).length
+}
 
 async function loadCounts(): Promise<Partial<Record<ReviewGame, number>>> {
   const fresh = `fresh=${Date.now()}`
@@ -23,8 +31,8 @@ async function loadCounts(): Promise<Partial<Record<ReviewGame, number>>> {
       fetch(`/api/set-registry/placements?game=${g}&${fresh}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)),
   ])
   const counts: Partial<Record<ReviewGame, number>> = {}
-  for (const g of REGISTRY_GAMES) if (registry?.[g]) counts[g] = waitingIn(registry[g].placements)
-  GAMES.filter((g) => !REGISTRY_GAMES.includes(g)).forEach((g, i) => { if (own[i]) counts[g] = waitingIn(own[i].placements) })
+  for (const g of REGISTRY_GAMES) if (registry?.[g]) counts[g] = openReviews(registry[g])
+  GAMES.filter((g) => !REGISTRY_GAMES.includes(g)).forEach((g, i) => { if (own[i]) counts[g] = openReviews(own[i]) })
   return counts
 }
 
@@ -76,7 +84,7 @@ export default function Page() {
             >
               {GAME_LABELS[g]}
               {n !== undefined && n > 0 && (
-                <span className={cn('text-[0.625rem] font-bold px-1.5 py-0.5 rounded-full leading-none', active ? 'bg-white/25 text-white' : 'bg-violet-600 text-white')}>{n}</span>
+                <span title={`${n} open review${n === 1 ? '' : 's'}`} className={cn('text-[0.625rem] font-bold px-1.5 py-0.5 rounded-full leading-none', active ? 'bg-white/25 text-white' : 'bg-violet-600 text-white')}>{n}</span>
               )}
             </button>
           )
