@@ -20,6 +20,7 @@ import { cn, RARITY_LABELS_BY_GAME, formatUSD } from '@/lib/utils'
 import { GAME_COLORS, type Game } from '@/lib/types'
 import { useScrollLock } from '@/lib/useScrollLock'
 import { StaffModal } from '@/components/admin/StaffModal'
+import { LorcanaPromoSort } from '@/components/admin/LorcanaPromoSort'
 import { CardName } from '@/components/CardName'
 import { CategoriesPanel, groupSets, hasCategories, useCategories } from '@/components/admin/CatalogCategories'
 import { cardImage } from '@/lib/cardImage'
@@ -374,6 +375,7 @@ export function CatalogBrowser() {
   // Merge into… — every card of the open set moved to another one, as hand overrides the syncs keep
   const [emptySets, setEmptySets] = useState<string[]>([])
   const [mergeOpen, setMergeOpen] = useState(false)
+  const [promoSortOpen, setPromoSortOpen] = useState(false) // Lorcana: Sort promos (lib/api/lorcanaPromoSort.ts)
   const [mergeTarget, setMergeTarget] = useState('')
   const [merging, setMerging] = useState(false)
   // Rarity bubbles above the table (2026-11-24): pick any number to narrow the list; none = every card
@@ -1103,6 +1105,15 @@ export function CatalogBrowser() {
             <Layers size={14} /> Merge into…
           </button>
         )}
+        {isAdmin && activeGame === 'lorcana' && (
+          <button
+            onClick={() => setPromoSortOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700"
+            title="File every promo card in its real series (Promo Set 1–4, the Challenge seasons…) and tidy the Cardex categories — shows the plan first"
+          >
+            <Wand2 size={14} /> Sort promos
+          </button>
+        )}
       </div>
 
       {canMergeSets && mergeOpen && activeSet && (
@@ -1127,6 +1138,13 @@ export function CatalogBrowser() {
           </button>
           <button onClick={() => setMergeOpen(false)} className="px-2 py-1.5 rounded-lg text-slate-400 hover:text-ink">Cancel</button>
         </div>
+      )}
+
+      {promoSortOpen && (
+        <LorcanaPromoSort
+          onClose={() => setPromoSortOpen(false)}
+          onDone={() => { reloadSets(activeSet?.name); reloadCategories(); loadEmptySets() }}
+        />
       )}
 
       {canMergeSets && picked.size > 0 && (

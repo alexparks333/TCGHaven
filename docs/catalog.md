@@ -446,6 +446,20 @@ it. Used 2026-12-29 to gather Lorcana's Challenge seasons under one **Lorcana Ch
 one set per season (C1 = Challenge Promo, C2 = Lorcana Challenge Year 3, C3 = Year 4), never one big
 set (their numbers restart each season).
 
+**Lorcana: Sort promos** (Admin Catalog → Lorcana, 2026-12-29 — `lib/api/lorcanaPromoSort.ts`,
+`GET/POST /api/admin/catalog/lorcana-promos`). TCGplayer files every Lorcana promo under one group,
+"Disney Lorcana Promo Cards"; lorcast lists the real series, but the sync keeps TCGplayer's copy, so
+lorcast's series sets were empty. The button shows a plan, then applies it: a promo lorcast lists in
+exactly one series (same name + number) moves there — Promo Set 1–4, Challenge Promo, Lorcana
+Challenge Year 3, EPCOT Festival of the Arts, Curator's Collection; Challenge prizes lorcast doesn't
+list go by a researched hand list (`HAND`: C1 extras, Year 3's twins, all of Year 4 = C3); the rest
+stay in the catch-all, shown in the Cardex as **Other Promos**. Duplicate sets fold into their twin
+(`FOLD`). Categories end as Booster Sets (every numbered set) · Special Sets · Lorcana Challenge ·
+Promos & Other. TCGplayer cards move through their Needs Review record (accepted), lorcast cards as
+hand overrides; a card whose twin is already in the target stays put. Run it again after new promos
+sync — it only moves what isn't sorted yet; add the next Challenge season's prizes to `HAND`.
+Lorcana's set list leaves out sets with no cards (lorcast's empty PD1, RPH…) unless staff made them.
+
 **MTG** has no registry involvement at all either, exactly like Pokémon (its set list comes live
 from `api.scryfall.com/sets`). It's by far the biggest sync (~102k printings) and runs daily in its
 own GitHub Actions job, `.github/workflows/sync-mtg.yml` (09:00 UTC, `npm run download-cards --

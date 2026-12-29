@@ -425,6 +425,11 @@ export async function getSetsForGame(game: Game, language?: Language): Promise<S
         isCustom: s.source === 'manual',
       }))
       .reverse()
+    // lorcast lists promo series whose cards the catalog holds under TCGplayer's sets (PD1, RPH…):
+    // an empty one only cluttered the pickers. Shown again as soon as a card is in it; a set staff
+    // made (New Set) always shows, so cards can be added to it. (2026-12-29)
+    const withCards = new Set((await loadVisibleCatalog<{ setName?: string; hidden?: boolean }>('lorcana')).map((c) => c.setName ?? ''))
+    if (withCards.size > 0) sets = sets.filter((s) => s.isCustom || withCards.has(s.name))
   }
 
   if (game === 'riftbound') {
