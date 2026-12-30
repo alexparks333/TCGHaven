@@ -31,6 +31,7 @@ import hmac
 import io
 import json
 import os
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -57,6 +58,14 @@ def ticket_ok(ticket):
     except Exception:
         return False
 CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache")
+# One run per cache entry: the same art sent again while it's still being analyzed waits for that run
+# and is answered from its cache file (2026-12-28: four copies of one pin ran at once — four Hi3D bills)
+_running, _running_lock = {}, threading.Lock()
+
+
+def run_lock(key):
+    with _running_lock:
+        return _running.setdefault(key, threading.Lock())
 
 
 def old_pipeline(data, quality, use_alpha):
@@ -97,6 +106,34 @@ def old_pipeline(data, quality, use_alpha):
     return body
 
 
+KEPT_HOSTS = ("firebasestorage.googleapis.com", "storage.googleapis.com")
+
+
+def fetch_kept(kept):
+    """The raw answers kept with a pin, downloaded from Firebase Storage (only there: these are URLs
+    the page sent): {job: (answer, picture key, made_at epoch)}."""
+    import calendar
+    import urllib.request
+    import fal_engine
+    out = {}
+    for job, v in (kept or {}).items():
+        if job not in fal_engine.JOB_ENDPOINTS or not isinstance(v, dict):
+            continue
+        u = urlparse(v.get("url", ""))
+        if u.scheme != "https" or u.hostname not in KEPT_HOSTS:
+            continue
+        with urllib.request.urlopen(urllib.request.Request(v["url"], headers={"User-Agent": "havenrelief"}), timeout=120) as r:
+            answer, key = fal_engine.unpack_answer(r.read())
+        try:
+            made = calendar.timegm(time.strptime(v.get("made_at", ""), "%Y-%m-%dT%H:%M:%SZ"))
+        except ValueError:
+            made = time.time()
+        out[job] = (answer, key, made)
+    if out:
+        hr.log(f"kept answers from Storage: {', '.join(out)}")
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     def cors(self):
         origin = self.headers.get("Origin", "")
@@ -104,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Relief-Ticket")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Relief-Ticket, X-Relief-Reuse")
             # Chrome's Private Network Access: a page on the internet calling localhost asks first
             self.send_header("Access-Control-Allow-Private-Network", "true")
 
@@ -124,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if urlparse(self.path).path == "/health":
-            return self.reply(200, {"ok": True, "device": "fal", "version": hr.KIT_VERSION, "compare": True})
+            return self.reply(200, {"ok": True, "device": "fal", "version": hr.KIT_VERSION, "relief_version": hr.HAVENRELIEF_VERSION, "compare": True})
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -144,9 +181,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": f"quality must be one of {list(hr.QUALITY)}"})
         use_alpha = parse_qs(url.query).get("alpha", ["1"])[0] != "0"
         old = parse_qs(url.query).get("engine", [""])[0] == "old" and not just_normals
+        # redo=depth,normals: those parts asked afresh, the rest reused (fal_engine.PARTS)
+        import fal_engine
+        redo = tuple(p for p in parse_qs(url.query).get("redo", [""])[0].split(",") if p)
+        if any(p not in fal_engine.PARTS for p in redo):
+            return self.reply(400, {"error": f"redo takes {list(fal_engine.PARTS)}"})
+        # answers kept with the pin in Storage: {job: {"url": ..., "made_at": ISO}} (lib/reliefStudio.ts analyzeArt)
+        try:
+            reuse = fetch_kept(json.loads(self.headers.get("X-Relief-Reuse") or "{}"))
+        except Exception as e:  # noqa: BLE001 — one unreadable: buy that part again rather than fail
+            hr.log(f"kept answers unreadable ({e!r}): asking the models")
+            reuse = {}
         data = self.rfile.read(size)
         cached = os.path.join(CACHE, f"{hashlib.sha256(data).hexdigest()}-{quality}{'' if use_alpha else '-noalpha'}{'-normals' if just_normals else ''}-v{hr.KIT_VERSION}{'old' if old else hr.ANALYSIS_REV}.json")
-        if os.path.exists(cached):
+        with run_lock(cached):
+            self.analyze(data, cached, quality, use_alpha, old, just_normals, redo, reuse)
+
+    def analyze(self, data, cached, quality, use_alpha, old, just_normals, redo=(), reuse=None):
+        if os.path.exists(cached) and not redo and not reuse:
             hr.log("same art as before: answered from the cache")
             with open(cached, encoding="utf-8") as f:
                 return self.reply(200, json.load(f))
@@ -166,9 +218,14 @@ class Handler(BaseHTTPRequestHandler):
                     hr.log("normals again")
                     images, meta = hr.renormal(img, mask), {"version": hr.KIT_VERSION, "size": hr.MAX_SIDE}
                 else:
-                    images, meta, _ = hr.make_kit(src, img, on_white, mask, use_alpha)
+                    if redo:
+                        hr.log("redoing " + ", ".join(redo) + " (the rest reused)")
+                    images, meta, _ = hr.make_kit(src, img, on_white, mask, use_alpha, redo, reuse)
                 files = {}
                 for name, im in images.items():
+                    if isinstance(im, bytes):  # a raw answer, already packed
+                        files[name] = base64.b64encode(im).decode()
+                        continue
                     buf = io.BytesIO()
                     hr.save_image(im, buf, name)
                     files[name] = base64.b64encode(buf.getvalue()).decode()
@@ -184,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
             hr.log(f"analysis failed: {e!r}")
             self.reply(500, {"error": f"analysis failed: {e}"})
 
-    def log_message(self, fmt, *args):
+    def log_message(self, fmt, *args):  # noqa: D401
         pass  # hr.log covers what matters
 
 

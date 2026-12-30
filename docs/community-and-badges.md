@@ -249,7 +249,7 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
   `modelFrontPositiveZ` (unset = −z). The model is turned to its front, cut through its middle with the back half flattened, and given a
   standard back — a brushed-gold plate cut to the pin's own silhouette (vertex splat → close → fill
   holes → `traceOutline`) with the TCG HAVEN stamp, plus the badge's `pinBack` hardware
-  (`PIN_BACKS` in `lib/badges.ts`: post & clutch, two posts, magnet). Back plates are built facing −z
+  (`PIN_BACKS` in `lib/badges.ts`: Clutch — a pointed post with a solder fillet and a butterfly clutch as real ones are made: a shallow cup with a rolled lip, two sheet wings leaning in from its floor to meet at the top (the tent, the post gripped between their lips) and a small curled tongue either side; Safety pin — a bar above the middle, a coil spring, a sharpened wire, a barrel catch with its lever; Magnet — a pad, a nickel cup with a rolled rim, a dark ringed magnet. Each part lathed or a sheet with thickness, ~10–14k triangles a back. Two posts was removed 2026-12-29: `pinBackOf()` gives a saved one the clutch). The back plate follows the Metal section; the pin back has its own colour — Pin back colour (`hardwareColor`, default silver as it always was, '' = Match pin; `tintHardware()` in pinRelief.ts, hardware materials marked `userData.tint`) — and Size / Across / Up-down (`hardwareSize`, `hardwareX`, `hardwareY`: only the hardware group's transform, built at z = 0, so dragging never rebuilds it; Across is as seen from the back). The Metal and Back colour chips are one component, `MetalChips`, each Custom chip remembering its own last colour. Back plates are built facing −z
   with reversed winding and mirrored UVs (`backPlateGeometry()`) — rotating a front-facing shape
   180° mirrors it, which only looked right on symmetric pins. Plan: Creators make pins by prompt →
   image → Meshy API → preview/confirm → this same assembly.
@@ -324,9 +324,46 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
   real relief's body has no bevel (`addFlushBody()`): the skirt *is* the side, one straight wall
   from the face's edge to the back plate with smooth level normals — the bevel bulged past the
   face as a lip and its join with the skirt showed as a seam. The body's thickness is the Studio's
-  Global → Backing → Depth (`ReliefSettings.backing`, moved by `setBacking()`: only the back
+  Body → Shape → Thickness (`ReliefSettings.backing`, moved by `setBacking()`: only the back
   moves); its default `DEFAULT_BACKING` 0.059 is the old bevelled body's, so saved badges keep
-  their size. The wall's top edge is clean because the face's edge vertices read their height
+  their size. The rest of the Body tab (2026-12-28; the tabs are Body → Relief → Finish → Details,
+  were Global / Relief / Material / Normals): Edge Straight / Soft bevel / Hard bevel (`edge` `sharp` / `soft` / `hard`: hard = the same strip with a straight profile, a chamfer like Blender's one-segment bevel — lit as one flat face, as it faces (so a 45° cut mirrors one patch of the room and can read darker than the wall's streaks — real metal does too; lit through its fillet, a small hard bevel looked soft), with a fillet ≤ 1½ face cells (≤ 20% of it) at the crease onto the face, its rows bunched there, s = (1 − t)², because a perfectly sharp crease cut across the face's grid and sank a groove beside it; seams mean 0.1–0.2 cells, max ~0.9, 1.6 on a steep narrow one; the rest of this note applies to both. Soft = a quarter-round bevel from the wall's
+  top (facing out) to the face (facing up), in the wall's metal; its width is the Bevel width
+  slider, `bevel`, 0.1–3% of the pin's width on a curved track (value ∝ position², `Slider` `curve`), default `SOFT_EDGE` 0.4% a third of the way along — one slider for width and depth together, as deep as wide (a quarter circle / a 45° cut), shallower only where the wall is short (85% of it), scaled down with the width where the room narrows it. Separate width and depth sliders were tried and merged on the Owner's ask). It is its own strip (`bevelFrame()` + 16 rows in
+  `cleanRelief`), not the face's grid: drawn on the grid its steep foot crossed a row of vertices at
+  uneven distances from the edge and crinkled. `bevelFrame` is worked out once for the widest
+  (`SOFT_EDGE_MAX`) and the slider takes min(width, its room): directions in smoothed along the
+  edge (σ = ¼ of the widest), room = 80% of the way to where a ray crosses the pin's middle, never
+  past where neighbouring rays meet, tapering at most 0.4 along the edge (a fast taper stood up as a
+  fin) — 0 crossings, seams ≤ 0.4 cells at 0.4%, 1.2% and 3%, both test kits; it is cut from the face's own height field (field
+  − the circle's drop), the face under it takes the drop of the strip triangle above it
+  (`mapUnder`, per radius) and sits a hair below, and the strip has a polygon offset — so the round
+  meets the wall exactly and the art within ~0.3 cells. On soft, the levelled rim spans the round
+  and blends back into the art over an S-curve of 60% of its width (3px fixed made a cliff into a
+  groove right at the round's top). **The clean edge (2026-12-28, measured — not eyeballed — on two real kits; build v2):**
+  the metal teeth along the outer edge had two causes. (1) The mesh: edge vertices were snapped one
+  by one to the nearest outline point, up to 3½ cells, past the rows behind them — 1,920 folded
+  triangles and 41 backward wall segments on the bee. Now `reliefMesh` trims the staircase's ears
+  (triangles with ≥2 open edges), `placeRim()` puts each rim loop on its curve *in order*
+  (isotonic, ties spread), inner openings follow their own traced line (`holeLoops` of the cut),
+  and `easeBehindRim()` eases the rows behind (mesh neighbours incl. the quad diagonal) — 0 folds,
+  outline and `cutHoles` alike. Edges are counted in a typed array (grid edge = vertex × 3 steps):
+  the build is faster than before. (2) The heights: the AI's height rolls off over ~10px at the
+  edge and wobbles pixel to pixel. `levelRim()` replaces the band (and 8px outside) with a
+  normalized convolution of a ring a little further in, eased back over 3px, and the edge vertices
+  read that same field at their own spot. Steep edge triangles 79% → 0.4% (bee), 96% → 0.9%;
+  near-vertical 8,298 → 0; wall-top zigzag max 39% → 1% of depth. The scratch harness that measured
+  it built the mesh in Node with jiti on the cached kit (not kept in the repo), Pin back (`pinBack`: none or a
+  `PIN_BACKS` back, `addBackHardware()` as models get) and Back finish (`backFinish`: brushed,
+  polished, and the raised patterns `RAISED_BACKS` — waffle, sunburst, rings, diamond (knurled
+  pyramids), honeycomb, hammered, and Your own: an uploaded picture, `backImage` in Storage beside the
+  lenticular frames, its transparency (if it has any) else its brightness as height, once or tiled
+  (`backTile`). Raised ones get Height (`backHeight` → bump scale 3×, 0.5 = the old waffle), Size
+  (`backScale`) and Angle (`backAngle`). One canvas per pin, `drawBack()`, both picture and bump map,
+  redrawn only when pattern / size / angle / picture change — height is only the bump's strength), all applied by `setBody()` from `setHeight()`. Saved reliefs
+  read as 'none' / brushed / sharp (`reliefSettings()`), so live pins don't change. Every Studio
+  slider shows its number, a notch at its default and one ↺ reset; a hint "A ← → B" labels the ends
+  (`Slider`). The panel never turns the camera on its own; the view buttons swing to their side (~0.7s). The slider reaches down to 0.003 (5%; it stopped at 34% before 2026-12-28). The wall's top edge is clean because the face's edge vertices read their height
   1.5–3.5 px in from the cut (on it, the height map is half art, half the empty 0 — the edge
   zigzagged pixel by pixel), and the art texture is opaque 3 px past its edge (the mesh does the
   cutting; the alpha test was nibbling the rim). (Rounding the edge over was tried 2026-11-14 and
@@ -367,11 +404,113 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
   The kit is made the same way, with the same files (the Studio didn't change), from five calls run at once:
   **normals** = Nano Banana 3 dense perception `surface_normals` (crisp; 0.5 px off; its x axis
   points the other way, so it's flipped); **layers** = Hi3D image-to-relief (16-bit bas-relief,
-  0.4 px off); **pieces** = Nano Banana 3 `instance_segmentation` (whole objects: the 3, each wave;
-  ~3 px off, so each piece keeps its inside and regrows along the art's edges — a watershed —
-  then the colour split fills the rest); **outline** = BiRefNet v2 for art on white, keeping a hole
+  0.4 px off); **pieces** — since 2026-12-29 (`ANALYSIS_REV` fal4) `sculpt_pieces()` *cuts* where the
+  sculpt changes — an edge map of the normals' creases plus the height's steps, a seed at every local
+  calm spot of it (so each letter stroke, each honeycomb cell gets one), a watershed — and *groups*
+  those bits, weakest border first, until every border left is ≥ 0.85 (~a typical crease). Alone
+  (fal3, the same morning) that shattered busy shapes — a flame's strokes, a wave's curls — into
+  shards, so two sets of masks now weigh each border; they only vote, every border drawn is the
+  sculpt's own: **parts** = SAM 2 automatic masks on the art and on 2 × 2 overlapping crops (5 calls;
+  3 × 3 crops cut big shapes apart) — the more small masks two neighbours share, the weaker their
+  border (× 0.4…1.6); **objects** = Claude Haiku 5.5 lists the pin's separate objects with where each
+  is ("the large number 3 in the centre", "the bee's left eye"; ~$0.0004, `openrouter/router/vision`),
+  then Moondream 3 segment outlines each (~30 calls at once) — neighbours in the same smallest object
+  lose up to 0.6 off their border, but only soft creases (raw < 0.7 fully, > 1.2 not at all), so an
+  eye's rim, a band's groove or a letter on its banner stays; neighbours in different objects × 1.8.
+  If either call fails the grouping goes on with what it has (no masks = the fal3 result). Tested
+  on the bee, the 30th Anniversary and the Ultimate pins: the 3, the 0 and "th" whole, each flame
+  one piece, each wing and the crown whole, the eyes, abdomen bands and every letter still apart.
+  Tried and dropped (2026-12-29): SAM 3 by concept (missed every number and letter), EVF-SAM and
+  Florence-2 (spilled over half the pin), Moondream detect (boxed the whole pin), Sa2VA (retired).
+  Cost now ~$0.50 a pin: Hi3D ~$0.20, the normals ~$0.10–0.14 (mostly "thinking" tokens at
+  `thinking_level` high), SAM 2 ~$0.05–0.15 (billed by GPU second), Moondream ~$0.03–0.06,
+  BiRefNet and PATINA ~$0.01 each; ~2¾ min, still set by Hi3D.
+  **Versions and redoing one part** (2026-12-29). HavenRelief has a version, MAJOR.MINOR.PATCH
+  (`HAVENRELIEF_VERSION`; MINOR with every `ANALYSIS_REV`, PATCH when the maps don't change; 1.0.0 =
+  fal1 … 1.4.0 = fal5, 1.4.1 = versions + redo). Every release, with when it went live, is in
+  `lib/reliefStudio.ts` `RELIEF_RELEASES` — add each one there too. Every kit carries
+  `kit.json` (the server's meta: version, rev, made_at, cost, and per part — outline / depth / normals /
+  material / pieces — its model and when its answer was made), saved with the kit and copied onto the
+  badge as `reliefInfo`. The badge editor (now 1.5× wider) shows it and has a Redo tick per part:
+  `analyze?redo=depth,normals` asks those models afresh (new seed where one is taken) and reuses every
+  other answer. **The raw answers are kept with the pin in Storage** (since 2026-12-29): every
+  generation returns the answers it bought as `raw-{job}.npz` (job = outline / height / normals /
+  material / parts / objects; their pixels and data, `fal_engine.pack_answer` — fal's own links expire in
+  days), saved in the kit's folder and listed in `reliefKit`. The next generation sends their URLs
+  (`keptAnswers()` → `X-Relief-Reuse`); the server downloads them (Firebase Storage hosts only), reuses each
+  one made from the very same picture (`picture_key`) and buys only the ticked or missing parts; reused
+  answers keep their old URLs (`withKeptAnswers()`). So reuse works from any computer and never expires.
+  `cache/fal/` on the server is only a second layer now. Kits from before versions were recorded are dated by their Storage folder (`kit-{time}`;
+  `legacyReliefInfo()`, shown as estimated). Each part has an "i" to hover: the version that made it,
+  when, its model and what that release did. Only a MAJOR.MINOR difference flags a kit as outdated.
+  **The Depth editor** (2026-12-29): the Relief tab's top, also opened by the Depth view — post-processing
+  of the generated maps only (`settings.depthMap`, `DepthMap` in `lib/reliefStudio.ts`): Broad shape
+  (Hi3D ↔ PATINA mix; Hi3D only by default — the Owner's pick, 2026-12-29), Fine detail (the normals' share), Detail size (the broad/fine crossover, 24 px),
+  Smooth out grain, and Levels (floor, top, midtones). `smoothHeight(k, patina, p)` rebuilds the Smooth
+  relief (~¼ s at the preview's 1024, ~1 s at 2048 on save; the default comes from the kit as loaded);
+  Stepped's flat tops follow it. Stepped adds Engraving and Smooth edges (`stepEdge`, `roundWalls()`: only a band along
+  the walls between pieces is rounded, up to ~14 px each side at 2048, never more than half a piece's
+  width, so every top keeps a flat middle; the pin's outline isn't touched). Engraving (`engraving()`) is isolated: the Smooth relief's
+  detail under ~12 px, faded out at the walls, each piece's average taken out, and the height range fixed
+  with room for full-strength engraving (99.5th percentile) — the slider never moves a piece or rescales
+  the pin (tops use ~80% of the range). **Gold walls** (`settings.wall`, back on the Relief tab 2026-12-29; was
+  "Metal walls" behind `OLD_SHAPE`): steep slopes, where the straight-on art smears into streaks, are struck
+  in the pin's metal. `setWalls()` in `pinRelief.ts` (the live pin too) now cleans the steepness on the face
+  grid first — an erode + dilate drops specks a vertex or two wide, then two box passes feather it.
+  **Height layers** (2026-12-29, Relief tab, `settings.heightLayers`, `HeightLayer` in `lib/reliefStudio.ts`):
+  pick pieces, make a layer, and every piece in it gets one height. Stepped: one flat top, `step` (0 = the
+  lowest top as made, 1 = the highest; unset = the pieces' area-weighted average, `layerNaturalStep()`).
+  Smooth: the pieces are levelled to their shared average (each keeps its sculpting) and pushed by `push`
+  (fraction of the relief), eased in over ~6 px inside the layer only. Past the range as made the pin gets
+  deeper (`refSpan` → `Composed.scale` → saved `depthScale`); nothing outside a layer moves (in Stepped,
+  only the rounded wall next to it). A piece is in one height layer at most; the layers are separate from
+  the Finish tab's. **Steps** (`settings.stepCount`, Stepped): the whole pin on N evenly spaced heights between
+  the lowest and highest top as made (`stepSnap()`); height layers snap to the same steps (their slider moves
+  a step at a time). 0 = every piece its own height. **Smooth and Stepped have their own setups** (`switchMode()`): depth, gold walls and height
+  layers; the settings' fields hold the mode in use (so the live pin reads them as before), the other mode's
+  wait in `perMode`. A mode picked the first time starts with no layers and the current depth and walls. A finished generation in the badge editor saves its kit, info and reset piece settings onto
+  the badge at once (`onSaveRelief`) — before, new maps lived only in the open editor and a refresh lost them.
+  **The Pieces editor** (2026-12-29): the Pieces view's panel (the Depth view's is the Depth editor; every
+  other view shows the tabs). Post-processing of the generated piece map (`settings.pieceMap`,
+  `applyPieceMap()` in `lib/reliefStudio.ts`): Clean up specks (islands of a piece under N px at 1024 are
+  refilled from the pieces around them) and Smooth borders (up to 16 passes of a 3×3 majority vote at 1024,
+  64 at 2048). Every piece keeps its id, so names, finishes and layers stay; a piece left with no pixels is
+  simply gone. It rewrites the kit's `pieces` in place from the kept generated copy (never stacked; the
+  preview live, ≤0.1 s; the full size on save, ~0.2 s); per-piece caches check `piecesRev()`.
+  **Piece borders snapped to the art** (1.4.1, `ANALYSIS_REV` fal6): after the sculpt makes the
+  pieces, `snap_borders()` moves every border onto the art's own colour edge within 6 px (each piece
+  keeps its core; the band round its borders is re-flooded over the Lab colour gradient). On the 30th
+  pin a third of the border pixels had been over 3 px off the painted edge — the raised 3's wall
+  wobbled, its painted outline half on the top. No AI call, ~1 s.
+  **Smooth and Stepped from the raw maps** (2026-12-29, `ANALYSIS_REV` fal5; study:
+  https://claude.ai/artifact/LmbNpweb8W1yQbva3KoETK). Eleven depth/relief models were compared on three
+  pins; Hi3D stays (only Meshy Relief beat it, at $0.80 a pin, and was no better once fused). PATINA's
+  call now also returns its height (`patina.png`, an optional kit file). `smoothHeight()`
+  (`lib/reliefStudio.ts`, once per kit at load) builds the **Smooth** relief: the broad shape from Hi3D's
+  layers (averaged with `patina.png` when the kit has it) and everything finer than 24 px from the
+  normals (`detail.png`), scaled to agree in the 3–32 px band — 10–25% less grain than the old
+  0.62·layers + 0.6·detail in the Studio's version, far fewer cliffs for the art to smear down.
+  **Stepped** = every piece one flat top at the median Smooth height under it, walls crisp (1 px at
+  full size), plus **Engraving** (0–1, default 0.5): the Smooth relief's sculpting under ~6 px cut into
+  the tops. The Relief tab shows only Smooth / Stepped, Depth and Engraving for now; the old shaping
+  controls (levels, soften, detail, metal walls, hole edges, per-piece raise / flatten / smooth) wait
+  behind `OLD_SHAPE` in `ReliefStudio.tsx` until they're wired onto the new maps. Kits from before fal5
+  get the Hi3D-only Smooth. Known gap: neighbouring Stepped pieces at the same height lose their wall.
+  The view bar's **Depth** view (was Levels) shows the shaped height map; **Wireframe** draws the mesh.
+  Before it, **pieces** = Nano Banana 3 `instance_segmentation` (whole objects: the 3, each wave;
+  its "flat" colours wobble — ~150 shades in one small cell — so since 2026-12-28 (`ANALYSIS_REV`
+  fal2) a piece is an area enclosed by colour *jumps* (3 px median, jump > 14, pinched apart at thin
+  gaps), not an exact colour: grouping by exact colour shattered a bee's wings, bands and scrolls
+  into specks, which made Stepped mode wonky; ~3 px off, so each piece keeps its inside and
+  regrows along the art's edges — a watershed — then the colour split fills the rest); **outline** = BiRefNet v2 for art on white, keeping a hole
   only where the art shows white through it; **material.png** = PATINA metalness (R) + roughness
-  (G), not read by the Studio yet (meant for automatic finishes). ~$0.50 a pin (local GPU ~$0.08),
+  (G) — since 2026-12-29 an optional kit file (`OPTIONAL_KIT_FILES`, older kits have none): the
+  Studio's view bar shows it (Metallic / Roughness views) and its On pin switches turn the normal map,
+  metalness and roughness on the face on and off (`setMaterial()` in pinRelief.ts: three.js reads
+  roughness from G and metalness from B; off = the clean painted surface, roughness 0.22, no metal).
+  Normals is a preview switch; Metal / Rough are the relief's `useMetal` / `useRough` (new reliefs on,
+  older saved ones off, as they looked) and saving uploads the map as the badge's `materialMapUrl`,
+  which the 3D view applies (`look.materialUrl`). ~$0.50 a pin (local GPU ~$0.08),
   ~2½ min (Hi3D sets the pace), no GPU or cold start. fal answers are cached in
   `tools/havenrelief/cache/fal/`. Watch: Nano Banana 3 is generative — two runs of the same pin gave
   234 and 451 pieces. Rejected: Meshy Relief ($0.80, 2 px off), MoGe-2/3 (non-commercial weights
@@ -391,21 +530,27 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
   depth layers, integrated detail, Marigold normals, and Segment Anything **pieces** (16-bit
   values split across two 8-bit channels; see havenrelief.py). The server caches every analysis
   on disk by the image's bytes (`cache/`, git-ignored) and frees GPU memory between models (with
-  all three resident the card spilled into system RAM: 150s → 58s). **Staff pick the GPU**
-  (2026-11-14): uploading pin art no longer analyzes by itself (it clears the old art's kit).
-  Under the pin art, **Start Relief Studio On Local** (this computer's GPU, `server.py` on
-  `127.0.0.1:7861` — from the live site, start it with `HAVENRELIEF_ORIGINS=https://www.tcghaven.org`)
-  or **Generate Relief Studio On Cloud** (the Modal GPU Creators use — docs/creators.md "The 3D
-  maker's GPU"; billed per pin) analyzes and saves the kit with the badge (`reliefKit`). Both go
-  through `connectRelief()` (lib/reliefStudio.ts), which gets a ticket from `/api/relief/ticket`
-  (staff pass `verifyCreatorRequest`) — the local server checks it only if it has the secret set.
-  The Studio opened from the editor has the same two buttons (its empty state and "Re-analyze the
-  art"). Creators never choose: always the cloud. The Studio then opens straight onto live
+  all three resident the card spilled into system RAM: 150s → 58s). **No GPU choice** (since
+  2026-12-28 — every server runs the same fal pipeline): uploading pin art never analyzes by itself
+  (owner's ask, 2026-11-14; it clears the old art's kit). Under the pin art, **Generate 3D maps**
+  analyzes and saves the kit with the badge (`reliefKit`). It goes through `connectRelief()`
+  (lib/reliefStudio.ts), which picks the one server: on `localhost`, `server.py` on this computer
+  (`127.0.0.1:7861`; any machine, no GPU); on the live site, the hosted one from
+  `/api/relief/ticket` (staff pass `verifyCreatorRequest`; the local server checks the ticket only
+  if it has the secret set). The Creator Studio connects the same way. The Studio opened from the
+  editor offers the same Generate button in its empty state; "Re-analyze the art" shows the
+  server and a Retry. The Studio then opens straight onto live
   controls — everything below runs in the browser, no AI re-run:
   - **Relief tab:** smooth (the default since 2026-11-14) / stepped, levels (2–24, default 16, each can be switched off; colours spread along one ramp), soften steps
-    (default 15% since 2026-11-14), depth (default 4%), detail (default 100%), metal walls (was "Gold walls" — renamed 2026-11-14, they take the Global metal colour; default 0 = off: the art runs down every slope); per piece
+    (default 15% since 2026-11-14), depth (default 3% since 2026-12-28, was 4%), detail (default 100%), metal walls (was "Gold walls" — renamed 2026-11-14, they take the Global metal colour; default 0 = off: the art runs down every slope); per piece
     raise/lower, flatten, smooth edges. The "Flatten all pieces" slider was removed 2026-11-14:
-    new reliefs get `flatDefault` 1 (every piece flat — the stepped look); saved ones keep theirs.
+    new reliefs got `flatDefault` 1 (every piece flat — the stepped look). **Since 2026-12-28 new
+    reliefs get `flatDefault` 0** (and a fresh analysis resets it to 0): the fal pipeline's pieces
+    are hundreds of small instances, and flattening each one threw away Hi3D's height map — a pin of
+    flat-topped blocks. Saved ones keep theirs; "Back to the default shape" (Relief tab) resets the
+    shape settings (`SHAPE_KEYS`), not the finishes. Only the stepped part of the height (each
+    piece's level or move, plus whatever a piece is flattened to) is softened — softening the whole
+    height split at the borders cracked every border (`composeRaw`); fully flat pieces look as before.
     Raise/lower reaches `LEVEL_REACH` (4) levels past the highest and below the lowest; the pin's
     height map stays 0..1, so `compose()` reports `scale` and the depth is multiplied by it
     (saved with the badge as `depthScale`, only when over 1). With several pieces selected,
@@ -515,6 +660,182 @@ Trophies for collecting milestones, made only by TCG Haven and added over time.
   (shared with the Pin Display) is in the same parchment look and has a name search.
 - **Pin art** (`components/badges/BadgePin.tsx`): temporary SVG enamel pins (gold hexagon rim,
   enamel, emblem, ribbon) keyed by `art`; `PIN_SILHOUETTE` is the hole's shape.
+
+### Relief Studio ADV — the badge, its parts, layers & motion (2026-12-29/30, staff only)
+
+The staff portal's badge editor has one **Relief Studio ADV** button (`components/admin/PinSceneEditor.tsx`).
+Since 2026-12-30 it replaces the plain Relief Studio button there. Staff only: creators keep the simple
+BadgeMaker and its Relief Studio. The badge must be saved first, because everything made in ADV is saved
+with it.
+
+**Simple or Layered** (`BadgeDef.pinMode`, `isLayered()`; 2026-12-30). The badge editor and the ADV
+Designer have the same "3D pin" switch:
+- **From the art** (Simple, the default): the 3D pin is made from the Pin Art (maps, Relief Studio), as
+  always. The Designer shows the badge itself plus parts.
+- **Layered**: the 3D pin is built from **parts** in ADV; the **Pin Art is only the book's picture**.
+  The badge editor hides the transparency switch, Generate and the model upload. The Designer shows a
+  **Book art** card (replace it; **Make book art from the 3D** renders the layers from the front at the
+  playhead with a clear background, 1024² PNG, `badges/{id}/art-3d-*.png` — also a "Book art" button on
+  the Animate camera bar; **Start a part from the book art** copies it and any maps into a new part) and
+  the parts. The badge's own pin is offered only while older layers still show it (`SELF`).
+- Replacing the Pin Art while Layered never throws away a paid-for pin: if the badge has maps (or older
+  layers show it), `selfToPart()` keeps it as a part ("Main pin (earlier art)") and those layers switch
+  to it first.
+
+**Shapes** (`SHAPES`, `shapeOf()`, a layer whose `part` is `shape:<kind>`; `pin3d.ts` `buildShape()`):
+built-in gold pieces with no art — **Hinge** (barrel of five knuckles, pin and domed caps, a riveted leaf
+each side) and **Hinge barrel**. The barrel runs up Y through the layer's centre, so to swing a locket
+front open, put that layer's pivot on the barrel and key Turn Y. Also the three **pin backs** (Clutch / Safety pin / Magnet back, `back-*`: the standard hardware, mounting
+face at the layer's z, sticking out backwards); added behind the rearmost layer. They're in the Add picker
+under Shapes.
+
+A shape layer has a **Metal** panel under Transform (`SceneLayer.look` `{color, rough}`, `SHAPE_METALS`
+presets Gold / Rose gold / Silver / Copper / Bronze / Black, a colour picker, Roughness 0 = mirror … 1 =
+matte; `pin3d.ts` `lookShape()` — a hardware part's own darker shade and brushed parts' extra roughness
+are kept). Unset = the shape's own metal.
+
+**Global** (the Animate toolbar's toggle, beside Move / Turn / Pivot): the handle sits in the middle of
+every layer and Move / Turn take them all at once — each layer's own Move / Turn numbers change (Turn
+swings each pivot round the middle and adds the turn; `nearestEuler()` keeps the numbers reading on, e.g.
+Y −196, not a flipped equivalent). Keys follow the usual auto-key rule per layer. Pivot turns Global off.
+
+**Where the pin spins**: the badge viewer (PinInspector) turns a pin round the scene's **origin** — the
+vertical line through (0, 0, 0) — and only zooms to fit; it never re-centres. Animate shows that line
+dashed blue with a ring at the origin (hidden in the book-art render). **Centre** (toolbar, after Global)
+moves every layer, keys included, so the layers' middle as posed at the playhead lands on it.
+
+**Pin back = the Studio's choice only** (2026-12-30). A relief pin used to get a clutch added on top of
+whatever the Body tab chose, so "None" still showed one. Now `reliefArgs()` passes the Studio's `pinBack`
+and nothing else adds hardware. New reliefs start at **None**; a relief saved before the Body tab (no
+`pinBack`) reads as Clutch, and a pin with no Studio settings at all keeps the clutch — so live pins look
+the same.
+
+**Mesh detail** (`BadgeDef.meshDetail` / a part's `art.meshDetail`, 0.1–1 of the full relief grid,
+`ReliefLook.meshDetail` → `buildRelief()`): the Designer's 3D preview shows a **Geometry** readout
+(triangles, vertices — `geometryStats()`, PinInspector `onStats`) with a Mesh detail slider, saved on
+release. Lighter grids are meshed live (the Studio's saved build holds only the two standard grids), so
+a lowered pin builds a moment slower the first time. The Animate view shows the whole scene's count.
+`MAX_SCENE_LAYERS` is 8.
+
+ADV is where the badge's own pin is made *and* where its 3D pin can be built from **several pins placed
+together and animated**: a gear spinning behind a tree, say. The badge's own art still shows everywhere
+pins are flat (the book, lists); layers change only the 3D view.
+
+**Two tabs** (the toggle at the top):
+
+- **Designer**: **the badge itself** (selected first; `SELF`) and its **parts**.
+  - Working on the badge changes the real badge: `onSaveBadge` writes its pin fields onto the saved
+    badge and into the open badge editor. Its 3D maps and Studio files go to `badges/{badge}/`, like
+    before. It's the pin collectors get and the one its SELF layers show.
+  - A part is a pin made only for this badge (a gear, a tree, a banner). It never shows in a book or
+    another badge.
+
+  Both take the same numbered steps, with a status on each card (Needs art → Needs 3D maps → Needs
+  shaping → Ready):
+  1. **Art:** a cut-out PNG; see-through areas let the layers behind show.
+  2. **3D maps:** with the "Use transparency channel" switch. It's the badge editor's Generate, shared
+     through `reliefMaps.ts` `makeReliefMaps()`, so kept answers are reused and redo parts work the same.
+     The badge editor still has its own art upload and Generate too.
+  3. **Shape:** the Relief Studio, opened over ADV. For the badge itself, its drafts are keyed by the
+     badge id as before. For a part, `partAsBadge()` is used, with drafts keyed `{badge}~{part}`.
+
+  Part files go to `badges/{badge}/parts/{part}/`. **Every Designer change is written onto the saved
+  badge at once** (`onSaveBadge`, or `onSaveParts` → `scene.parts` with its saved layers untouched),
+  because maps cost money and a refresh must not lose them. New art starts it over; replacing the
+  badge's own art asks first. Deleting a part asks first, and its layers go too.
+- **Animate**: layers, back to front. The **Add a layer** list holds only **this badge itself** (`SELF`)
+  and **its parts**; unfinished parts are greyed out. The first layer is the base and carries the pin
+  back. Save writes `scene` onto the saved badge and the editor stays open. "Remove all layers" keeps
+  the parts.
+  - Layout (redone 2026-12-30): **Add** opens a picture grid of the badge and its parts. The picked
+    layer shows a key bar (previous / key all / delete the keys at the playhead / next), Move / Turn /
+    Pivot fields whose X Y Z letters scrub when dragged, and Size. Camera: Front / Angle / Side / Back /
+    Frame (F). Timeline: transport with previous / next key (`,` `.`) and a loop button, ease chips on
+    the picked key, eased stretches drawn between keys. K adds a key.
+  - **Frame box** (left of the length): the playhead's frame (24 a second), typed — fractions too
+    (0.45 = 45/100 into the first frame). A typed time stays exact (not snapped), so keys can sit between
+    frames; scrubbing and dragging keys snap to whole frames. Quick motion buttons were removed from the
+    panel (2026-12-30); `quickMotion()` stays in lib/pinScene.ts unused by the UI.
+  - **Keys are per channel** (2026-12-30, like Maya): Move X/Y/Z and Turn X/Y/Z each have their own
+    keys and curve (`SceneLayer.curves`, `ChanKey { t, v, tan, in, out, broken }`; `PinScene.v` 2 —
+    `sceneDraft()` converts the old whole-pose `keys`). Click an X / Y / Z letter (or its diamond) to key
+    or unkey that one number at the playhead; the row label keys all three; **S** keys all six. A channel
+    with keys gets a key wherever it's changed (auto-key); one without just moves. Pivot and Size don't
+    animate. Tangents (`keySlopes()`, Hermite `curveAt()`): Auto (no overshoot, flat at peaks), Spline,
+    Linear, Flat, Step, Free (dragged handles; Break / Unify).
+  - **Timeline / Graph Editor** (toggle, **G**): the timeline shows a summary row per layer (▸ opens a row
+    per channel); click / Shift-click keys, drag to move them in time, pick tangents, Del deletes. The
+    Graph Editor (`components/admin/GraphEditor.tsx`) draws each channel as a curve: select (click,
+    Shift-click, box), drag keys in time (snapped to 1/30 s) and value (Shift locks the direction), drag
+    tangent handles, type a key's time / value, double-click a curve to add a key, F frames, Normalize
+    (each curve in its own −1…1), scroll zooms (Shift: time, Alt: value), Alt / right / middle-drag pans,
+    the top ruler scrubs, the top edge drags taller.
+  - **Turning keeps its numbers** (fixed 2026-12-30): a ring adds its angle to its own number; the angles
+    are never read back from the handle's orientation (that flipped Y past 90° into X 180 / Z 180). The
+    screen-facing and trackball rings are removed, and the turn handle sits on a stand-in turned by X and Y
+    only, so its Z and Y rings match exactly what they change.
+
+**Data** (`lib/pinScene.ts`): `BadgeDef.scene = { v: 2, parts, layers, duration, loop }`.
+
+- `parts`: `{ id, name, art }`, where `art` is the pin's fields plus its `reliefKit` / `reliefInfo`.
+- Each layer has:
+  - `part` (`SELF` or a part id);
+  - a still place (`pos`, `rot` in degrees) — each channel's value while it has no keys;
+  - `scale`;
+  - `pivot`: the point it turns round, in its own units;
+  - `curves`: per channel (`tx ty tz rx ry rz`), keys `{ t, v, tan?, in?, out?, broken? }` (`v: 2`;
+    older whole-pose `keys` are converted on open).
+- Motion is **rotation and translation only**.
+- At most `MAX_SCENE_LAYERS` (6) layers and `MAX_SCENE_PARTS` (12) parts. A part is a few KB in
+  `badge_catalog/main`.
+- `layerArt()` resolves a layer. A deleted or unfinished part shows nothing. A scene with parts but no
+  layers isn't played (`sceneOf()` → null); the editor reads it with `sceneDraft()`.
+- Layers from the first day, which copied other badges, are dropped.
+
+**Motion:**
+
+- `sampleLayer()` eases between keys using the earlier key's ease: linear / ease in & out / in / out /
+  hold.
+- Before the first key and after the last, the layer holds still.
+- Rotations are plain numbers, so 0 → 720 is two turns.
+- `sceneTime()` applies the loop setting: Loop / Back and forth / Play once.
+- A layer turns round its pivot: `world = pos + S·c + R·S·(p − c)`. It's built as two groups
+  (`pin3d.ts` `makeLayerRig` / `poseLayerRig`, Euler order XYZ: Z, the face spin, turns first — a tilted gear still spins on its face).
+- Moving the pivot (`movePivot`) corrects `pos` at every key, so the layer stays put at each key.
+
+**Building and playing:** `buildPinObject()` builds `buildScenePin(scene, pinFields(def), …)` for a
+badge with layers. Each layer is `buildLayerPin()`, with the pin back only on the base. A layer that
+fails is left out with a warning. The group's `userData.animate(t)` / `userData.moves` drive it:
+
+- PinInspector (book, phone book, showcase, banner, Creator preview) and the Pin Display gallery
+  redraw every frame while a moving scene is on screen.
+- With "reduce motion" on, it holds its first frame.
+- A still scene costs nothing extra.
+
+**The Animate tab:**
+
+- Handles: Move / Turn / Pivot (W / E / R). Hold Shift to snap (0.01 moves, 15° turns). Click a layer
+  in 3D to pick it.
+- Number fields for position, rotation, pivot and size.
+- Timeline: scrub, play (space), length, loop, Add key, drag keys, per-key ease, Delete key. With keys,
+  changing a layer's place at the playhead edits that key, or adds one there.
+- Undo / redo: ⌘Z / ⇧⌘Z (parts aren't in it; they're already saved).
+
+**Stages:**
+
+1. Data + motion engine + playback in every 3D view. **Done.**
+2. The Animate editor (layers, handles, keyframes, eases, loop, undo, snap). **Done.**
+3. The Designer: badge-owned parts (art → maps → Relief Studio). **Done** (2026-12-30).
+4. Editor depth:
+   - parenting (a layer moving with another);
+   - copy / paste keys;
+   - front / side camera views;
+   - a curve view for eases.
+5. Viewers at scale:
+   - one build shared by a part used twice;
+   - a lower frame rate or a still frame on phones and Low Power;
+   - the Pin Museum rooms.
+6. Polish and checks: a `lib/pinScene.ts` test suite in CI, and a flat thumbnail made from the scene.
 
 ### Report & block (2026-12-05 — App Store guideline 1.2)
 

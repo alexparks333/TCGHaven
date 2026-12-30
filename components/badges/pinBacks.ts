@@ -9,7 +9,7 @@ import { traceOutline, brushedBack, backPlateGeometry } from './pinRelief'
 // pin's own silhouette (with the TCG HAVEN back stamp) and the chosen hardware. The pin comes out
 // the same size and orientation as the relief/stand-in pins: x/y fit in a unit square, front +z.
 
-import type { PinBackId } from '@/lib/badges'
+import { pinBackOf, type PinBackId } from '@/lib/badges'
 export type { PinBackId } from '@/lib/badges'
 
 const MASK = 512 // silhouette resolution for the back plate
@@ -87,31 +87,189 @@ export function assemblePin(root: THREE.Object3D, back: PinBackId = 'classic', f
   return group
 }
 
-/** The hardware on a pin's back, at `backZ` (the back's surface), sticking out toward −z. */
-export function addBackHardware(group: THREE.Group, backZ: number, back: PinBackId = 'classic') {
-  const silver = new THREE.MeshPhysicalMaterial({ color: 0xc9ccd1, metalness: 1, roughness: 0.32 })
-  if (back === 'magnet') {
-    const dark = new THREE.MeshPhysicalMaterial({ color: 0x55585e, metalness: 1, roughness: 0.5 })
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.02, 48), dark)
-    disc.rotation.x = Math.PI / 2
-    disc.position.z = backZ - 0.01
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.006, 8, 48), silver)
-    rim.position.z = backZ - 0.02
-    group.add(disc, rim)
-    return
+/** The hardware on a pin's back, at `backZ` (the back's surface), sticking out toward −z. The pin
+ *  is ~1 wide, so 0.1 here is ~10% of it — sized as on a real 25–40 mm pin. Every part is a real
+ *  shape (lathed or a sheet with thickness), lit by the scene like the pin. */
+export function addBackHardware(group: THREE.Group, backZ: number, back: PinBackId | string = 'classic', color?: THREE.ColorRepresentation) {
+  const kind = pinBackOf(back)
+  const base = new THREE.Color(color ?? 0xcfd2d6)
+  const nickel = new THREE.MeshPhysicalMaterial({ color: base, metalness: 1, roughness: 0.22, clearcoat: 0.3, side: THREE.DoubleSide })
+  const brushed = new THREE.MeshPhysicalMaterial({ color: base.clone().offsetHSL(0, 0, -0.03), metalness: 1, roughness: 0.38, side: THREE.DoubleSide })
+  // (the metal parts take the back's colour — pinRelief recolours them: tintHardware)
+  nickel.userData.tint = 0; brushed.userData.tint = -0.03
+  // a lathed part: profile points [radius, distance out from the back], turned round the out axis
+  const lathe = (pts: [number, number][], mat: THREE.Material, x = 0, y = 0, out = 0, segs = 64) => {
+    const g = new THREE.LatheGeometry(pts.map(([r, z]) => new THREE.Vector2(r, z)), segs)
+    g.rotateX(-Math.PI / 2) // the lathe's up (y) → out from the back (−z)
+    const m = new THREE.Mesh(g, mat)
+    m.position.set(x, y, backZ - out)
+    group.add(m)
+    return m
   }
-  const xs = back === 'double' ? [-0.2, 0.2] : [0]
-  for (const x of xs) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.15, 20), silver)
-    post.rotation.x = Math.PI / 2
-    post.position.set(x, 0, backZ - 0.075)
-    const clutch = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.022, 40), silver)
-    clutch.rotation.x = Math.PI / 2
-    clutch.position.set(x, 0, backZ - 0.1)
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.03, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), silver)
-    cap.rotation.x = -Math.PI / 2
-    cap.position.set(x, 0, backZ - 0.111)
-    group.add(post, clutch, cap)
+  if (kind === 'magnet') magnetBack(group, backZ, lathe, nickel, brushed)
+  else if (kind === 'safety') safetyBack(group, backZ, lathe, nickel, brushed)
+  else clutchBack(group, backZ, lathe, nickel, brushed)
+}
+
+type Lathe = (pts: [number, number][], mat: THREE.Material, x?: number, y?: number, out?: number, segs?: number) => THREE.Mesh
+
+
+// An arc of profile points: centre (cr, cz), radius rad, from angle a0 to a1 (radians)
+const arc = (cr: number, cz: number, rad: number, a0: number, a1: number, n = 8): [number, number][] =>
+  Array.from({ length: n + 1 }, (_, i) => { const a = a0 + ((a1 - a0) * i) / n; return [cr + rad * Math.cos(a), cz + rad * Math.sin(a)] as [number, number] })
+
+/** A sheet of metal with thickness: f(u, v) gives [x, y, out] on its outer face (u across, v along,
+ *  both 0…1); the inner face is `thick` behind it, and its four edges are closed. */
+function sheet(f: (u: number, v: number) => [number, number, number], nu: number, nv: number, thick: number, backZ: number): THREE.BufferGeometry {
+  const P = (u: number, v: number) => { const [x, y, o] = f(u, v); return new THREE.Vector3(x, y, backZ - o) }
+  const outer: THREE.Vector3[] = [], inner: THREE.Vector3[] = []
+  const e = 1e-3
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+    const u = i / nu, v = j / nv, p = P(u, v)
+    const du = P(Math.min(1, u + e), v).sub(P(Math.max(0, u - e), v)), dv = P(u, Math.min(1, v + e)).sub(P(u, Math.max(0, v - e)))
+    const n = du.cross(dv).normalize()
+    outer.push(p); inner.push(p.clone().addScaledVector(n, -thick))
+  }
+  const pos: number[] = [], idx: number[] = []
+  const add = (pts: THREE.Vector3[]) => { const b = pos.length / 3; for (const p of pts) pos.push(p.x, p.y, p.z); return b }
+  const grid = (pts: THREE.Vector3[], flip: boolean) => {
+    const b = add(pts), W = nu + 1
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const a = b + j * W + i, c = a + W
+      if (flip) idx.push(a, a + 1, c, a + 1, c + 1, c); else idx.push(a, c, a + 1, a + 1, c, c + 1)
+    }
+  }
+  grid(outer, false); grid(inner, true)
+  // the edges: a strip between outer and inner along each side of the (u, v) square
+  const side = (ring: number[]) => {
+    const pts: THREE.Vector3[] = []
+    for (const k of ring) pts.push(outer[k], inner[k])
+    const b = add(pts)
+    for (let q = 0; q < ring.length - 1; q++) { const a = b + q * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2) }
+  }
+  const W = nu + 1
+  side(Array.from({ length: W }, (_, i) => i))
+  side(Array.from({ length: W }, (_, i) => nv * W + i))
+  side(Array.from({ length: nv + 1 }, (_, j) => j * W))
+  side(Array.from({ length: nv + 1 }, (_, j) => j * W + nu))
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
+/** A wire along a path (a tube), optionally sharpened to a point at its end */
+function wire(pts: THREE.Vector3[], r: number, mat: THREE.Material, group: THREE.Group, point = false) {
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal')
+  group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(24, pts.length * 6), r, 14, false), mat))
+  const end = pts[pts.length - 1], dir = curve.getTangent(1)
+  const cap = point ? new THREE.ConeGeometry(r, r * 6, 14) : new THREE.SphereGeometry(r, 14, 10)
+  const m = new THREE.Mesh(cap, mat)
+  m.position.copy(end)
+  if (point) { m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); m.position.addScaledVector(dir, r * 3) }
+  group.add(m)
+  const start = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), mat)
+  start.position.copy(pts[0])
+  group.add(start)
+}
+
+/** Post & butterfly clutch (as real ones are made): a pointed post soldered to the back; on it, a
+ *  fabric's width out, the clutch — a shallow cup with a rolled lip, and from its floor two wings of
+ *  sheet metal leaning in to meet at the top (the tent: wide at the foot, narrow at the peak, the
+ *  post gripped between their lips), with a small curled tongue inside the cup either side. */
+function clutchBack(group: THREE.Group, backZ: number, lathe: Lathe, nickel: THREE.Material, brushed: THREE.Material) {
+  // the post, with its solder fillet at the back and a sharpened tip
+  lathe([[0, 0], [0.03, 0], [0.028, 0.002], [0.019, 0.005], [0.013, 0.011], [0.0105, 0.02], [0.0105, 0.13], [0.0085, 0.142], [0.004, 0.153], [0, 0.156]], nickel, 0, 0, 0, 40)
+  const GAP = 0.03, R = 0.1, FLOOR = 0.005
+  // the cup: a floor, a rounded wall and a rolled lip, all one sheet
+  lathe([[0.012, 0], [R - 0.012, 0], ...arc(R - 0.012, 0.012, 0.012, -Math.PI / 2, 0, 6), [R, 0.024], ...arc(R - 0.0042, 0.024, 0.0042, 0, Math.PI, 8),
+    [R - 0.0084, 0.014], ...arc(R - 0.0164, 0.014, 0.008, 0, -Math.PI / 2, 5).slice(1), [0.012, FLOOR], [0.012, 0]], brushed, 0, 0, GAP, 96)
+  // the tent's two wings: from a wide foot on the floor, leaning in to stand upright at the top,
+  // their lips a post's width apart
+  const X0 = 0.052, X1 = 0.0115, H = 0.088
+  for (const sgn of [1, -1]) {
+    group.add(new THREE.Mesh(sheet((u, v) => {
+      const hw = (0.05 - 0.032 * v) * Math.sqrt(Math.max(0, 1 - v ** 10)) + 0.004 // round-shouldered at the top
+      const w = (u * 2 - 1) * hw
+      const x = X1 + (X0 - X1) * (1 - v) ** 1.5 - 3 * w * w * (1 - v) // rounded across, like the photo's tent
+      return [sgn * x, w, GAP + FLOOR + H * v]
+    }, 20, 36, 0.004, backZ), nickel))
+  }
+  // the tongues: a small tab either side, up off the floor and curled in over it
+  for (const sgn of [1, -1]) {
+    group.add(new THREE.Mesh(sheet((u, v) => {
+      const a = v * 0.8 * Math.PI, hw = 0.017 * Math.sqrt(Math.max(0, 1 - v ** 6)) + 0.003
+      return [(u * 2 - 1) * hw, sgn * (0.052 + 0.02 * Math.cos(a)), GAP + FLOOR + 0.02 * Math.sin(a)]
+    }, 10, 20, 0.0035, backZ), nickel))
+  }
+}
+
+/** Safety-pin bar: a rounded bar soldered across the back (above the middle, so the pin hangs
+ *  upright), a coil spring at one end, a long wire pin from it with a sharpened point, and at the
+ *  other end a barrel catch with its lever that locks the point in. */
+function safetyBack(group: THREE.Group, backZ: number, lathe: Lathe, nickel: THREE.Material, brushed: THREE.Material) {
+  const Y = 0.12, HALF = 0.28, BW = 0.028
+  // the bar: a stadium of flat strip, edges eased
+  const shape = new THREE.Shape()
+  shape.absarc(-HALF + BW, 0, BW, Math.PI / 2, Math.PI * 1.5, false)
+  shape.absarc(HALF - BW, 0, BW, -Math.PI / 2, Math.PI / 2, false)
+  const bar = new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.0015, bevelSize: 0.0015, bevelOffset: -0.0015, bevelSegments: 3, curveSegments: 24 })
+  bar.translate(0, Y, -0.0075) // spans 0…0.009 out from the back
+  const barMesh = new THREE.Mesh(bar, brushed)
+  barMesh.position.z = backZ
+  group.add(barMesh)
+  const OUT0 = 0.009, WR = 0.0042 // the bar's top, the wire's radius
+  const v = (x: number, y: number, out: number) => new THREE.Vector3(x, y, backZ - out)
+  // the spring: a riveted pad, a 2½-turn coil on it, the pin wire leaving its top along the bar
+  const cx = -HALF + 0.035, cy = Y + 0.004, cr = 0.017
+  lathe([[0, 0], [0.024, 0], ...arc(0.021, 0.003, 0.003, -Math.PI / 2, Math.PI / 2, 4), [0, 0.006]], brushed, cx, cy, OUT0, 40)
+  lathe([[0, 0], [0.006, 0], [0.006, 0.034], ...arc(0.003, 0.034, 0.003, 0, Math.PI / 2, 4), [0, 0.037]], nickel, cx, cy, OUT0 + 0.004, 24)
+  const TURNS = 2.5, z0 = OUT0 + 0.01, z1 = OUT0 + 0.03
+  const path: THREE.Vector3[] = []
+  for (let i = 0; i <= 50; i++) {
+    const t = i / 50, a = Math.PI / 2 + t * TURNS * Math.PI * 2
+    path.push(v(cx + cr * Math.cos(a), cy + cr * Math.sin(a), z0 + (z1 - z0) * t))
+  }
+  // (the coil ends at its bottom side, y = cy − cr: the wire runs on from there, gently out a little)
+  const wy = cy - cr, tipX = HALF - 0.03
+  for (let i = 1; i <= 8; i++) { const t = i / 8; path.push(v(cx + 0.02 + (tipX - cx - 0.02) * t, wy, z1 + 0.006 * Math.sin(t * Math.PI))) }
+  wire(path, WR, nickel, group, true)
+  // the catch: a saddle on the bar holding a barrel (an open tube along the bar, its slot to the
+  // side the point drops in by) and the lever that turns it shut
+  const kx = HALF - 0.035
+  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.022), brushed)
+  saddle.position.copy(v(kx, wy, OUT0 + 0.011))
+  group.add(saddle)
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.04, 32, 1, false, 0.6, Math.PI * 2 - 1.2), nickel)
+  barrel.rotation.z = Math.PI / 2
+  barrel.position.copy(v(kx, wy, z1))
+  group.add(barrel)
+  for (const dx of [-0.02, 0.02]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0022, 8, 32), nickel)
+    ring.rotation.y = Math.PI / 2
+    ring.position.copy(v(kx + dx, wy, z1))
+    group.add(ring)
+  }
+  const lever = new THREE.Mesh(new THREE.CapsuleGeometry(0.004, 0.018, 4, 10), nickel)
+  lever.position.copy(v(kx + 0.008, wy + 0.016, z1 + 0.008))
+  lever.rotation.x = 0.6
+  group.add(lever)
+}
+
+/** Magnet: a pad soldered to the back, on it a nickel cup — rolled, polished rim — holding a dark
+ *  magnet disc a hair below the rim, its face turned with fine rings. */
+function magnetBack(group: THREE.Group, backZ: number, lathe: Lathe, nickel: THREE.Material, brushed: THREE.Material) {
+  lathe([[0, 0], [0.104, 0], ...arc(0.102, 0.002, 0.002, -Math.PI / 2, Math.PI / 2, 4), [0, 0.004]], brushed, 0, 0, 0)
+  const H = 0.038, R = 0.13
+  lathe([[0, 0.004], [R - 0.012, 0.004], ...arc(R - 0.012, 0.016, 0.012, -Math.PI / 2, 0, 6), [R, H - 0.008], ...arc(R - 0.008, H - 0.008, 0.008, 0, Math.PI, 10),
+    [R - 0.018, H - 0.012], [R - 0.022, H - 0.006], [0, H - 0.006]], nickel, 0, 0, 0, 96)
+  const magnet = new THREE.MeshPhysicalMaterial({ color: 0x2b2d31, metalness: 0.6, roughness: 0.42, side: THREE.DoubleSide })
+  lathe([[0, H - 0.006], [R - 0.022, H - 0.006], [R - 0.022, H - 0.004], [R - 0.025, H - 0.003], [0, H - 0.003]], magnet, 0, 0, 0, 96)
+  for (const rr of [0.032, 0.058, 0.084]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.0009, 6, 96), new THREE.MeshPhysicalMaterial({ color: 0x45484e, metalness: 0.7, roughness: 0.3 }))
+    ring.position.z = backZ - (H - 0.003)
+    group.add(ring)
   }
 }
 

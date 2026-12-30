@@ -4,6 +4,7 @@ import { edgeBackground, type EdgeLook } from '@/lib/bookEdges'
 import { badgeArt, badgeAsset } from '@/lib/badgeAssets'
 import type { Card, Game } from './types'
 import type { ReliefSettings } from './reliefStudio'
+import type { PinScene } from './pinScene'
 
 // Haven Badges — trophies for collecting milestones, shown in each profile's pin book
 // (components/badges/BadgeBook.tsx). Badges are made only by TCG Haven, in the staff portal's
@@ -224,6 +225,16 @@ export const DEFAULT_BADGE_SETS: BadgeSet[] = [
   { id: 'mtg', name: 'Magic', subtitle: 'Haven Badges', monogram: 'M', game: 'mtg', cover: { from: '#3d3a33', to: '#121110', accent: '#d8a657' } },
 ]
 
+/** What made a badge's relief kit (the HavenRelief server's meta, since 1.4 — 2026-12-29) */
+export interface ReliefInfo {
+  version: string           // HavenRelief's version (havenrelief.py HAVENRELIEF_VERSION)
+  rev: string               // its analysis revision (ANALYSIS_REV), e.g. fal5
+  madeAt: string            // ISO time the kit was made
+  cost?: number             // what fal charged for it, ~$ (0 when every part was reused)
+  parts?: Record<string, { model: string; madeAt: string; redone?: boolean }> // outline / depth / normals / material / pieces
+  estimated?: true          // worked out from when the kit was saved (kits from before versions were recorded) — never stored
+}
+
 export interface BadgeDef {
   id: string
   set: string          // which BadgeSet's book it lives in
@@ -249,6 +260,7 @@ export interface BadgeDef {
   // (name → URL, so the Studio can reopen and re-tune) and the settings depthMapUrl was baked with
   // (the viewer also reads its depth and wall)
   reliefKit?: Record<string, string>
+  reliefInfo?: ReliefInfo // what made reliefKit: HavenRelief's version, when, and each part's model and time
   relief?: ReliefSettings
   // Tiers: how far through the badge a collector is (have / total, %) decides which look their pin
   // has — [Grayscale, Full], each the % that unlocks it. Unset = DEFAULT_TIERS. Badges saved while
@@ -263,21 +275,37 @@ export interface BadgeDef {
   displayScale?: number // how big its pin is drawn wherever pins show flat (book pages, shelf, lists), 1 = as is (0.1–5) — evens out art framed bigger or smaller than the rest; unset = 1
   tiersOff?: (1 | 2 | 3)[] // [1] = Grayscale switched off (the pin stays a hole until Full). Anything else is from the old three looks and ignored — read through looksOn(); unset = both on
   finishMapUrl?: string // the Relief Studio's per-pixel finishes (R = FINISHES id in lib/reliefStudio.ts); unset = all Auto
+  materialMapUrl?: string // the kit's material.png (R = metalness, G = roughness), when the relief uses it (relief.useMetal / useRough)
   detailMapUrl?: string // its details over them (R = slot, lib/reliefStudio.ts detailMap; the slots come from relief.details); unset = none
   // The relief's shape worked out by the Studio on save (pinRelief.ts bakeReliefBuild), so the 3D
   // view needn't — used only while reliefBuildKey still matches the art, finish map and hole settings
   reliefBuildUrl?: string
   reliefBuildKey?: string
+  // Layered, animated 3D pin (staff only — the Advanced editor, lib/pinScene.ts): when set, the 3D
+  // view is built from these layers instead of the badge's own art (which still shows flat)
+  scene?: PinScene
+  /** How the 3D pin is made (staff): 'art' = from the Pin Art (the Simple way — maps, Relief Studio);
+   *  'layered' = built in Relief Studio ADV from its parts — the Pin Art is then only the book's
+   *  picture. Unset: 'layered' when the scene has layers, else 'art'. (isLayered in lib/pinScene.ts) */
+  pinMode?: 'art' | 'layered'
+  /** The relief mesh's density, 0.1–1 of the full grid (Relief Studio ADV's Mesh detail); unset = 1.
+   *  Lighter for small parts nobody sees up close. */
+  meshDetail?: number
   published?: boolean  // creator badges: true = live (BadgeMaker → Publish badge); otherwise a draft only its creator sees
 }
 
 // The standard pin backs every 3D pin gets (built in components/badges/pinBacks.ts)
-export type PinBackId = 'classic' | 'double' | 'magnet'
+// ('double', two posts, was removed 2026-12-29 — a saved one shows the clutch: pinBacks.ts pinBackOf)
+export type PinBackId = 'classic' | 'safety' | 'magnet'
 export const PIN_BACKS: { id: PinBackId; label: string }[] = [
-  { id: 'classic', label: 'Post & clutch' },
-  { id: 'double', label: 'Two posts' },
+  { id: 'classic', label: 'Clutch' },
+  { id: 'safety', label: 'Safety pin' },
   { id: 'magnet', label: 'Magnet' },
 ]
+/** A saved back as one that exists: an old 'double' (or anything unknown) gets the clutch */
+export function pinBackOf(v?: string): PinBackId {
+  return v === 'safety' || v === 'magnet' ? v : 'classic'
+}
 
 // The whole badge catalog — every book (set) and badge, in display order.
 export interface BadgeCatalog {

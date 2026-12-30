@@ -153,10 +153,19 @@ npm run test:realscans -- http://localhost:3000   # the scanner on 64 real phone
   localStorage. Kits are stored in Storage under `badges/{id}/kit-*/` (rules allow subfolders).
 - **HavenRelief pipeline** (2026-12-17 bake-off, `tools/havenrelief/fal_engine.py`, all on fal.ai):
   Nano Banana 3 surface normals (x flipped to the kit's axes), Hi3D image-to-relief (layers),
-  Nano Banana 3 instances snapped to the art's edges (pieces), BiRefNet outline, PATINA
-  `material.png`; ~$0.50 and ~2½ min a pin. The old SAM 2.1 + Marigold pipeline was removed (git
+  BiRefNet outline, PATINA `material.png` (shown and saved by the Studio: Metallic / Roughness views,
+  On pin switches); pieces cut where the sculpt changes (normals' creases, layers' steps), grouped by
+  SAM 2 part masks + named objects (Claude Haiku lists them, Moondream 3 outlines each) — the masks only
+  vote, every border is the sculpt's (`sculpt_pieces()`, fal4); PATINA's height too (`patina.png`, fal5). The Studio's
+  Smooth = Hi3D (+ PATINA) broad + normals fine (`smoothHeight()`), Stepped = a flat top per piece + Engraving;
+  the old Relief controls wait behind `OLD_SHAPE`. ~$0.60 and ~2¾ min a pin. The old SAM 2.1 + Marigold pipeline was removed (git
   history); the Studio's New / Old switch (`ReliefPipeline`) reads it from the not-yet-redeployed
   Modal app until the comparison is done — then remove the switch and redeploy. Check a model's licence before
   swapping one in (Depth Anything V2 Base/Large and Depth Anything 3 Large/Giant are
   non-commercial). Stepped levels are ranked by borders (`lib/reliefLevels.ts`, Python twin
   `piece_heights()` — keep the two in step; `npm run test:relief`).
+- **Relief Studio ADV** (staff only, the badge editor's one Studio button): `components/admin/PinSceneEditor.tsx`.
+  A badge's 3D pin is **From the art** (Simple) or **Layered** (`BadgeDef.pinMode`): Layered = built from parts,
+  the Pin Art is only the book's picture (ADV can render it from the 3D). Designer tab = the parts (art → maps →
+  Relief Studio, saved at once; Mesh detail per part); Animate tab = layers (parts + built-in shapes like Hinge),
+  per-channel keys + Graph Editor → `BadgeDef.scene` (`lib/pinScene.ts`), built by `pin3d.ts` `buildScenePin()`.

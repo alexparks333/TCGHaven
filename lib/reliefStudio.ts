@@ -6,6 +6,7 @@
 
 import { ref, uploadBytes, getDownloadURL, type FirebaseStorage } from 'firebase/storage'
 import { pieceHeights } from './reliefLevels'
+import { pinBackOf, type PinBackId, type ReliefInfo } from './badges'
 
 export interface ReliefSettings {
   mode: 'smooth' | 'stepped'
@@ -16,6 +17,13 @@ export interface ReliefSettings {
   off: number[]         // stepped: levels switched off (0 = lowest) — their pieces join the nearest level still on
   soften: number        // 0–1: how soft every step edge is
   detail: number        // 0–1: how much fine sculpted detail rides on top
+  engrave?: number      // Stepped (raw maps): how much of the fine sculpting is cut into the flat tops, 0–1
+  stepEdge?: number     // Stepped (raw maps): Smooth edges — how far the walls between tops are rounded, 0 (crisp) – 1
+  stepCount?: number    // Stepped's Steps: how many heights the whole pin uses (evenly spaced, lowest top → highest); 0 / unset = every piece its own
+  perMode?: Partial<Record<'smooth' | 'stepped', ModeSetup>> // the other mode's own setup, kept while this one is in use (switchMode)
+  heightLayers?: HeightLayer[] // the Relief tab's layers: groups of pieces sharing one height (HeightLayer)
+  pieceMap?: PieceMap   // the Pieces editor: clean-up of the generated piece map (applyPieceMap)
+  depthMap?: DepthMap   // the Depth editor: post-processing of the generated maps into the height (smoothHeight)
   depth: number         // relief height as a fraction of the pin's width (die-struck ≈ 0.02–0.03)
   depthScale?: number   // set on save: Composed.scale — the saved height map spans more than the usual
                         // range (a piece moved past the top or bottom level), so the depth is scaled to match
@@ -52,6 +60,23 @@ export interface ReliefSettings {
   // Global: the body's thickness behind the face (fraction of the pin's width) — only the back
   // moves; nothing to do with the relief's own depth. Unset in older saves = DEFAULT_BACKING.
   backing: number
+  // Body tab (2026-12-28): the back's hardware, the back plate's finish and the rim's edge
+  // (components/badges/pinRelief.ts setBody). Older saves = 'none' / 'brushed' / 'sharp', as they looked.
+  pinBack: PinBackId | 'none'
+  hardwareColor: string // the pin back's metal (hex); '' = match the pin's metal
+  hardwareSize: number // 1 = as made
+  hardwareX: number // offset from the middle, fractions of the pin's width
+  hardwareY: number
+  backFinish: 'brushed' | 'polished' | 'waffle' | 'sunburst' | 'rings' | 'diamond' | 'honeycomb' | 'hammered' | 'custom'
+  backHeight: number // a raised pattern's height, 0…1
+  backScale: number // its size, 1 = as made
+  backAngle: number // its turn, degrees
+  backImage: string // 'custom': the uploaded picture (Storage URL); its transparency, else brightness, is the height
+  backTile: boolean // 'custom': repeated, not once in the middle
+  useMetal: boolean // the face's metalness from the kit's material map (PATINA), when it has one
+  useRough: boolean // …and its roughness
+  edge: 'sharp' | 'soft' | 'hard' // Straight / Soft bevel / Hard bevel
+  bevel: number // the soft edge's width, fraction of the pin's width (pinRelief SOFT_EDGE…SOFT_EDGE_MAX)
   finishOff: number[]               // layers whose finish is hidden (the eye) — left out when saving too
   names: Record<string, string>     // layer names given in the Studio (unset = "Object 12" / "Area 180")
   // The Lenticular finish's picture sets; each Lenticular layer picks one (finishOpts[id].set)
@@ -140,8 +165,201 @@ export const FINISHES: { id: number; name: string; hint: string; params: FinishP
 ]
 export const FINISH_HOLE = 6
 
+/** The Depth editor (the Relief tab's top, and the Depth view): post-processing of the generated maps
+ *  into the height — nothing new asked of the models. */
+export interface DepthMap {
+  mix: number    // the broad shape: 0 = Hi3D only … 1 = PATINA only (kits with patina.png)
+  fine: number   // how much of the normals' fine sculpting rides on it, 0–1.5 (1 = matched to the depth models)
+  size: number   // where broad ends and fine starts, px at full size (24 = the 2026-12-29 study's)
+  grain: number  // smooth out grain: 0–1, a blur up to 3 px
+  black: number  // levels: the height that becomes the floor, 0–0.95
+  white: number  // …and the top
+  mid: number    // midtones: −1 lower … 0 as made … 1 higher
+}
+// ── Height layers: groups of pieces that share one height ─────────────────────────────────────
+// A piece is in one layer at most. Stepped: every piece of a layer gets the same flat top, `step`
+// (0 = the pin's lowest top, 1 = its highest; past either end the pin gets deeper — Composed.scale —
+// and nothing else moves). Smooth: the layer's pieces are levelled to their shared average (each keeps
+// its own sculpting) and pushed up or down by `push` (fraction of the relief's height). Unset = as made.
+export interface HeightLayer {
+  id: string
+  name: string
+  pieces: number[]
+  step?: number
+  push?: number
+}
+
+/** Smooth and Stepped each have their own setup: depth, gold walls and height layers. The settings'
+ *  own fields always hold the mode in use (so everything that reads them — the live pin included —
+ *  is unchanged); the other mode's are kept in `perMode` and swapped in when it's picked. A mode
+ *  picked for the first time starts with no height layers and the current depth and gold walls. */
+export interface ModeSetup { depth: number; wall: number; heightLayers: HeightLayer[] }
+export function switchMode(s: ReliefSettings, mode: 'smooth' | 'stepped'): ReliefSettings {
+  const from = s.mode === 'stepped' ? 'stepped' : 'smooth'
+  if (from === mode) return s
+  const mine: ModeSetup = { depth: s.depth, wall: s.wall, heightLayers: s.heightLayers ?? [] }
+  const theirs: ModeSetup = s.perMode?.[mode] ?? { depth: s.depth, wall: s.wall, heightLayers: [] }
+  return { ...s, mode, ...theirs, perMode: { ...s.perMode, [from]: mine, [mode]: undefined } }
+}
+
+/** Stepped's Steps as a function: a 0..1 height → the nearest of the N even steps (past 0..1 the same
+ *  spacing carries on); no Steps set = unchanged */
+export function stepSnap(s: Pick<ReliefSettings, 'stepCount'>): (v: number) => number {
+  const n = Math.round(s.stepCount ?? 0)
+  return n >= 2 ? (v) => Math.round(v * (n - 1)) / (n - 1) : (v) => v
+}
+
+/** Where a set of pieces sits as made, as a Stepped `step` (0..1): their tops' average, by area */
+export function layerNaturalStep(k: KitArrays, s: ReliefSettings, pieces: number[]): number {
+  const smooth = smoothFor(k, s), med = pieceMedians(k, smooth), area = pieceArea(k)
+  const { lo, hi } = topsRange(k, med)
+  let sum = 0, a = 0
+  for (const p of pieces) if (area[p]) { sum += med[p] * area[p]; a += area[p] }
+  return a ? (sum / a - lo) / Math.max(hi - lo, 1e-6) : 0.5
+}
+const areaCache = new WeakMap<KitArrays, { rev: number; area: Float64Array }>()
+function pieceArea(k: KitArrays): Float64Array {
+  const hit = areaCache.get(k)
+  if (hit && hit.rev === piecesRev(k)) return hit.area
+  const area = new Float64Array(k.pieceCount + 1)
+  for (let i = 0; i < k.pieces.length; i++) if (k.pieces[i]) area[k.pieces[i]]++
+  areaCache.set(k, { rev: piecesRev(k), area })
+  return area
+}
+function topsRange(k: KitArrays, med: Float64Array) {
+  const area = pieceArea(k)
+  let lo = Infinity, hi = -Infinity
+  for (let p = 1; p < med.length; p++) if (area[p] > 0) { lo = Math.min(lo, med[p]); hi = Math.max(hi, med[p]) }
+  return lo <= hi ? { lo, hi } : { lo: 0, hi: 1 }
+}
+/** piece id → its layer, for the layers that hold it */
+function layerOfPiece(k: KitArrays, layers: HeightLayer[] | undefined): Int32Array | null {
+  if (!layers?.some((l) => l.pieces.length)) return null
+  const of = new Int32Array(k.pieceCount + 1).fill(-1)
+  layers.forEach((l, j) => { for (const p of l.pieces) if (p > 0 && p <= k.pieceCount) of[p] = j })
+  return of
+}
+
+// ── The Pieces editor: post-processing of the generated piece map ─────────────────────────────
+// Both steps keep every piece's id (selections, finish layers and names stay put); a piece that
+// ends up with no pixels just isn't there any more. Applied in place on a kit's `pieces` (the map as
+// generated is kept aside, so it's always worked out from that, never stacked); sizes are at the
+// preview's 1024 and scaled for the full 2048.
+export interface PieceMap {
+  specks: number   // px² (at 1024): any island of a piece smaller than this joins the pieces around it
+  smooth: number   // 0..1: border smoothing — repeated majority votes over each pixel's 3×3 neighbours
+}
+export const DEFAULT_PIECE_MAP: PieceMap = { specks: 0, smooth: 0 }
+const piecesAsMade = new WeakMap<KitArrays, Int32Array>()
+const piecesApplied = new WeakMap<KitArrays, string>()
+const piecesVersion = new WeakMap<KitArrays, number>()
+/** Changes each time a kit's piece map is rewritten (caches of per-piece numbers check it) */
+export const piecesRev = (k: KitArrays) => piecesVersion.get(k) ?? 0
+
+/** Sets the kit's piece map to the generated one cleaned with `p`. Returns whether it changed. */
+export function applyPieceMap(k: KitArrays, p?: Partial<PieceMap>): boolean {
+  const v = { ...DEFAULT_PIECE_MAP, ...p }
+  const key = `${v.specks}|${v.smooth}`
+  if ((piecesApplied.get(k) ?? `${DEFAULT_PIECE_MAP.specks}|${DEFAULT_PIECE_MAP.smooth}`) === key) return false
+  let raw = piecesAsMade.get(k)
+  if (!raw) { raw = k.pieces.slice(); piecesAsMade.set(k, raw) }
+  const out = raw.slice()
+  const sc = k.size / 1024
+  if (v.specks > 0) removeSpecks(out, k.size, Math.round(v.specks * sc * sc))
+  if (v.smooth > 0) smoothBorders(out, k.size, Math.round(v.smooth * 16 * sc * sc))
+  k.pieces.set(out)
+  piecesApplied.set(k, key)
+  piecesVersion.set(k, piecesRev(k) + 1)
+  statsCache.delete(k)
+  return true
+}
+
+/** Islands (4-connected runs of one piece) under `min` px are refilled from the pieces around them */
+function removeSpecks(L: Int32Array, n: number, min: number) {
+  const N = n * n, seen = new Uint8Array(N), stack = new Int32Array(N), comp: number[] = []
+  const pending = new Uint8Array(N)
+  let anyPending = false
+  for (let s = 0; s < N; s++) {
+    if (seen[s] || !L[s]) continue
+    const id = L[s]
+    let top = 0
+    stack[top++] = s; seen[s] = 1; comp.length = 0
+    while (top) {
+      const i = stack[--top]
+      comp.push(i)
+      const x = i % n
+      if (x > 0 && !seen[i - 1] && L[i - 1] === id) { seen[i - 1] = 1; stack[top++] = i - 1 }
+      if (x < n - 1 && !seen[i + 1] && L[i + 1] === id) { seen[i + 1] = 1; stack[top++] = i + 1 }
+      if (i >= n && !seen[i - n] && L[i - n] === id) { seen[i - n] = 1; stack[top++] = i - n }
+      if (i < N - n && !seen[i + n] && L[i + n] === id) { seen[i + n] = 1; stack[top++] = i + n }
+    }
+    if (comp.length < min) { for (const i of comp) pending[i] = 1; anyPending = true }
+  }
+  if (!anyPending) return
+  // grow the kept pieces into the gaps, one ring at a time (each gap pixel takes its nearest kept piece)
+  let front: number[] = []
+  for (let i = 0; i < N; i++) {
+    if (!pending[i]) continue
+    const x = i % n
+    if ((x > 0 && L[i - 1] && !pending[i - 1]) || (x < n - 1 && L[i + 1] && !pending[i + 1]) ||
+        (i >= n && L[i - n] && !pending[i - n]) || (i < N - n && L[i + n] && !pending[i + n])) front.push(i)
+  }
+  while (front.length) {
+    const take: [number, number][] = []
+    for (const i of front) {
+      if (!pending[i]) continue
+      const x = i % n
+      const from = x > 0 && L[i - 1] && !pending[i - 1] ? i - 1 : x < n - 1 && L[i + 1] && !pending[i + 1] ? i + 1
+        : i >= n && L[i - n] && !pending[i - n] ? i - n : i < N - n && L[i + n] && !pending[i + n] ? i + n : -1
+      if (from >= 0) take.push([i, L[from]])
+    }
+    const next: number[] = []
+    for (const [i, id] of take) {
+      if (!pending[i]) continue
+      L[i] = id; pending[i] = 0
+      const x = i % n
+      if (x > 0 && pending[i - 1]) next.push(i - 1)
+      if (x < n - 1 && pending[i + 1]) next.push(i + 1)
+      if (i >= n && pending[i - n]) next.push(i - n)
+      if (i < N - n && pending[i + n]) next.push(i + n)
+    }
+    front = next
+  }
+}
+
+/** `passes` rounds of a 3×3 majority vote along the borders: jagged, noisy edges round off (like
+ *  smoothing a curve), thin slivers thin out. Outside the pin (0) never votes and never changes. */
+function smoothBorders(L: Int32Array, n: number, passes: number) {
+  let a: Int32Array = L, b: Int32Array = L.slice()
+  const ids = new Int32Array(9), counts = new Int32Array(9)
+  for (let pass = 0; pass < passes; pass++) {
+    let changed = 0
+    for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
+      const i = y * n + x, me = a[i]
+      b[i] = me
+      if (!me || (a[i - 1] === me && a[i + 1] === me && a[i - n] === me && a[i + n] === me && a[i - n - 1] === me && a[i + n + 1] === me)) continue
+      let m = 0
+      for (let dy = -n; dy <= n; dy += n) for (let dx = -1; dx <= 1; dx++) {
+        const id = a[i + dy + dx]
+        if (!id) continue
+        let j = 0
+        while (j < m && ids[j] !== id) j++
+        if (j === m) { ids[m] = id; counts[m++] = 0 }
+        counts[j]++
+      }
+      let best = me, bc = 0
+      for (let j = 0; j < m; j++) if (counts[j] > bc || (counts[j] === bc && ids[j] === me)) { best = ids[j]; bc = counts[j] }
+      if (best !== me) { b[i] = best; changed++ }
+    }
+    ;[a, b] = [b, a]
+    if (!changed) break
+  }
+  if (a !== L) L.set(a)
+}
+
+export const DEFAULT_DEPTH_MAP: DepthMap = { mix: 0, fine: 1, size: 24, grain: 0, black: 0, white: 1, mid: 0 }
 export const DEFAULT_RELIEF: ReliefSettings = {
-  mode: 'smooth', levels: 16, levelRule: 'borders', off: [], soften: 0.15, detail: 1, depth: 0.04, wall: 0, normalStrength: 1, artHoles: true, holeSmooth: 0.3, pieces: {}, soft: {}, flat: {}, flatDefault: 1, materials: {}, finishOpts: {}, details: {}, finishLayers: [], metalColor: DEFAULT_METAL.color, metalRough: DEFAULT_METAL.rough, backing: DEFAULT_BACKING, finishOff: [], names: {}, lenticularSets: [{ name: 'Set 1', frames: [], useArt: true }],
+  mode: 'smooth', engrave: 0.5, stepEdge: 0.3, depthMap: DEFAULT_DEPTH_MAP, pieceMap: DEFAULT_PIECE_MAP, levels: 16, levelRule: 'borders', off: [], soften: 0.15, detail: 1, depth: 0.03, wall: 0, normalStrength: 1, artHoles: true, holeSmooth: 0.3, pieces: {}, soft: {}, flat: {}, flatDefault: 0, materials: {}, finishOpts: {}, details: {}, finishLayers: [], metalColor: DEFAULT_METAL.color, metalRough: DEFAULT_METAL.rough, backing: DEFAULT_BACKING, pinBack: 'none', hardwareColor: '#c9ccd1', hardwareSize: 1, hardwareX: 0, hardwareY: 0, backFinish: 'brushed', backHeight: 0.5, backScale: 1, backAngle: 0, backImage: '', backTile: false, useMetal: true, useRough: true, edge: 'sharp', bevel: 0.004, finishOff: [], names: {}, lenticularSets: [{ name: 'Set 1', frames: [], useArt: true }],
 }
 
 /** Saved settings from an older Studio filled out with today's defaults (one picture list became
@@ -156,9 +374,17 @@ export const reliefSettings = (s?: Partial<ReliefSettings> & { lenticularFrames?
   // nor were its levels ranked by borders: keep the old rule, so its per-piece level moves still fit
   if (s && rest.levelRule === undefined) out.levelRule = 'depth'
   // new reliefs start Smooth (since 2026-11-14); a saved one without a mode was made Stepped
-  if (s && rest.mode === undefined) out.mode = 'stepped'
+  // (Was Stepped for a relief saved without a mode; since the raw-map rebuild, 2026-12-29, every relief
+  // without one opens Smooth — the look the Owner wants by default.)
   // and with 8 levels (the default before 16, 2026-11-14)
   if (s && rest.levels === undefined) out.levels = 8
+  // new reliefs start with no pin back (the Owner adds one if wanted, 2026-12-30); one saved before
+  // the Body tab had the clutch every relief pin was given then — it keeps it
+  if (s && rest.pinBack === undefined) out.pinBack = 'classic'
+  // a relief saved before the material map was used kept the plain painted surface
+  if (s && rest.useMetal === undefined) { out.useMetal = false; out.useRough = false }
+  // two posts was removed (2026-12-29): a relief saved with it gets the clutch
+  else if (out.pinBack !== 'none') out.pinBack = pinBackOf(out.pinBack)
   if (!rest.lenticularSets?.length && (lenticularFrames?.length || lenticularArt === false)) {
     out.lenticularSets = [{ name: 'Set 1', frames: lenticularFrames ?? [], useArt: lenticularArt ?? true }]
   }
@@ -235,6 +461,8 @@ export interface KitArrays {
   pieceCount: number
   objects: number       // ids 1..objects are the analysis's pieces; the rest are gaps split here (older kits only)
   heights?: Float64Array // per piece id: its height for stepping by borders (pieceHeights), worked out once at full size
+  smooth?: Float32Array // the Smooth relief, 0..1 (smoothHeight) with the default Depth map settings
+  patina?: Float32Array // PATINA's height, 0..1 (patina.png) — kits from before 1.4.0 have none
   fine?: Float32Array   // the AI normal map's fine detail only (its x, y tilt minus a blurred copy; 2 per pixel) — laid over
                         // the sculpted shape's own normals (shapeNormals)
 }
@@ -244,10 +472,18 @@ export interface ReliefKit {
   preview: KitArrays    // 1024² — what the live preview uses
   art: Blob             // art.webp
   normal: Blob          // normal.png
+  material?: Blob       // material.png (PATINA: R = metalness, G = roughness) — kits from before it have none
   files: Record<string, Blob>  // every kit file, for saving the kit with the badge
 }
 
 export const KIT_FILES = ['art.webp', 'layers.png', 'detail.png', 'normal.png', 'pieces.png'] as const
+/** Kit files only newer kits have: loaded and saved when there, never required */
+export const OPTIONAL_KIT_FILES = ['material.png', 'patina.png', 'kit.json'] as const
+
+/** The kit's metalness (R) and roughness (G) at `size`, or null when it has no material.png */
+export async function kitMaterial(kit: ReliefKit, size = 1024): Promise<{ data: Uint8ClampedArray; size: number } | null> {
+  return kit.material ? pixels(kit.material, size) : null
+}
 
 // ── Loading a kit ───────────────────────────────────────────────────────────────────────────
 
@@ -275,6 +511,72 @@ function fineDetail(normal: Uint8ClampedArray, alpha: Float32Array, size: number
   return fine
 }
 
+// A gaussian of `sigma` px, near enough: two box blurs of the radius with the same spread
+function gauss(src: Float32Array, size: number, sigma: number): Float32Array {
+  return blur(src, size, Math.max(1, Math.round((Math.sqrt(6 * sigma * sigma + 1) - 1) / 2)))
+}
+// …inside the pin only: what's outside doesn't bleed in at the edge
+function maskedGauss(src: Float32Array, m: Float32Array, size: number, sigma: number): Float32Array {
+  const n = size * size, a = new Float32Array(n)
+  for (let i = 0; i < n; i++) a[i] = src[i] * m[i]
+  const num = gauss(a, size, sigma), den = gauss(m, size, sigma)
+  for (let i = 0; i < n; i++) num[i] = den[i] > 1e-3 ? num[i] / den[i] : 0
+  return num
+}
+
+/** The Smooth relief (2026-12-29 depth study, eleven models on three pins): the depth models give
+ *  the broad shape — Hi3D's layers, with PATINA's height when the kit has it (patina.png) — and the
+ *  normals every detail finer than 24 px (detail.png, the normals integrated). Each alone falls short:
+ *  Hi3D holds ~512 px of real detail in ~200 terraced heights (grainy, and soft slopes between parts
+ *  became cliffs the art smeared down); PATINA is crisp but 8-bit; integrated normals drift broadly.
+ *  The fine part is scaled to agree with the broad one where both are good (3–32 px). Against the old
+ *  0.62·layers + 0.6·detail: 27–59% less grain, a quarter to half fewer cliffs. 0..1 inside the pin. */
+export function smoothHeight(k: KitArrays, patina?: Float32Array, p: DepthMap = DEFAULT_DEPTH_MAP): Float32Array {
+  const { size, alpha, layers, detail } = k
+  const n = size * size, sc = size / 2048
+  const m = new Float32Array(n)
+  for (let i = 0; i < n; i++) m[i] = alpha[i] >= 0.5 ? 1 : 0
+  const w = patina ? clamp(p.mix, 0, 1) : 0
+  const broad = w > 0 ? Float32Array.from(layers, (v, i) => v * (1 - w) + patina![i] * w) : layers
+  const g = (a: Float32Array, s: number) => maskedGauss(a, m, size, s * sc)
+  // the gain: least squares of the normals' band against the depth models' band, inside the pin
+  const zb3 = g(detail, 3), zb32 = g(detail, 32), bb3 = g(broad, 3), bb32 = g(broad, 32)
+  let num = 0, den = 0
+  for (let i = 0; i < n; i++) if (m[i]) { const z = zb3[i] - zb32[i], b = bb3[i] - bb32[i]; num += z * b; den += z * z }
+  const gain = (den > 0 ? num / den : 0) * p.fine
+  const cut = clamp(p.size, 4, 96)
+  const bC = g(broad, cut), zC = g(detail, cut)
+  let h: Float32Array = new Float32Array(n)
+  for (let i = 0; i < n; i++) h[i] = m[i] ? bC[i] + gain * (detail[i] - zC[i]) : 0
+  // grain smoothed out: up to a 3 px blur at full size, inside the pin
+  if (p.grain > 0) h = maskedGauss(h, m, size, Math.max(0.3, p.grain * 3 * sc))
+  // 0..1 over the pin, the outermost 0.5% each end clipped (a stray spike shouldn't flatten the rest)
+  const inside: number[] = []
+  for (let i = 0; i < n; i += 7) if (m[i]) inside.push(h[i])
+  inside.sort((a, b) => a - b)
+  const lo = inside[Math.floor(inside.length * 0.005)] ?? 0, hi = inside[Math.floor(inside.length * 0.995)] ?? 1
+  const span = Math.max(hi - lo, 1e-6)
+  // then levels, as in a photo editor: black and white points, and the midtones raised or lowered
+  const bp = clamp(p.black, 0, 0.95), wp = Math.max(bp + 0.02, clamp(p.white, 0.05, 1)), gamma = Math.pow(2, -clamp(p.mid, -1, 1))
+  for (let i = 0; i < n; i++) h[i] = m[i] ? Math.pow(clamp(((h[i] - lo) / span - bp) / (wp - bp), 0, 1), gamma) : 0
+  return h
+}
+
+const depthMapOf = (s: Pick<ReliefSettings, 'depthMap'>): DepthMap => ({ ...DEFAULT_DEPTH_MAP, ...s.depthMap })
+
+// The Smooth relief for these Depth map settings: the kit's own (made at load) for the defaults, else
+// worked out and kept for the last settings asked (a slider drag asks for many)
+const smoothCache = new WeakMap<KitArrays, { key: string; h: Float32Array }>()
+function smoothFor(k: KitArrays, s: Pick<ReliefSettings, 'depthMap'>): Float32Array {
+  const p = depthMapOf(s), key = JSON.stringify(p)
+  if (key === JSON.stringify(DEFAULT_DEPTH_MAP) && k.smooth) return k.smooth
+  const hit = smoothCache.get(k)
+  if (hit?.key === key) return hit.h
+  const h = smoothHeight(k, k.patina, p)
+  smoothCache.set(k, { key, h })
+  return h
+}
+
 /** A kit from its files (as the HavenRelief server returns them, or re-downloaded from Storage). */
 export async function loadKit(files: Record<string, Blob>): Promise<ReliefKit> {
   const [art, layers, detail, pieces] = await Promise.all([files['art.webp'], files['layers.png'], files['detail.png'], files['pieces.png']].map((b) => pixels(b)))
@@ -292,10 +594,18 @@ export async function loadKit(files: Record<string, Blob>): Promise<ReliefKit> {
   }
   full.objects = full.pieceCount
   full.fine = fineDetail(normal.data, full.alpha, size)
+  let patina: Float32Array | undefined
+  if (files['patina.png']) {
+    const pt = await pixels(files['patina.png'], size)
+    patina = new Float32Array(n)
+    for (let i = 0; i < n; i++) patina[i] = (pt.data[i * 4] * 256 + pt.data[i * 4 + 1]) / 65535
+  }
+  full.patina = patina
+  full.smooth = smoothHeight(full, patina)
   splitGaps(full)
   // once, at full size, and shared with the preview: the levels you tweak are the levels saved
   full.heights = pieceHeights(full)
-  return { full, preview: half(full), art: files['art.webp'], normal: files['normal.png'], files }
+  return { full, preview: half(full), art: files['art.webp'], normal: files['normal.png'], material: files['material.png'], files }
 }
 
 // The areas no Segment Anything object covers (often the frame and the backdrop behind it joined
@@ -351,6 +661,8 @@ function half(k: KitArrays): KitArrays {
     out.alpha[i] = (k.alpha[a] + k.alpha[a + 1] + k.alpha[b] + k.alpha[b + 1]) / 4
     out.layers[i] = (k.layers[a] + k.layers[a + 1] + k.layers[b] + k.layers[b + 1]) / 4
     out.detail[i] = (k.detail[a] + k.detail[a + 1] + k.detail[b] + k.detail[b + 1]) / 4
+    if (k.smooth) (out.smooth ??= new Float32Array(n))[i] = (k.smooth[a] + k.smooth[a + 1] + k.smooth[b] + k.smooth[b + 1]) / 4
+    if (k.patina) (out.patina ??= new Float32Array(n))[i] = (k.patina[a] + k.patina[a + 1] + k.patina[b] + k.patina[b + 1]) / 4
     out.pieces[i] = out.alpha[i] >= 0.5 ? (k.pieces[a] || k.pieces[a + 1] || k.pieces[b] || k.pieces[b + 1]) : 0
   }
   if (k.fine) {
@@ -372,12 +684,20 @@ export function openKit(urls: Record<string, string>, fetchUrl: (u: string) => s
   const key = urls['art.webp']
   let hit = kitCache.get(key)
   if (!hit) {
-    hit = Promise.all(KIT_FILES.map(async (name) => {
+    const optional = OPTIONAL_KIT_FILES.filter((name) => urls[name]).map(async (name) => {
+      const r = await fetch(fetchUrl(urls[name])).catch(() => null)
+      return r?.ok ? [name, await r.blob()] as const : null
+    })
+    hit = Promise.all([...KIT_FILES.map(async (name) => {
       if (!urls[name]) throw new Error(`the saved kit is missing ${name}`)
       const r = await fetch(fetchUrl(urls[name]))
       if (!r.ok) throw new Error(`couldn't download ${name}`)
       return [name, await r.blob()] as const
-    })).then((pairs) => loadKit(Object.fromEntries(pairs)))
+    }), ...optional]).then((pairs) => {
+      const files: Record<string, Blob> = {}
+      for (const p of pairs) if (p) files[p[0]] = p[1]
+      return loadKit(files)
+    })
     hit.catch(() => kitCache.delete(key))
     kitCache.set(key, hit)
   }
@@ -388,12 +708,15 @@ export function openKit(urls: Record<string, string>, fetchUrl: (u: string) => s
  *  badges, creators/{uid}/badges/{badgeId} for a creator's (docs/creators.md); returns name → URL. */
 export async function saveKit(storage: FirebaseStorage, folder: string, kit: ReliefKit): Promise<Record<string, string>> {
   const stamp = Date.now()
-  const urls = await Promise.all(KIT_FILES.map(async (name) => {
+  // + the raw model answers bought for it (raw-{job}.npz) — kept with the pin so a later generation
+  // reuses them from any computer (keptAnswers)
+  const names = [...KIT_FILES, ...OPTIONAL_KIT_FILES.filter((name) => kit.files[name]), ...Object.keys(kit.files).filter(isRawFile)]
+  const urls = await Promise.all(names.map(async (name) => {
     const r = ref(storage, `${folder}/kit-${stamp}/${name}`)
     await uploadBytes(r, kit.files[name], { contentType: kit.files[name].type || 'image/png' })
     return getDownloadURL(r)
   }))
-  const out = Object.fromEntries(KIT_FILES.map((name, i) => [name, urls[i]]))
+  const out = Object.fromEntries(names.map((name, i) => [name, urls[i]]))
   kitCache.set(out['art.webp'], Promise.resolve(kit))
   return out
 }
@@ -429,6 +752,8 @@ export function compose(k: KitArrays, s: ReliefSettings): Composed {
     const ref = composeRaw(k, { ...s, pieces })
     scale = Math.max(1, (hi - lo) / Math.max(ref.hi - ref.lo, 1e-6))
   }
+  // a height layer moved past the range as made: the same, measured against that range
+  if ('refSpan' in r && typeof r.refSpan === 'number' && r.refSpan > 0) scale = Math.max(scale, (hi - lo) / r.refSpan)
   const span = Math.max(hi - lo, 1e-6)
   for (let i = 0; i < h.length; i++) h[i] = alpha[i] >= 0.5 ? clamp((h[i] - lo) / span, 0, 1) : 0
   return { h, level: r.level, levelCount: r.levelCount, live: r.live, rank: r.rank, natural: r.natural, rankArea: r.rankArea, scale }
@@ -442,7 +767,12 @@ function composeRaw(k: KitArrays, s: ReliefSettings) {
   const P = k.pieceCount + 1
   const level = new Int32Array(P).fill(-1), rank = new Int32Array(P).fill(-1), natural = new Int32Array(P).fill(-1)
   let rankArea = new Float64Array(0), levelCount = 0, liveLevels: number[] = [], outside = false
-  let h: Float32Array = new Float32Array(n)
+  // The height is built in two parts: `base`, one value per piece (its level, or its move up or
+  // down), and `cont`, the continuous surface (the AI's layers and fine detail). Only the stepped
+  // part is softened — softening the whole height split at the pieces' borders left a crack along
+  // every border (2026-12-28: hundreds of cracks across a 645-piece bee).
+  const base = new Float32Array(n), cont = new Float32Array(n)
+  if (k.smooth) return rawMaps(k, s, level, rank, natural)
   if (s.mode === 'stepped' && s.levels >= 2) {
     const L = Math.round(s.levels)
     const stats = pieceStats(k)
@@ -480,32 +810,219 @@ function composeRaw(k: KitArrays, s: ReliefSettings) {
     }
     for (let r = 0; r < L; r++) rankArea[r] /= total || 1
     const span = Math.max(1, levelCount - 1)
-    // (natural, not level: a level can be below 0 now — a piece sunk under the lowest)
-    for (let i = 0; i < n; i++) if (pieces[i] && natural[pieces[i]] >= 0) h[i] = level[pieces[i]] / span
-    for (const p of ids) if (level[p] < 0 || level[p] > levelCount - 1) outside = true
     const sd = s.detail * 0.3
-    for (let i = 0; i < n; i++) h[i] = (1 - sd) * h[i] + sd * detail[i]
+    // (natural, not level: a level can be below 0 now — a piece sunk under the lowest)
+    for (let i = 0; i < n; i++) if (pieces[i] && natural[pieces[i]] >= 0) base[i] = (1 - sd) * level[pieces[i]] / span
+    for (const p of ids) if (level[p] < 0 || level[p] > levelCount - 1) outside = true
+    for (let i = 0; i < n; i++) cont[i] = sd * detail[i]
   } else {
-    for (let i = 0; i < n; i++) h[i] = 0.62 * layers[i] + (s.pieces[pieces[i]] ?? 0) * 0.1 + s.detail * 0.6 * detail[i]
+    for (let i = 0; i < n; i++) { base[i] = (s.pieces[pieces[i]] ?? 0) * 0.1; cont[i] = 0.62 * layers[i] + s.detail * 0.6 * detail[i] }
   }
-  // Flatten first, then smooth the steps between pieces: smoothing before flattening let a flat
-  // piece wipe its own smoothed edge out (and with every piece flat, every edge). The steps are
-  // each piece's average height (a piecewise-flat field); only that is softened (Soften steps,
-  // then each piece's Smooth edges) — the detail within pieces rides on top untouched.
-  h = flattenPieces(h, k, s)
+  // Flatten: a piece's continuous surface pressed toward its own average (1 = perfectly flat). What
+  // it's pressed to joins the stepped part; what's left of the surface stays continuous. Then only
+  // the stepped part is smoothed (Soften steps, then each piece's Smooth edges) — flattening after
+  // smoothing let a flat piece wipe its own smoothed edge out. Every piece fully flat = exactly the
+  // old result (the steps were each piece's average height then too).
   const P1 = k.pieceCount + 1
+  const flat = new Float32Array(P1)
+  for (let p = 1; p < P1; p++) flat[p] = clamp(s.flat[p] ?? s.flatDefault, 0, 1)
   const sum = new Float64Array(P1), cnt = new Float64Array(P1)
-  for (let i = 0; i < n; i++) { sum[pieces[i]] += h[i]; cnt[pieces[i]]++ }
+  for (let i = 0; i < n; i++) { const p = pieces[i]; if (flat[p]) { sum[p] += cont[i]; cnt[p]++ } }
   let steps: Float32Array = new Float32Array(n)
-  for (let i = 0; i < n; i++) steps[i] = cnt[pieces[i]] ? sum[pieces[i]] / cnt[pieces[i]] : 0
-  const within = new Float32Array(n)
-  for (let i = 0; i < n; i++) within[i] = h[i] - steps[i]
-  steps = blur(steps, size, Math.max(0.5, s.soften * 16 * sc))
-  steps = softenPieces(steps, k, s)
-  for (let i = 0; i < n; i++) h[i] = steps[i] + within[i]
+  let stepped = false
+  for (let i = 0; i < n; i++) {
+    const p = pieces[i], f = flat[p]
+    steps[i] = base[i] + (f && cnt[p] ? f * (sum[p] / cnt[p]) : 0)
+    if (steps[i]) stepped = true
+    cont[i] *= 1 - f
+  }
+  if (stepped || Object.keys(s.soft).length) {
+    steps = blur(steps, size, Math.max(0.5, s.soften * 16 * sc))
+    steps = softenPieces(steps, k, s)
+  }
+  const h = new Float32Array(n)
+  for (let i = 0; i < n; i++) h[i] = steps[i] + cont[i]
   let lo = Infinity, hi = -Infinity
   for (let i = 0; i < n; i++) if (alpha[i] >= 0.5) { if (h[i] < lo) lo = h[i]; if (h[i] > hi) hi = h[i] }
   return { h, lo, hi, outside, level, levelCount, live: liveLevels, rank, natural, rankArea }
+}
+
+// The Relief section rebuilt on the raw maps (2026-12-29; the old controls come back onto these later):
+//   Smooth  — the Smooth relief as made (smoothHeight): soft, bulged, every sculpted detail
+//   Stepped — the die-struck look: every piece one flat top at the median height of the Smooth relief
+//             under it, walls left crisp (a pixel at full size), and `engrave` of the Smooth relief's
+//             fine sculpting (under ~6 px) cut into the tops. Flat tops snapped to a few levels merged
+//             parts (the bee's wings into its body); tilted tops read as broken slabs — both dropped.
+const medianCache = new WeakMap<Float32Array, { rev: number; med: Float64Array }>()
+function pieceMedians(k: KitArrays, smooth: Float32Array): Float64Array {
+  const hit = medianCache.get(smooth)
+  if (hit && hit.rev === piecesRev(k)) return hit.med
+  const { pieces } = k, P = k.pieceCount + 1
+  const hist = new Uint32Array(P * 256), area = new Float64Array(P)
+  for (let i = 0; i < pieces.length; i++) { const p = pieces[i]; if (p) { hist[p * 256 + Math.min(255, Math.floor(smooth[i] * 256))]++; area[p]++ } }
+  const med = new Float64Array(P)
+  for (let p = 1; p < P; p++) {
+    let acc = 0
+    for (let b = 0; b < 256; b++) { acc += hist[p * 256 + b]; if (acc >= area[p] / 2) { med[p] = (b + 0.5) / 256; break } }
+  }
+  medianCache.set(smooth, { rev: piecesRev(k), med })
+  return med
+}
+function rawMaps(k: KitArrays, s: ReliefSettings, level: Int32Array, rank: Int32Array, natural: Int32Array) {
+  const { size, alpha, pieces } = k, smooth = smoothFor(k, s)
+  const n = size * size
+  let h: Float32Array
+  if (s.mode === 'stepped') {
+    const med0 = pieceMedians(k, smooth)
+    // height layers: every piece of a layer on the layer's own top
+    const of = layerOfPiece(k, s.heightLayers)
+    const { lo: tlo, hi: thi } = topsRange(k, med0)
+    let med = med0
+    // Steps: every top snapped to one of N even heights (a layer's own step too)
+    const snap = stepSnap(s)
+    if (of || snap) {
+      med = Float64Array.from(med0)
+      const steps = (s.heightLayers ?? []).map((l) => snap(l.step ?? layerNaturalStep(k, s, l.pieces)))
+      for (let p = 1; p < med.length; p++) med[p] = tlo + (of && of[p] >= 0 ? steps[of[p]] : snap((med0[p] - tlo) / Math.max(thi - tlo, 1e-6))) * (thi - tlo)
+    }
+    const tops = new Float32Array(n)
+    for (let i = 0; i < n; i++) tops[i] = pieces[i] ? med[pieces[i]] : smooth[i]
+    // the walls between tops: crisp (a pixel at full size, none at the preview's half size), or with
+    // Smooth edges rounded over up to ~14 px each side at full size — tops stay flat away from their edges
+    const edge = s.stepEdge ?? DEFAULT_RELIEF.stepEdge ?? 0
+    h = edge > 0 ? roundWalls(tops, k, edge * 14 * (size / 2048)) : size >= 2048 ? blur(tops, size, 1) : tops
+    // the sculpting cut in: the Smooth relief's detail under ~12 px (at 6 px it was too slight to see),
+    // isolated — it fades out toward the walls (they keep their shape), averages out to nothing on each
+    // piece (no piece rises or sinks), and the pin's height range is fixed with room for the most
+    // engraving (moving the slider never rescales the rest)
+    const e = s.engrave ?? 0
+    const eng = engraving(k, smooth, Math.max(6, (s.stepEdge ?? 0) * 14) * (size / 2048))
+    let lo = Infinity, hi = -Infinity
+    for (let i = 0; i < n; i++) if (alpha[i] >= 0.5) { if (h[i] < lo) lo = h[i]; if (h[i] > hi) hi = h[i] }
+    if (e > 0) for (let i = 0; i < n; i++) h[i] += e * eng.d[i]
+    // the range as made (the natural tops' span) stays the reference: a layer moved past it makes the
+    // pin deeper (scale) instead of squashing everything else
+    const natLo = Math.min(tlo, ...(of ? [] : [lo])), natHi = Math.max(thi, ...(of ? [] : [hi]))
+    const refSpan = (natHi - natLo) + eng.up + eng.down
+    lo = Math.min(lo, natLo) - eng.down; hi = Math.max(hi, natHi) + eng.up
+    return { h, lo, hi, refSpan, outside: false, level, levelCount: 0, live: [] as number[], rank, natural, rankArea: new Float64Array(0) }
+  } else {
+    h = Float32Array.from(smooth)
+    let lo = Infinity, hi = -Infinity
+    for (let i = 0; i < n; i++) if (alpha[i] >= 0.5) { if (h[i] < lo) lo = h[i]; if (h[i] > hi) hi = h[i] }
+    const of = layerOfPiece(k, s.heightLayers)
+    let refSpan: number | undefined
+    if (of) {
+      // each layer: its pieces levelled to their shared average, then pushed — as a per-piece offset,
+      // eased in over a few px so the layer's edge isn't a cliff
+      const med = pieceMedians(k, smooth), area = pieceArea(k), layers = s.heightLayers!
+      const avg = layers.map((l) => { let sm = 0, a = 0; for (const p of l.pieces) if (area[p]) { sm += med[p] * area[p]; a += area[p] } return a ? sm / a : 0 })
+      const off = new Float32Array(n), inLayer = new Float32Array(n)
+      for (let i = 0; i < n; i++) { const p = pieces[i]; if (p && of[p] >= 0) { const j = of[p]; off[i] = avg[j] - med[p] + (layers[j].push ?? 0) * (hi - lo); inLayer[i] = 1 } }
+      // only inside the layers: smoothed among their own pieces, eased in from 0 at a layer's edge over
+      // ~6 px, so nothing outside moves
+      const r = 3 * (size / 2048) + 0.5
+      const soft = maskedGauss(off, inLayer, size, r), edge = gauss(inLayer, size, 2 * r)
+      const nlo = lo, nhi = hi
+      for (let i = 0; i < n; i++) if (inLayer[i]) { const t = clamp((edge[i] - 0.5) * 2, 0, 1); h[i] += soft[i] * t * t * (3 - 2 * t) }
+      refSpan = nhi - nlo
+      for (let i = 0; i < n; i++) if (alpha[i] >= 0.5) { if (h[i] < lo) lo = h[i]; if (h[i] > hi) hi = h[i] }
+      lo = Math.min(lo, nlo); hi = Math.max(hi, nhi)
+    }
+    return { h, lo, hi, refSpan, outside: false, level, levelCount: 0, live: [] as number[], rank, natural, rankArea: new Float64Array(0) }
+  }
+}
+
+/** Stepped's Smooth edges: only a band along the walls where two pieces meet is rounded over (up to
+ *  `reach` px each side); every piece's middle stays exactly its flat top — a piece narrower than two
+ *  bands keeps a flat core of half its width. The pin's outline isn't a wall here. */
+function roundWalls(tops: Float32Array, k: KitArrays, reach: number): Float32Array {
+  const { size: n, pieces: P, alpha } = k, N = n * n
+  if (reach < 0.5) return tops
+  const soft = maskedGauss(tops, alpha, n, Math.max(0.5, reach / 2))
+  const w = wallWeight(k, reach)
+  const h = Float32Array.from(tops)
+  for (let i = 0; i < N; i++) if (P[i] && w[i] < 0.999) h[i] = soft[i] * (1 - w[i]) + tops[i] * w[i]
+  return h
+}
+
+/** How much of a piece's own surface each pixel keeps: 0 at a wall between pieces → 1 from `reach` px
+ *  in (never more than half the piece's width, so it keeps a middle), lightly blurred so the pixel
+ *  steps of the distances don't ripple. */
+function wallWeight(k: KitArrays, reach: number): Float32Array {
+  const { size: n, pieces: P } = k, N = n * n
+  const { d, deepest } = wallDistance(k)
+  let w: Float32Array = new Float32Array(N).fill(1)
+  for (let i = 0; i < N; i++) {
+    const p = P[i]
+    if (!p || d[i] >= 1e8) continue
+    const band = Math.min(reach, 0.5 * deepest[p])
+    if (band <= 0 || d[i] >= band) continue
+    const t = d[i] / band
+    w[i] = t * t * (3 - 2 * t)
+  }
+  w = gauss(w, n, Math.max(1, reach / 6))
+  return w
+}
+
+/** Stepped's Engraving: the Smooth relief's fine detail, faded out at the walls, with each piece's
+ *  average taken out; `up` / `down`: room kept above and below for it at full strength (99.5th
+ *  percentile; past that it's clipped) */
+const engraveCache = new WeakMap<Float32Array, { rev: number; reach: number; d: Float32Array; up: number; down: number }>()
+function engraving(k: KitArrays, smooth: Float32Array, reach: number) {
+  const hit = engraveCache.get(smooth)
+  if (hit && hit.rev === piecesRev(k) && hit.reach === reach) return hit
+  const { size: n, pieces: P, alpha } = k, N = n * n
+  const low = gauss(smooth, n, 12 * (n / 2048)), w = wallWeight(k, reach)
+  const d = new Float32Array(N), sum = new Float64Array(k.pieceCount + 1), area = new Float64Array(k.pieceCount + 1)
+  for (let i = 0; i < N; i++) { const p = P[i]; if (!p) continue; d[i] = (smooth[i] - low[i]) * w[i]; sum[p] += d[i]; area[p]++ }
+  const ups: number[] = [], downs: number[] = []
+  for (let i = 0; i < N; i++) {
+    const p = P[i]; if (!p) continue
+    d[i] -= sum[p] / area[p]
+    if (alpha[i] >= 0.5 && (i & 7) === 0) (d[i] > 0 ? ups : downs).push(Math.abs(d[i]))
+  }
+  const pct = (a: number[]) => { if (!a.length) return 0; a.sort((x, y) => x - y); return a[Math.floor(a.length * 0.995)] ?? a[a.length - 1] }
+  const out = { rev: piecesRev(k), reach, d, up: pct(ups), down: pct(downs) }
+  engraveCache.set(smooth, out)
+  return out
+}
+
+/** Distance to the nearest wall between two pieces (two-pass chamfer, px) and each piece's deepest
+ *  point — per kit, redone when its piece map changes */
+const wallCache = new WeakMap<KitArrays, { rev: number; d: Float32Array; deepest: Float32Array }>()
+function wallDistance(k: KitArrays) {
+  const hit = wallCache.get(k)
+  if (hit && hit.rev === piecesRev(k)) return hit
+  const { size: n, pieces: P } = k, N = n * n
+  const d = new Float32Array(N).fill(1e9)
+  for (let i = 0; i < N; i++) {
+    const p = P[i]
+    if (!p) continue
+    const x = i % n
+    if ((x > 0 && P[i - 1] && P[i - 1] !== p) || (x < n - 1 && P[i + 1] && P[i + 1] !== p) ||
+        (i >= n && P[i - n] && P[i - n] !== p) || (i < N - n && P[i + n] && P[i + n] !== p)) d[i] = 0.5
+  }
+  const D = Math.SQRT2
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = y * n + x
+    let v = d[i]
+    if (x > 0) v = Math.min(v, d[i - 1] + 1)
+    if (y > 0) { v = Math.min(v, d[i - n] + 1); if (x > 0) v = Math.min(v, d[i - n - 1] + D); if (x < n - 1) v = Math.min(v, d[i - n + 1] + D) }
+    d[i] = v
+  }
+  for (let y = n - 1; y >= 0; y--) for (let x = n - 1; x >= 0; x--) {
+    const i = y * n + x
+    let v = d[i]
+    if (x < n - 1) v = Math.min(v, d[i + 1] + 1)
+    if (y < n - 1) { v = Math.min(v, d[i + n] + 1); if (x < n - 1) v = Math.min(v, d[i + n + 1] + D); if (x > 0) v = Math.min(v, d[i + n - 1] + D) }
+    d[i] = v
+  }
+  const deepest = new Float32Array(k.pieceCount + 1)
+  for (let i = 0; i < N; i++) { const p = P[i]; if (p && d[i] < 1e8 && d[i] > deepest[p]) deepest[p] = d[i] }
+  const out = { rev: piecesRev(k), d, deepest }
+  wallCache.set(k, out)
+  return out
 }
 
 /** How many levels past the highest (and below the lowest) a stepped piece can be moved. */
@@ -527,24 +1044,6 @@ function softenPieces(h: Float32Array, k: KitArrays, s: ReliefSettings): Float32
     // full strength all along the piece's edge (a thin part's blurred mask is weak — smoothing only
     // half-applied there), fading out well outside it
     for (let i = 0; i < n; i++) if (w[i] > 0) { const t = Math.min(1, w[i] * 8); h[i] = h[i] * (1 - t) + hb[i] * t }
-  }
-  return h
-}
-
-// A piece's "Flatten": pressed toward one even height — the average of its own pixels
-function flattenPieces(h: Float32Array, k: KitArrays, s: ReliefSettings): Float32Array {
-  const flat = new Float32Array(k.pieceCount + 1)
-  let any = false
-  for (let p = 1; p <= k.pieceCount; p++) {
-    const amt = Math.min(1, s.flat[p] ?? s.flatDefault)
-    if (amt > 0) { flat[p] = amt; any = true }
-  }
-  if (!any) return h
-  const sum = new Float64Array(k.pieceCount + 1), cnt = new Float64Array(k.pieceCount + 1)
-  for (let i = 0; i < h.length; i++) { const p = k.pieces[i]; if (flat[p]) { sum[p] += h[i]; cnt[p]++ } }
-  for (let i = 0; i < h.length; i++) {
-    const p = k.pieces[i], f = flat[p]
-    if (f && cnt[p]) h[i] = h[i] * (1 - f) + (sum[p] / cnt[p]) * f
   }
   return h
 }
@@ -801,6 +1300,13 @@ export async function heightPng(h: Float32Array, size: number): Promise<Blob> {
  *  `depth` (the pin's width = 1) — with the AI normal map's fine detail (KitArrays.fine) laid on
  *  top at `strength`. The AI's map alone described the original picture: the steps, raises and
  *  softening made in the Studio changed the pin's outline side-on but never how it caught the light. */
+/** How strongly the AI normal map's fine detail is laid over the shape's own shading (shapeNormals):
+ *  "Shading detail", and in Stepped (raw maps) also Engraving — at 0 the flat tops shade flat. (With
+ *  the fine detail always on, the tops looked fully engraved whatever the slider said, 2026-12-29.) */
+export function fineStrength(s: Pick<ReliefSettings, 'mode' | 'engrave' | 'normalStrength'>, k?: KitArrays): number {
+  return s.normalStrength * (s.mode === 'stepped' && (!k || k.smooth) ? s.engrave ?? DEFAULT_RELIEF.engrave ?? 0 : 1)
+}
+
 export function shapeNormals(k: KitArrays, h: Float32Array, depth: number, strength: number): Uint8ClampedArray<ArrayBuffer> {
   const { size, alpha, fine } = k
   const out = new Uint8ClampedArray(size * size * 4)
@@ -837,45 +1343,47 @@ export async function normalPng(rgba: Uint8ClampedArray<ArrayBuffer>, size: numb
   return c.convertToBlob({ type: 'image/png' })
 }
 
-// ── The analysis server (tools/havenrelief/server.py — this PC now, a cloud GPU later) ──────
+// ── The analysis server (tools/havenrelief/server.py — the fal pipeline: no GPU, any machine) ──────
 
 export const RELIEF_SERVER = process.env.NEXT_PUBLIC_HAVENRELIEF_URL || 'http://127.0.0.1:7861'
 
-// Where analyses go and the ticket that lets this person use it. Staff use RELIEF_SERVER (this PC);
-// the Creator Studio asks /api/relief/ticket first (a Creator's own, time-limited ticket for the
-// hosted GPU — docs/creators.md "The 3D maker's GPU") and sets it here.
+// Where analyses go and the ticket that lets this person use it: set by connectRelief().
 let endpoint = { url: RELIEF_SERVER, ticket: '' }
 export function setReliefEndpoint(url: string, ticket = '') { endpoint = { url: url.replace(/\/$/, ''), ticket } }
 export const reliefServerUrl = () => endpoint.url
+/** True when analyses go to server.py on this computer (the only one that answers the TEMPORARY
+ *  New / Old pipeline comparison) */
+export const reliefIsLocal = () => endpoint.url === RELIEF_SERVER.replace(/\/$/, '')
 const ticketHeaders = (): Record<string, string> => (endpoint.ticket ? { 'X-Relief-Ticket': endpoint.ticket } : {})
+const onLocalhost = () => typeof location !== 'undefined' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
 
-/** Where the AI runs. Staff choose (the admin badge editor and its Relief Studio): their own GPU —
- *  HavenRelief's server.py on this computer — or the cloud GPU Creators always use (Modal). */
-export type ReliefGpu = 'local' | 'cloud'
-export const RELIEF_GPU_LABEL: Record<ReliefGpu, string> = { local: 'Start Relief Studio On Local', cloud: 'Generate Relief Studio On Cloud' }
-
-/** Points the analyses at the chosen GPU and checks it answers. `ticketFrom` asks the site's
- *  /api/relief/ticket as this person ({ url, ticket } — url null when no cloud GPU is set up). The
- *  local server gets the ticket too: it checks one only when it has HAVENRELIEF_SECRET set.
- *  Resolves to null when ready, or what's wrong ('offline-local' = server.py isn't running here). */
-export async function connectRelief(where: ReliefGpu, ticketFrom: () => Promise<Response>): Promise<string | null> {
-  let cloudUrl: string | null = null, ticket = ''
+/** Points the analyses at the one HavenRelief server and checks it answers. There's no choice to
+ *  make: every server runs the same fal pipeline (2026-12-17). On localhost it's server.py on this
+ *  computer; on the live site it's the hosted one, from the site's /api/relief/ticket
+ *  (`ticketFrom`, asked as this person: { url, ticket }, url null when none is set up —
+ *  docs/creators.md "The 3D maker's GPU"). The local server gets the ticket too (it checks one only
+ *  when it has HAVENRELIEF_SECRET set). Resolves to null when ready, else what's wrong:
+ *  'offline-local' = server.py isn't running here, 'not-set-up' = no hosted server on this site. */
+export async function connectRelief(ticketFrom: () => Promise<Response>): Promise<string | null> {
+  let url: string | null = null, ticket = '', problem = ''
   try {
     const res = await ticketFrom()
     if (res.ok) {
       const body = (await res.json()) as { url?: string | null; ticket?: string }
-      cloudUrl = body.url ?? null
+      url = body.url ?? null
       ticket = body.ticket ?? ''
-    } else if (where === 'cloud') return `the site refused a cloud ticket (${res.status})`
+    } else problem = `the site refused a ticket (${res.status})`
   } catch (e) {
-    if (where === 'cloud') return 'couldn’t ask the site for a cloud ticket — ' + (e instanceof Error ? e.message : String(e))
+    problem = 'couldn’t ask the site for a ticket — ' + (e instanceof Error ? e.message : String(e))
   }
-  if (where === 'cloud') {
-    if (!cloudUrl) return 'the cloud GPU isn’t set up on this site (HAVENRELIEF_URL / HAVENRELIEF_SECRET in Vercel)'
-    setReliefEndpoint(cloudUrl, ticket)
-  } else setReliefEndpoint(RELIEF_SERVER, ticket)
-  if (await reliefServerUp()) return null
-  return where === 'local' ? 'offline-local' : 'the cloud GPU didn’t answer — try again in a moment'
+  if (onLocalhost()) {
+    setReliefEndpoint(RELIEF_SERVER, ticket)
+    return (await reliefServerUp()) ? null : 'offline-local'
+  }
+  if (problem) return problem
+  if (!url) return 'not-set-up'
+  setReliefEndpoint(url, ticket)
+  return (await reliefServerUp()) ? null : 'HavenRelief didn’t answer — try again in a moment'
 }
 
 export async function reliefServerUp(): Promise<boolean> {
@@ -887,8 +1395,12 @@ export async function reliefServerUp(): Promise<boolean> {
 
 /** Sends the art to the analysis server; resolves to the kit's files. useAlpha: false = ignore the
  *  art's transparency (cut out only the white around the pin). */
-export async function analyzeArt(art: Blob, quality: 'fast' | 'normal' | 'high' = 'high', useAlpha = true, pipeline: ReliefPipeline = 'new'): Promise<Record<string, Blob>> {
-  return serverFiles(`analyze?quality=${quality}&alpha=${useAlpha ? 1 : 0}${pipeline === 'old' ? '&engine=old' : ''}`, art)
+/** `redo`: parts to ask the models for afresh — the rest are reused (RELIEF_PARTS) */
+export async function analyzeArt(art: Blob, quality: 'fast' | 'normal' | 'high' = 'high', useAlpha = true, pipeline: ReliefPipeline = 'new', redo: readonly ReliefPart[] = [],
+  /** answers kept with the pin (keptAnswers): reused, not bought */
+  reuse: Record<string, { url: string; made_at: string }> = {}): Promise<Record<string, Blob>> {
+  return serverFiles(`analyze?quality=${quality}&alpha=${useAlpha ? 1 : 0}${pipeline === 'old' ? '&engine=old' : ''}${redo.length ? `&redo=${redo.join(',')}` : ''}`, art,
+    Object.keys(reuse).length ? { 'X-Relief-Reuse': JSON.stringify(reuse) } : {})
 }
 
 /** TEMPORARY (2026-12-17): the Studio's New / Old switch, to see how far the fal pipeline beats the
@@ -902,8 +1414,108 @@ export async function recalculateNormals(kitArt: Blob, quality: 'fast' | 'normal
   return serverFiles(`normals?quality=${quality}`, kitArt)
 }
 
-async function serverFiles(path: string, art: Blob): Promise<Record<string, Blob>> {
-  let r = await fetch(`${endpoint.url}/${path}`, { method: 'POST', body: art, headers: ticketHeaders() })
+/** Every HavenRelief release (MAJOR.MINOR.PATCH — MINOR with each analysis revision, PATCH when the
+ *  maps don't change) and when it went live (UTC): a kit, or one part of it, made before versions were
+ *  recorded (2026-12-29) is dated by when it was made. The last is the current one — keep it in step
+ *  with tools/havenrelief/havenrelief.py HAVENRELIEF_VERSION. */
+export const RELIEF_RELEASES = [
+  { version: '0.9.0', rev: 'gpu', from: '2026-01-01T00:00:00Z', what: 'The cloud-GPU pipeline (SAM 2.1 + Marigold)' },
+  { version: '1.0.0', rev: 'fal1', from: '2026-12-17T00:00:00Z', what: 'All on fal.ai: Hi3D depth, Nano Banana 3 normals, BiRefNet outline, PATINA material' },
+  { version: '1.1.0', rev: 'fal2', from: '2026-12-28T20:09:00Z', what: 'Pieces split where the colour jumps' },
+  { version: '1.2.0', rev: 'fal3', from: '2026-12-29T15:58:00Z', what: 'Pieces cut where the sculpt changes' },
+  { version: '1.3.0', rev: 'fal4', from: '2026-12-29T16:49:00Z', what: 'Pieces grouped by SAM 2 part masks + named objects' },
+  { version: '1.4.0', rev: 'fal5', from: '2026-12-29T18:06:00Z', what: 'PATINA height (the Smooth relief\'s second broad shape)' },
+  { version: '1.4.1', rev: 'fal6', from: '2026-12-29T18:40:00Z', what: 'Versions recorded; redo one part at a time; piece borders snapped onto the art\'s colour edges' },
+] as const
+export const HAVENRELIEF_VERSION = RELIEF_RELEASES[RELIEF_RELEASES.length - 1].version
+
+/** The release that was live at `iso` */
+export function releaseAt(iso: string) {
+  let r: typeof RELIEF_RELEASES[number] = RELIEF_RELEASES[0]
+  for (const x of RELIEF_RELEASES) if (iso >= x.from) r = x
+  return r
+}
+export function releaseOf(version: string) { return RELIEF_RELEASES.find((r) => r.version === version) }
+/** Whether a kit of `version` makes different maps from the current one (MAJOR.MINOR differ) */
+export function reliefOutdated(version: string): boolean {
+  const mm = (v: string) => v.split('.').slice(0, 2).join('.')
+  return mm(version) !== mm(HAVENRELIEF_VERSION)
+}
+
+/** What made a kit saved before versions were recorded, worked out from its files: when it was saved
+ *  (its Storage folder, kit-{time}) gives the release; one with patina.png is 1.4.0 or later. */
+export function legacyReliefInfo(kit: Record<string, string>): ReliefInfo | undefined {
+  const t = /kit-(\d{12,})/.exec(decodeURIComponent(kit['art.webp'] ?? ''))?.[1]
+  if (!t) return undefined
+  const madeAt = new Date(Number(t)).toISOString()
+  let r = releaseAt(madeAt)
+  if (kit['patina.png'] && r.version < '1.4.0') r = releaseOf('1.4.0')!
+  if (!kit['patina.png'] && r.version >= '1.4.0') r = releaseOf('1.3.0')!
+  const parts: NonNullable<ReliefInfo['parts']> = {}
+  for (const p of RELIEF_PARTS) {
+    if (p.id === 'material' && !kit['material.png']) continue
+    if (p.id === 'outline') continue // unknown: only art on white has one
+    parts[p.id] = { model: p.model, madeAt }
+  }
+  return { version: r.version, rev: r.rev, madeAt, parts, estimated: true }
+}
+
+/** The kit's parts the staff portal can redo one at a time (the server's fal_engine.PARTS): each
+ *  one's models and about what a redo costs. Unticked parts are reused from the server's store of
+ *  model answers — free, on the computer that made them. */
+export const RELIEF_PARTS = [
+  { id: 'depth', label: 'Depth', model: 'Hi3D', cost: 0.2 },
+  { id: 'normals', label: 'Normals', model: 'Nano Banana 3', cost: 0.15 },
+  { id: 'material', label: 'Material', model: 'PATINA', cost: 0.12 },
+  { id: 'pieces', label: 'Pieces', model: 'SAM 2 + Haiku + Moondream 3', cost: 0.06 },
+  { id: 'outline', label: 'Outline', model: 'BiRefNet v2 (art on white only)', cost: 0.01 },
+] as const
+export type ReliefPart = typeof RELIEF_PARTS[number]['id']
+
+/** A kit's info (lib/badges.ts ReliefInfo) from its kit.json (the server's meta), or undefined for
+ *  a server from before versions were kept */
+export function reliefInfoOf(files: Record<string, Blob>): Promise<ReliefInfo | undefined> {
+  const f = files['kit.json']
+  if (!f) return Promise.resolve(undefined)
+  return f.text().then((t) => {
+    const m = JSON.parse(t)
+    if (!m.relief_version) return undefined
+    const parts: NonNullable<ReliefInfo['parts']> = {}
+    for (const [k, v] of Object.entries((m.parts ?? {}) as Record<string, { model: string; made_at: string; redone?: boolean }>)) parts[k] = { model: v.model, madeAt: v.made_at, ...(v.redone ? { redone: true } : {}) }
+    return { version: m.relief_version, rev: m.rev, madeAt: m.made_at, cost: m.ai?.cost ?? 0, parts }
+  }).catch(() => undefined)
+}
+
+// ── The raw model answers, kept with the pin ─────────────────────────────────────────────────
+// Each generation's answers from the models (Hi3D's depth, the normals, PATINA, the SAM 2 and object
+// masks, BiRefNet's outline) come back as raw-{job}.npz — their pixels, fal's own links expire in
+// days — and are saved in Storage with the kit. A later generation sends their URLs; the server
+// reuses them (if made from the very same picture) and buys only what's ticked or missing.
+export const isRawFile = (name: string) => /^raw-[a-z]+\.npz$/.test(name)
+const RAW_JOB_PART: Record<string, ReliefPart> = { outline: 'outline', height: 'depth', normals: 'normals', material: 'material', parts: 'pieces', objects: 'pieces' }
+
+/** The answers a badge's kit has kept (its raw-*.npz URLs), for analyzeArt's `reuse` — leaving out
+ *  the parts to redo. `info` gives each one's time. */
+export function keptAnswers(kit: Record<string, string> | undefined, info: ReliefInfo | undefined, redo: readonly ReliefPart[] = []): Record<string, { url: string; made_at: string }> {
+  const out: Record<string, { url: string; made_at: string }> = {}
+  for (const [name, url] of Object.entries(kit ?? {})) {
+    if (!isRawFile(name)) continue
+    const job = name.slice(4, -4), part = RAW_JOB_PART[job]
+    if (!part || redo.includes(part)) continue
+    out[job] = { url, made_at: (info?.parts?.[part]?.madeAt ?? info?.madeAt ?? new Date().toISOString()).replace(/\.\d+Z$/, 'Z') }
+  }
+  return out
+}
+
+/** A new kit's URLs plus the old kit's kept answers it reused (they stay where they are in Storage) */
+export function withKeptAnswers(fresh: Record<string, string>, old: Record<string, string> | undefined, reused: Record<string, unknown>): Record<string, string> {
+  const out = { ...fresh }
+  for (const job of Object.keys(reused)) { const name = `raw-${job}.npz`; if (!out[name] && old?.[name]) out[name] = old[name] }
+  return out
+}
+
+async function serverFiles(path: string, art: Blob, extra: Record<string, string> = {}): Promise<Record<string, Blob>> {
+  let r = await fetch(`${endpoint.url}/${path}`, { method: 'POST', body: art, headers: { ...ticketHeaders(), ...extra } })
   let body = await r.json().catch(() => ({ error: `server replied ${r.status}` }))
   // The cloud GPU (tools/havenrelief/modal_app.py) answers new art with a job, since a web request
   // there may last only 150 s: ask after it until it's done (each ask waits up to ~25 s itself).
@@ -921,7 +1533,9 @@ async function serverFiles(path: string, art: Blob): Promise<Record<string, Blob
     const bin = atob(b64)
     const bytes = new Uint8Array(bin.length)
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-    files[name] = new Blob([bytes], { type: name.endsWith('.webp') ? 'image/webp' : 'image/png' })
+    files[name] = new Blob([bytes], { type: name.endsWith('.webp') ? 'image/webp' : isRawFile(name) ? 'application/octet-stream' : 'image/png' })
   }
+  // what made it (version, times, each part's model) — kept with the kit (reliefInfoOf)
+  if (body.meta) files['kit.json'] = new Blob([JSON.stringify(body.meta)], { type: 'application/json' })
   return files
 }

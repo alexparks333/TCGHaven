@@ -13,7 +13,8 @@ import { BadgeCards, BadgeCardsIcon } from './BadgeCards'
 import { BadgePin } from './BadgePin'
 import { buildRelief, type ReliefLook } from './pinRelief'
 import { addBackHardware, type PinBackId } from './pinBacks'
-import { applyReliefNormalMap, buildStandIn, disposeObject, loadPinModel, reliefArgs, svgToCanvas } from './pin3d'
+import { applyReliefNormalMap, buildScenePin, buildStandIn, disposeObject, geometryStats, loadPinModel, reliefArgs, svgToCanvas } from './pin3d'
+import { pinFields, sceneOf, type LayerArt } from '@/lib/pinScene'
 import { PolishingBar } from './pinInspectorLoader'
 import { haptic } from '@/lib/nativeApp'
 
@@ -28,7 +29,7 @@ import { haptic } from '@/lib/nativeApp'
 
 // The pin itself is built in pin3d.ts (shared with the profile's Pin Display gallery).
 
-export default function PinInspector({ def, earnedAt, progress, onClose, mystery = false, embedded = false, cardsFor }: {
+export default function PinInspector({ def, earnedAt, progress, onClose, mystery = false, embedded = false, cardsFor, onStats }: {
   def: BadgeDef
   /** Show the card-and-i button (bottom right): the badge's cards (BadgeCards) — whose they are
    *  decides whether owned ones are marked */
@@ -42,6 +43,8 @@ export default function PinInspector({ def, earnedAt, progress, onClose, mystery
   /** Not earned yet: the pin is shown as a pitch-black mystery shape — you can turn it over and
    *  see its silhouette against the light, but none of its design */
   mystery?: boolean
+  /** Told the built pin's triangles and vertices (Relief Studio ADV's geometry readout) */
+  onStats?: (s: { triangles: number; vertices: number }) => void
 }) {
   // Which look: the collector's tier from their progress; no progress (the staff portal's preview) = Full
   const tier = progress ? badgeTier(def, progress) : 3
@@ -51,6 +54,8 @@ export default function PinInspector({ def, earnedAt, progress, onClose, mystery
   const mountRef = useRef<HTMLDivElement>(null)
   const artRef = useRef<HTMLDivElement>(null)
   const api = useRef<StageApi | null>(null)
+  const onStatsRef = useRef(onStats)
+  onStatsRef.current = onStats
   const [loading, setLoading] = useState(true)
   // 0–1 while the pin is fetched and built; the pin stays hidden until it's completely ready, so
   // it never flashes up half-built
@@ -85,6 +90,7 @@ export default function PinInspector({ def, earnedAt, progress, onClose, mystery
       const done = async () => {
         if (disposed || !stage) return
         if (mystery) stage.blackout()
+        onStatsRef.current?.(stage.stats())
         setProg(0.97)
         await stage.warm() // compile shaders + draw a frame while still hidden
         if (disposed) return
@@ -92,7 +98,13 @@ export default function PinInspector({ def, earnedAt, progress, onClose, mystery
         setLoading(false)
         stage.spin()
       }
-      if (def.model) {
+      const scene = sceneOf(def.scene)
+      if (scene) {
+        // A layered badge (staff's Advanced editor): its layers' pins, placed and animated
+        setProg(0.3)
+        stage.useScene(scene, pinFields(def), tier).then(done)
+          .catch((e) => { setError(`Couldn't build the layered pin: ${e.message}`); setLoading(false) })
+      } else if (def.model) {
         // The real pin: download (most of the bar), then assemble it with its back
         stage.loadModel(badgeAsset(def.model)!, def.pinBack, def.modelFrontPositiveZ, (f) => { if (!disposed) setProg(0.05 + f * 0.8) })
           .then(done)
@@ -113,7 +125,7 @@ export default function PinInspector({ def, earnedAt, progress, onClose, mystery
     return () => { disposed = true; stage?.dispose(); api.current = null }
     // Rebuilt only when what the pin is made of changes (reliefArgs reads just these fields)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [def.model, def.imageUrl, def.normalMapUrl, def.depthMapUrl, def.relief, def.finishMapUrl, def.detailMapUrl, def.reliefBuildUrl, def.reliefBuildKey, def.pinBack, def.modelFrontPositiveZ, def.displayScale, mystery, tier])
+  }, [def.model, def.imageUrl, def.normalMapUrl, def.depthMapUrl, def.relief, def.finishMapUrl, def.detailMapUrl, def.materialMapUrl, def.reliefBuildUrl, def.reliefBuildKey, def.pinBack, def.modelFrontPositiveZ, def.displayScale, def.scene, def.meshDetail, mystery, tier])
 
   const [have, total] = progress ?? [0, def.slots.length]
 
@@ -206,6 +218,9 @@ interface StageApi {
   useRelief: (url: string, depthUrl?: string, look?: ReliefLook, finishUrl?: string, detailUrl?: string, build?: { url: string; key: string }) => Promise<void>
   setFaceImage: (url: string) => Promise<void>
   setNormalMap: (url: string) => Promise<void>
+  useScene: (scene: NonNullable<ReturnType<typeof sceneOf>>, self: LayerArt, tier: number) => Promise<void>
+  /** The pin shown now: its triangles and vertices */
+  stats: () => { triangles: number; vertices: number }
   reset: () => void
   /** Start the slow turn, from face-on — when the pin first shows */
   spin: () => void
@@ -312,11 +327,16 @@ function createStage(mount: HTMLDivElement, faceCanvas: HTMLCanvasElement, displ
   const io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; if (onScreen) invalidate() })
   io.observe(mount)
   let raf = 0
+  // A layered badge that moves (lib/pinScene.ts) is drawn every frame while on screen, posed by the
+  // time since it showed
+  const clock = new THREE.Clock()
+  let animate: ((t: number) => void) | null = null
   const tick = () => {
     raf = requestAnimationFrame(tick)
     if (!onScreen) return
     const moved = controls.update()
-    if (!moved && !controls.autoRotate && settle <= 0) return
+    if (animate) animate(clock.getElapsedTime())
+    else if (!moved && !controls.autoRotate && settle <= 0) return
     if (settle > 0) settle--
     renderer.render(scene, camera)
   }
@@ -327,6 +347,9 @@ function createStage(mount: HTMLDivElement, faceCanvas: HTMLCanvasElement, displ
   const loadTex = (url: string) => texLoader.loadAsync(url)
 
   function show(obj: THREE.Object3D) {
+    // (held at its first frame for "reduce motion", like the slow turn)
+    animate = obj.userData.moves && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? obj.userData.animate : null
+    clock.start()
     holder.remove(current)
     if (current !== standIn.group) disposeObject(current)
     holder.add(obj)
@@ -373,10 +396,14 @@ function createStage(mount: HTMLDivElement, faceCanvas: HTMLCanvasElement, displ
     },
     async useRelief(url, depthUrl, look, finishUrl, detailUrl, build) {
       const r = await buildRelief(url, renderer.capabilities.getMaxAnisotropy(), depthUrl, look, finishUrl, detailUrl, build)
-      addBackHardware(r.group, r.backZ)
       reliefMat = r.faceMaterial
       show(r.group)
     },
+    async useScene(scene, self, tier) {
+      const pin = await buildScenePin(scene, self, tier, renderer.capabilities.getMaxAnisotropy())
+      show(pin.group)
+    },
+    stats: () => geometryStats(current),
     async setNormalMap(url) {
       const tex = await loadTex(url)
       if (reliefMat && current !== standIn.group) {

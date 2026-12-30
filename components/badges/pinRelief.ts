@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { HOLE_SMOOTH, RELIEF_BUILD_VERSION } from '@/lib/reliefBuild'
 import { hasTransparency, whiteToAlpha } from '@/lib/pinArtCutout'
+import type { PinBackId } from '@/lib/badges'
+import { addBackHardware } from './pinBacks'
 
 // Turns a flat piece of pin art (PNG with transparency — or a picture on a plain white
 // background) into a 3D enamel pin, with no hand-made model:
@@ -50,6 +52,8 @@ export interface Relief {
 /** How a real relief is struck: its height (fraction of the pin's width) and how steep a slope
  *  must be to be drawn as plain gold wall (0–1). Set per badge in the Relief Studio. */
 export interface ReliefLook {
+  /** The mesh's density, 0.1–1 of the full grid (BadgeDef.meshDetail); unset = 1 */
+  meshDetail?: number
   depth?: number
   depthScale?: number     // the depth × this (ReliefSettings.depthScale: a piece moved past the top or bottom level); unset = 1
   wall?: number
@@ -62,9 +66,36 @@ export interface ReliefLook {
   normalStrength?: number // how strongly the normal map tilts the surface (1 = as made, more = deeper detail); unset = 1
   detailSlots?: number[][] // the detail map's slots (lib/reliefStudio.ts detailSlots), when it has one
   backing?: number        // the body's thickness behind the face, as a fraction of the pin's width; unset = BACKING
+  // The Studio's Body tab (2026-12-28). Unset = as every pin was before: no hardware, brushed, sharp.
+  pinBack?: PinBackId | 'none' // the hardware on the back (pinBacks.ts, as 3D models get)
+  hardwareColor?: string  // the pin back's metal (hex); '' = the pin's metal; unset = silver (as it always was)
+  hardwareSize?: number   // the pin back's size, 1 = as made
+  hardwareX?: number      // where it sits: offset from the middle, fractions of the pin's width (x as seen
+                          // from the back, so + is right there: the pin's −x)
+  hardwareY?: number
+  backFinish?: BackFinish // the back plate: brushed lines, mirror-polished, or a raised pattern
+  backHeight?: number     // a raised pattern's height, 0…1 (unset 0.5 — the waffle as it was)
+  backScale?: number      // its size, 1 = as made
+  backAngle?: number      // its turn, degrees
+  backImage?: string      // 'custom': the picture (URL) — its transparency, else its brightness, is the height
+  backTile?: boolean      // 'custom': repeated across the back, not once in the middle
+  materialUrl?: string    // the kit's material.png (R = metal, G = rough) — used as useMetal / useRough say
+  useMetal?: boolean
+  useRough?: boolean
+  edge?: 'sharp' | 'soft' | 'hard' // the Studio's Straight / Soft bevel (a quarter round from the
+  // side wall onto the face) / Hard bevel (a flat chamfer, Blender's one-segment bevel)
+  bevel?: number          // the soft edge's width (fraction of the pin's width); unset = SOFT_EDGE
   maps?: number           // 2 = saved since 2026-11-14 (ReliefSettings.maps): a 16-bit depth map, and a normal map with
                           // its strength baked in (normalStrength isn't applied again); unset = 8-bit, the AI's normal map
 }
+
+export type BackFinish = 'brushed' | 'polished' | 'waffle' | 'sunburst' | 'rings' | 'diamond' | 'honeycomb' | 'hammered' | 'custom'
+/** The finishes with a raised pattern (a bump map, and the Studio's Height / Size / Angle) */
+export const RAISED_BACKS: BackFinish[] = ['waffle', 'sunburst', 'rings', 'diamond', 'honeycomb', 'hammered', 'custom']
+/** The soft edge's bevel width, as a fraction of the pin's width: unset = SOFT_EDGE (the Studio's
+ *  Bevel width slider, up to SOFT_EDGE_MAX — the strip's limits are worked out for the widest) */
+export const SOFT_EDGE = 0.004
+export const SOFT_EDGE_MAX = 0.03
 
 export { HOLE_SMOOTH }
 
@@ -89,6 +120,9 @@ export interface LiveRelief extends Relief {
   setDetails(map: Uint8Array | null, size: number, slots: number[][]): void
   /** How strongly the normal map tilts the surface (ReliefLook.normalStrength) — no re-mesh. */
   setNormalStrength(s: number): void
+  /** The face's metalness and roughness from the kit's material.png (PATINA: R = metal, G = rough,
+   *  at any size), each on or off; null, or both off = one shiny painted surface, as before. */
+  setMaterial(m: { data: Uint8ClampedArray; size: number } | null, metal: boolean, rough: boolean): void
   /** The metal of the sides, back and gold walls (ReliefLook.metalColor / metalRough); no colour = the original gold. */
   setMetal(color?: string, rough?: number): void
 }
@@ -102,12 +136,14 @@ export async function buildRelief(url: string, maxAnisotropy: number, depthUrl?:
   opts?: { light?: boolean }): Promise<Relief> {
   // Every picture at once (they used to load one after another — a round trip each)
   const wantDetail = !!(depthUrl && detailUrl && look?.detailSlots?.length)
-  const [img, baked, depthImg, finishImg, detailImg] = await Promise.all([
+  const wantMaterial = !!(depthUrl && look?.materialUrl && (look.useMetal || look.useRough))
+  const [img, baked, depthImg, finishImg, detailImg, materialImg] = await Promise.all([
     loadImage(url),
     depthUrl && build ? loadReliefBuild(build.url, build.key) : null,
     depthUrl ? loadImage(depthUrl) : null,
     depthUrl && finishUrl ? loadImage(finishUrl) : null,
     wantDetail ? loadImage(detailUrl!) : null,
+    wantMaterial ? loadImage(look!.materialUrl!) : null,
   ])
   if (!depthUrl || !depthImg) return guessedRelief(img, maxAnisotropy)
   // A real relief height map (HavenRelief / the Relief Studio) is used exactly as made
@@ -117,13 +153,23 @@ export async function buildRelief(url: string, maxAnisotropy: number, depthUrl?:
   // `light`: the phone's lighter mesh (also saved in the Studio's build) and a 1024 colour texture —
   // for a pin seen small, like the Pin Museum's, where the fine mesh is a million vertices nobody can
   // see and the texture was shrunk to 1024 straight after anyway (2026-11-30)
-  const grid = opts?.light ? COARSE_GRID : CLEAN_GRID
+  // (Mesh detail: a lighter grid for a small part — made live; the saved build holds only the two
+  // standard grids)
+  const detail = Math.min(1, Math.max(0.1, look?.meshDetail ?? 1))
+  const grid = Math.max(48, Math.round((opts?.light ? COARSE_GRID : CLEAN_GRID) * detail))
   const r = cleanRelief(img, maxAnisotropy, fineHeight.a, HN, grid, baked ? undefined : finishHoles(finish), look?.holeSmooth, !!look?.artHoles, baked ?? undefined, opts?.light ? 1024 : 2048)
   r.setHeight(fineHeight.h, HN, look)
   if (finish) r.setFinish(finish, HN)
   if (detailImg && look?.detailSlots?.length) r.setDetails(readFinish(detailImg, HN), HN, look.detailSlots)
   if (look?.lenticular?.some((s) => s.length)) await r.setLenticular(look.lenticular)
   if (look?.metalColor) r.setMetal(look.metalColor, look.metalRough)
+  if (materialImg) {
+    const c = document.createElement('canvas')
+    c.width = c.height = N
+    const ctx = c.getContext('2d', { willReadFrequently: true })!
+    ctx.drawImage(materialImg, 0, 0, N, N)
+    r.setMaterial({ data: ctx.getImageData(0, 0, N, N).data, size: N }, !!look!.useMetal, !!look!.useRough)
+  }
   if (look?.tier === 1) r.setTier(1)
   return r
 }
@@ -192,7 +238,9 @@ export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha:
     const px = fctx.getImageData(0, 0, A, A)
     const solid = new Uint8Array(A * A)
     for (let i = 0; i < solid.length; i++) solid[i] = px.data[i * 4 + 3] >= 128 ? 1 : 0
-    const near = dilate(solid, A, Math.max(2, Math.round(3 * A / 2048)))
+    // (12px at 2048: where the smooth outline bridges a notch in the art it runs up to ~4 height-map
+    // pixels outside it, and the face there was cut away — a notch in the rim; 2026-12-28)
+    const near = dilate(solid, A, Math.max(2, Math.round(12 * A / 2048)))
     for (let i = 0; i < near.length; i++) if (near[i]) px.data[i * 4 + 3] = 255
     fctx.putImageData(px, 0, 0)
   }
@@ -242,6 +290,7 @@ export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha:
   // map is 0 where the art is transparent, and the edge (on the border) caught that 0 at every
   // other point — a saw-toothed wall
   let band: HoleBand | null = shape.band
+  let edge: EdgeBand | null = null
   function intoHoles(h: Float32Array, hsize: number): Float32Array {
     if (band?.size !== hsize) band = holeBand(holes!, hsize)
     const out = h.slice(), known = Uint8Array.from(band.hole, (v) => 1 - v) // solid, or filled already
@@ -335,18 +384,115 @@ export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha:
   const skirt = new THREE.BufferGeometry()
   skirt.setAttribute('position', new THREE.BufferAttribute(skirtPos, 3))
   skirt.setAttribute('normal', new THREE.BufferAttribute(skirtNrm, 3))
-  // The face's edge vertices and which way is in from each (the wall's normal above points in),
-  // for setHeight: they sit right on the cut, where the height map is half art, half empty
-  const edgeV: number[] = [], edgeIn: number[] = []
+  // The face's edge vertices, for setHeight
+  const edgeV: number[] = []
   const seen = new Set<number>()
-  rim.forEach((v: number, i: number) => {
+  rim.forEach((v: number) => {
     if (v < 0 || seen.has(v)) return
     seen.add(v)
-    edgeV.push(v); edgeIn.push(skirtNrm[i * 3], skirtNrm[i * 3 + 1])
+    edgeV.push(v)
   })
+  // Each face vertex's distance to the wall's top line (the rim's segments, as placed), up to a
+  // little past the soft edge's largest radius: the round is measured from the edge the wall
+  // actually stands on — from the art's own edge, it had a flat ledge where the outline bridges a notch
+  const rimDist = new Float32Array(pos.count).fill(Infinity)
+  {
+    const reachD = SOFT_EDGE_MAX * 1.25, segs: number[] = [], bins = new Map<number, number[]>()
+    const binOf = (cx: number, cy: number) => (cx + 4096) * 8192 + (cy + 4096)
+    for (let j = 0; j < rim.length / 6; j++) {
+      const a = rim[j * 6], b = rim[j * 6 + 1], s0 = segs.length
+      segs.push(pos.getX(a), pos.getY(a), pos.getX(b), pos.getY(b))
+      const x0 = Math.floor(Math.min(segs[s0], segs[s0 + 2]) / reachD), x1 = Math.floor(Math.max(segs[s0], segs[s0 + 2]) / reachD)
+      const y0 = Math.floor(Math.min(segs[s0 + 1], segs[s0 + 3]) / reachD), y1 = Math.floor(Math.max(segs[s0 + 1], segs[s0 + 3]) / reachD)
+      for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) { const k = binOf(cx, cy); const l = bins.get(k); if (l) l.push(s0); else bins.set(k, [s0]) }
+    }
+    for (const i of used) {
+      const x = pos.getX(i), y = pos.getY(i), cx = Math.floor(x / reachD), cy = Math.floor(y / reachD)
+      let best = reachD * reachD
+      for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (const s0 of bins.get(binOf(cx + ox, cy + oy)) ?? []) {
+        const ax = segs[s0], ay = segs[s0 + 1], dx = segs[s0 + 2] - ax, dy = segs[s0 + 3] - ay, l2 = dx * dx + dy * dy
+        const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0
+        const d = (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2
+        if (d < best) best = d
+      }
+      if (best < reachD * reachD) rimDist[i] = Math.sqrt(best)
+    }
+    for (const v of edgeV) rimDist[v] = 0
+  }
+  // The soft edge: its own strip of rows running parallel to the edge round a quarter circle, from
+  // the wall's top (its foot, facing out) to the face (facing up), exact normals — drawn on the face's
+  // grid it was crinkled: the steep foot fell across a row of vertices at uneven distances from the
+  // edge (2026-12-28). The face tucks just under it (setHeight). bevelFrame: the geometry-only part.
+  const bevelF = bevelFrame(rim, (v) => pos.getX(v), (v) => pos.getY(v), SOFT_EDGE_MAX)
+  const bevelAt = new Map<number, number>() // face vertex → its place in bevelF
+  bevelF.verts.forEach((v, k) => bevelAt.set(v, k))
+  const BEVEL_ROWS = 16 // (10 left its top rows ~2 cells apart: their chords sagged under the curve)
+  const bevelGeo = new THREE.BufferGeometry()
+  const bevelPos = new Float32Array(bevelF.verts.length * (BEVEL_ROWS + 1) * 3)
+  const bevelNrm = new Float32Array(bevelPos.length)
+  bevelGeo.setAttribute('position', new THREE.BufferAttribute(bevelPos, 3))
+  bevelGeo.setAttribute('normal', new THREE.BufferAttribute(bevelNrm, 3))
+  {
+    const tri: number[] = [], R1 = BEVEL_ROWS + 1
+    for (let l = 0; l < bevelF.loops.length; l++) {
+      const [start, end] = bevelF.loops[l]
+      for (let k = start; k < end; k++) {
+        const k2 = k + 1 < end ? k + 1 : start
+        for (let row = 0; row < BEVEL_ROWS; row++) {
+          const a = k * R1 + row, b = k2 * R1 + row
+          tri.push(a, b, b + 1, a, b + 1, a + 1)
+        }
+      }
+    }
+    bevelGeo.setIndex(tri)
+  }
+  // per bevel vertex, set by setHeight: the round's width and height here
+  const bevelR = new Float32Array(bevelF.verts.length), bevelH = new Float32Array(bevelF.verts.length) // width, height
+  const underBevel = new Uint8Array(pos.count) // face vertices tucked under it
+  const bevelIdx = bevelGeo.index!.array
+  const underTri = new Int32Array(pos.count).fill(-1), underW = new Float32Array(pos.count * 3)
+  let underFor = -1
+  // which strip triangle each face vertex near the edge sits under (and where in it), for the
+  // strip as setHeight last placed it
+  function mapUnder(forR: number) {
+    underFor = forR
+    underTri.fill(-1)
+    const C = 2 / grid, bins = new Map<number, number[]>()
+    const key = (x: number, y: number) => Math.floor(x / C) * 100003 + Math.floor(y / C)
+    const P = bevelPos
+    for (let t = 0; t < bevelIdx.length / 3; t++) {
+      const a = bevelIdx[t * 3] * 3, b = bevelIdx[t * 3 + 1] * 3, c = bevelIdx[t * 3 + 2] * 3
+      const x0 = Math.floor(Math.min(P[a], P[b], P[c]) / C), x1 = Math.floor(Math.max(P[a], P[b], P[c]) / C)
+      const y0 = Math.floor(Math.min(P[a + 1], P[b + 1], P[c + 1]) / C), y1 = Math.floor(Math.max(P[a + 1], P[b + 1], P[c + 1]) / C)
+      for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) { const k = cx * 100003 + cy; const l = bins.get(k); if (l) l.push(t); else bins.set(k, [t]) }
+    }
+    for (const i of used) {
+      if (!(rimDist[i] < forR * 1.3)) continue
+      const x = pos.getX(i), y = pos.getY(i)
+      for (const t of bins.get(key(x, y)) ?? []) {
+        const a = bevelIdx[t * 3] * 3, b = bevelIdx[t * 3 + 1] * 3, c = bevelIdx[t * 3 + 2] * 3
+        const d = (P[b + 1] - P[c + 1]) * (P[a] - P[c]) + (P[c] - P[b]) * (P[a + 1] - P[c + 1])
+        if (Math.abs(d) < 1e-14) continue
+        const l1 = ((P[b + 1] - P[c + 1]) * (x - P[c]) + (P[c] - P[b]) * (y - P[c + 1])) / d
+        const l2 = ((P[c + 1] - P[a + 1]) * (x - P[c]) + (P[a] - P[c]) * (y - P[c + 1])) / d, l3 = 1 - l1 - l2
+        if (l1 < -1e-7 || l2 < -1e-7 || l3 < -1e-7) continue
+        underTri[i] = t; underW[i * 3] = l1; underW[i * 3 + 1] = l2; underW[i * 3 + 2] = l3
+        break
+      }
+    }
+  }
   const skirtMat = gold.clone()
   skirtMat.side = THREE.DoubleSide
   group.add(new THREE.Mesh(skirt, skirtMat))
+  // the soft edge (above), in the wall's metal — drawn a hair in front, so where it meets the face
+  // (the same surface at its top) the face can't flicker through
+  const bevelMat = skirtMat.clone()
+  bevelMat.polygonOffset = true
+  bevelMat.polygonOffsetFactor = -1
+  bevelMat.polygonOffsetUnits = -1
+  const bevel = new THREE.Mesh(bevelGeo, bevelMat)
+  bevel.visible = false
+  group.add(bevel)
   // The back plate and the cap over it in the wall's own footprint (its bottom edge, holes and all),
   // not the traced outline: the wall stands on the snapped face edge, which cuts inside the outline
   // at corners and stops short of sharp tips — the outline's plate stuck out past it there, a lip
@@ -365,15 +511,97 @@ export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha:
     finishUniforms.normalStrength.value = look?.maps === 2 ? 1 : look?.normalStrength ?? 1
     if (holes) h = intoHoles(h, hsize)
     setBacking(look?.backing ?? BACKING)
-    for (let i = 0; i < pos.count; i++) pos.setZ(i, front + 0.0008 + sample(h, pos.getX(i) + 0.5, 0.5 - pos.getY(i), hsize) * depth)
-    // The edge vertices take their height from a few pixels in. Read on the cut itself, where the
-    // height map blends the art with the empty 0 outside, each came out a different amount short
-    // depending on where it fell in its pixel: the wall's top edge zigzagged pixel by pixel.
-    for (let j = 0; j < edgeV.length; j++) {
-      const i = edgeV[j], x = pos.getX(i), y = pos.getY(i), dx = edgeIn[j * 2], dy = edgeIn[j * 2 + 1]
-      let best = 0
-      for (const px of [1.5, 2.5, 3.5]) best = Math.max(best, sample(h, x + dx * px / hsize + 0.5, 0.5 - (y + dy * px / hsize), hsize))
-      pos.setZ(i, front + 0.0008 + best * depth)
+    setBody(look)
+    // The rim levelled off: the height map slopes away just inside the edge, and the row of
+    // vertices behind the edge (each a different distance in) caught that slope — a saw-toothed
+    // band of steep triangles, drawn as metal teeth, between the wall and the art (2026-12-28)
+    // Soft edge: a quarter-round of radius r rolling the face down into the wall (and drawn as
+    // metal, setWalls below) — r the look's bevel width, less on a thin pin. Its rim is level right
+    // across the round: the art's carving on it made the round bumpy (8% of it, measured)
+    // r: the bevel's width, depth: how far down it rolls (the Studio's two sliders) — a quarter
+    // ellipse, never deeper than most of the body's thickness. Where the room narrows the width, the
+    // depth narrows with it (same shape, smaller). (Depth tied to width and both capped by the
+    // thickness, as they first were, the width slider did nothing on a thin pin.)
+    // hard: the same strip with a straight profile — every safeguard of the round (no crossing rows,
+    // tapering where narrow, the face tucked under) holds for it unchanged
+    const hard = look?.edge === 'hard'
+    // the hard profile's drop (× its depth) at s = 1 − t up from the top: straight,
+    // but for a fillet ≤ 1½ face cells (≤ 20%) at the crease onto the face, q of the way. (Perfectly sharp,
+    // that crease cut across the face's grid and its triangles sank into a groove beside it — seams
+    // up to 1.4 cells against the round's 0.2.)
+    // (its rows bunch toward the crease, s = (1 − t)², so the fillet is drawn, not one facet)
+    const hardQ = (rl: number) => Math.min(0.2, 1.5 / grid / Math.max(rl, 1e-6)), hardS = (t: number) => (1 - t) ** 2
+    const hardDrop = (s: number, q: number) => (s > q ? s - q / 2 : (s * s) / (2 * q)) / (1 - q / 2)
+    const r = look?.edge === 'soft' || hard ? Math.max(0.001, Math.min(SOFT_EDGE_MAX, look.bevel ?? SOFT_EDGE)) : 0
+    const depthB = r // one slider: as wide as deep (a quarter circle / a 45° cut), less only where the wall is short
+    if (edge?.size !== hsize) edge = edgeBand(alpha, size, holes, hsize, grid)
+    h = levelRim(h, edge, r ? Math.max(edge.core, Math.ceil(r * hsize) + 2) : edge.core) // (+2: the art takes up just past the round)
+    const zAt = (x: number, y: number) => front + 0.0008 + sample(h, x + 0.5, 0.5 - y, hsize) * depth
+    // Every vertex reads the one levelled field at its own spot — the edge ones too: the levelled rim
+    // reaches 8px past the edge (the outline is at most ~4px out). Read differently (the highest of
+    // three samples further in) the edge stood a step above the row behind it: slivers all along it.
+    for (let i = 0; i < pos.count; i++) pos.setZ(i, zAt(pos.getX(i), pos.getY(i)))
+    bevel.visible = r > 0
+    underBevel.fill(0)
+    if (r) {
+      // The round is cut from the face's own height field: at each point, the field there less the
+      // quarter circle's drop — the face under it computes the same surface (so nothing pokes
+      // through), and its top row IS the field (no step where the art takes over). With one height
+      // per ray (the field where it ended), the levelled rim's gentle slope left both, measured.
+      // Radius rL: bevelFrame's, no more than r here.
+      for (let k = 0; k < bevelF.verts.length; k++) {
+        // no deeper than most of the wall there (the body and the relief on it)
+        const v = bevelF.verts[k], hCap = 0.85 * (zAt(pos.getX(v), pos.getY(v)) - backZ)
+        bevelR[k] = Math.min(r, bevelF.r[k]); bevelH[k] = Math.min(hCap, (depthB * bevelR[k]) / r)
+      }
+      const R1 = BEVEL_ROWS + 1, e = 0.5 / hsize
+      for (let k = 0; k < bevelF.verts.length; k++) {
+        const v = bevelF.verts[k], ex = pos.getX(v), ey = pos.getY(v), nx = bevelF.n[k * 2], ny = bevelF.n[k * 2 + 1], rl = bevelR[k], hb = bevelH[k]
+        for (let row = 0; row <= BEVEL_ROWS; row++) {
+          // the profile: in (1 − c) of the width, down (1 − sn) of the depth; its slope c : sn.
+          // Soft: a quarter ellipse. Hard: a straight line, one slope all the way (c = sn = 1 for
+          // the normal) — a crisp crease at the wall and at the face.
+          const t = row / BEVEL_ROWS, phi = t * Math.PI / 2, q = hard ? hardQ(rl) : 0
+          // (hard: lit as one flat face, fillet and all — the crisp highlight line at the crease is
+          // what reads as straight; lit through its fillet, a small one looked like the soft bevel)
+          const c = hard ? 1 : Math.cos(phi), sn = hard ? 1 : Math.sin(phi)
+          const d = hard ? rl * (1 - hardS(t)) : rl * (1 - c), o = (k * R1 + row) * 3, x = ex + nx * d, y = ey + ny * d
+          bevelPos[o] = x; bevelPos[o + 1] = y; bevelPos[o + 2] = zAt(x, y) - hb * (hard ? hardDrop(hardS(t), q) : 1 - sn)
+          // the normal (soft: out at the foot, up at the top; hard: the chamfer's), tilted by the
+          // field's slope — near the top a round's becomes the face's own
+          const fx = (zAt(x + e, y) - zAt(x - e, y)) / (2 * e), fy = (zAt(x, y + e) - zAt(x, y - e)) / (2 * e)
+          let mx = -nx * hb * c - fx * rl * sn, my = -ny * hb * c - fy * rl * sn, mz = rl * sn
+          const ml = Math.hypot(mx, my, mz) || 1
+          mx /= ml; my /= ml; mz /= ml
+          bevelNrm[o] = mx; bevelNrm[o + 1] = my; bevelNrm[o + 2] = mz
+        }
+      }
+      bevelGeo.attributes.position.needsUpdate = true
+      bevelGeo.attributes.normal.needsUpdate = true
+      bevelGeo.computeBoundingSphere()
+      // The face under the round: each vertex takes the drop of the strip triangle right above it
+      // (found once per radius — the strip's footprint only changes with r), so the two are one
+      // surface and the art outside the round is never touched; a hair under it (more toward the
+      // steep foot), the edge exactly at the foot. (Picked by nearest edge instead, the face dipped
+      // a little past the round's end where its size changes along the edge.)
+      if (underFor !== r + (hard ? 1 : 0)) mapUnder(r + (hard ? 1 : 0)) // (the footprint's rows differ by profile)
+      for (let i = 0; i < pos.count; i++) {
+        const tri = underTri[i]
+        if (tri < 0) continue
+        underBevel[i] = 1
+        let drop = 0, u = 0, hb = 0
+        for (let c = 0; c < 3; c++) {
+          const sv = bevelIdx[tri * 3 + c], w = underW[i * 3 + c], row = sv % (BEVEL_ROWS + 1), k = (sv - row) / (BEVEL_ROWS + 1)
+          const t = row / BEVEL_ROWS
+          drop += w * bevelH[k] * (hard ? hardDrop(hardS(t), hardQ(bevelR[k])) : 1 - Math.sin(t * Math.PI / 2)); u += w * (1 - row / BEVEL_ROWS); hb += w * bevelH[k]
+        }
+        pos.setZ(i, zAt(pos.getX(i), pos.getY(i)) - drop - Math.min(0.0012, 0.3 * hb) * u - 0.2 * hb * u ** 4)
+      }
+      for (let k = 0; k < bevelF.verts.length; k++) {
+        const v = bevelF.verts[k]
+        pos.setZ(v, zAt(pos.getX(v), pos.getY(v)) - bevelH[k]) // the foot, exactly: the wall's top
+        underBevel[v] = 1
+      }
     }
     pos.needsUpdate = true
     face.computeVertexNormals()
@@ -383,16 +611,94 @@ export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha:
     skirt.attributes.position.needsUpdate = true
     skirt.computeBoundingSphere()
     setWalls(face, wallAttr, look?.wall ?? 0.35)
+    if (r) {
+      // under the round (each spot's own radius), metal — should any of it show past the strip
+      const a = wallAttr.array as Float32Array
+      for (let i = 0; i < pos.count; i++) if (underBevel[i]) a[i] = 1
+      wallAttr.needsUpdate = true
+    }
   }
   // The body's thickness: the face stays where it is and the back moves — the back plate, the
   // cap over it, and the bottom of the side wall (outside and holes)
   function setBacking(t: number) {
-    backZ = front - Math.max(0.01, t)
+    backZ = front - Math.max(0.0025, t) // the Studio's thinnest is 0.003 (≈5% of the default)
     back.position.z = backZ
     cap.position.z = backZ + 0.0004
     rim.forEach((v: number, i: number) => { if (v < 0) skirtPos[i * 3 + 2] = backZ })
     skirt.attributes.position.needsUpdate = true
     skirt.computeBoundingSphere()
+  }
+  // The Body tab's back and edge (ReliefLook.pinBack / backFinish / edge): each redone only when it
+  // changes — setHeight calls this on every reshape
+  let hardware: THREE.Group | null = null, bodyKey = '', backPolished = false
+  let metalNow: THREE.Color | null = null, hardwareColor: string | undefined
+  let backPatKey = 'brushed|1|0||false', backCanvas: { ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture } | null = null
+  // the hardware's metal: its own colour, '' = the pin's, unset = silver (grey on a Grayscale pin,
+  // like the rest).
+  function tintHardware() {
+    if (!hardware) return
+    const c = hardwareColor === undefined ? new THREE.Color(0xcfd2d6) : hardwareColor ? new THREE.Color(hardwareColor) : (metalNow ?? new THREE.Color(0xd2a44a)).clone()
+    if (tierNow === 1) { const l = c.r * 0.299 + c.g * 0.587 + c.b * 0.114; c.setRGB(l, l, l) }
+    hardware.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined
+      if (m && typeof m.userData?.tint === 'number') m.color.copy(c).offsetHSL(0, 0, m.userData.tint)
+    })
+  }
+  const backMat = back.material as THREE.MeshPhysicalMaterial
+  const madeBackMap = backMat.map
+  function setBody(look?: ReliefLook) {
+    const pinBack = look?.pinBack ?? 'none', finish = look?.backFinish ?? 'brushed'
+    // size and place: only the hardware's transform (built at the origin, facing out from z = 0)
+    if (hardware) {
+      hardware.position.set(-(look?.hardwareX ?? 0), look?.hardwareY ?? 0, backZ)
+      hardware.scale.setScalar(look?.hardwareSize ?? 1)
+    }
+    if ((look?.hardwareColor) !== hardwareColor) { hardwareColor = look?.hardwareColor; tintHardware() }
+    const key = `${pinBack}|${finish}|${backZ}`
+    const was = bodyKey.split('|')
+    bodyKey = key
+    if (was[0] !== pinBack || was[2] !== String(backZ)) {
+      if (hardware) { group.remove(hardware); hardware.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose() } }) }
+      hardware = null
+      if (pinBack !== 'none') {
+        hardware = new THREE.Group(); addBackHardware(hardware, 0, pinBack); group.add(hardware); tintHardware()
+        hardware.position.set(-(look?.hardwareX ?? 0), look?.hardwareY ?? 0, backZ)
+        hardware.scale.setScalar(look?.hardwareSize ?? 1)
+      }
+    }
+    // the finish: its picture redrawn only when the pattern, size, angle or picture change; its
+    // height is only the bump's strength
+    const raised = RAISED_BACKS.includes(finish)
+    const patKey = `${finish}|${look?.backScale ?? 1}|${look?.backAngle ?? 0}|${look?.backImage ?? ''}|${look?.backTile ?? false}`
+    if (patKey !== backPatKey) {
+      backPatKey = patKey
+      if (finish === 'brushed') backMat.map = madeBackMap
+      else {
+        backCanvas ??= backPlateCanvas()
+        drawBack(backCanvas.ctx, finish, look?.backScale ?? 1, look?.backAngle ?? 0, look?.backTile ?? false, null)
+        backCanvas.tex.needsUpdate = true
+        backMat.map = backCanvas.tex
+        // your own picture: drawn plain at once, then again when it has loaded
+        const url = finish === 'custom' ? look?.backImage : undefined
+        if (url) {
+          const want = patKey, img = new Image()
+          img.crossOrigin = 'anonymous'
+          img.onload = () => {
+            if (backPatKey !== want || !backCanvas) return
+            drawBack(backCanvas.ctx, finish, look?.backScale ?? 1, look?.backAngle ?? 0, look?.backTile ?? false, img)
+            backCanvas.tex.needsUpdate = true
+          }
+          img.src = url
+        }
+      }
+      backMat.bumpMap = raised ? backMat.map : null
+      backMat.needsUpdate = true
+    }
+    backMat.bumpScale = 3 * (look?.backHeight ?? 0.5)
+    if (backPolished !== (finish === 'polished')) {
+      backPolished = finish === 'polished'
+      setTier(tierNow) // applies the polish (setTier sets every metal's roughness)
+    }
   }
   function setHighlight(mask: Uint8Array | null, msize: number) {
     const img = new ImageData(new Uint8ClampedArray(glowBase.data), N, N)
@@ -493,6 +799,7 @@ export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha:
     // the gold as it always was (lib/reliefStudio.ts DEFAULT_METAL) is the metal as made, exactly
     if (color?.toLowerCase() === '#d2a44a' && (rough ?? 0.3) === 0.3) { color = undefined; rough = undefined }
     const c = color ? new THREE.Color(color) : null
+    metalNow = c
     const r = rough ?? 0.3
     for (const e of metals) {
       const back = !!e.m.map
@@ -512,8 +819,11 @@ export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha:
       m.color.copy(tier === 1 ? new THREE.Color(l, l, l) : color)
       // Grayscale is polished silver-grey (a little shine, a light clearcoat)
       m.roughness = tier === 1 ? Math.max(roughness, 0.24) : roughness
+      // a polished back (setBody) is a mirror, whatever the metal's roughness
+      if (m === backMat && backPolished) m.roughness = Math.max(0.05, m.roughness - 0.3)
       m.clearcoat = tier === 1 ? Math.max(clearcoat, 0.55) : clearcoat
     }
+    tintHardware()
   }
   // The textures only the shaders hold (not in any material slot, so disposing the materials
   // missed them — every rebuilt pin left its maps on the GPU until the context ran out): freed by
@@ -522,12 +832,36 @@ export function cleanRelief(img: HTMLImageElement, maxAnisotropy: number, alpha:
     for (const u of [finishUniforms.finishMap, finishUniforms.detailMap, finishUniforms.lentAtlas]) if (u.value !== blankFinish()) u.value.dispose()
     holeTex?.dispose()
     overlayTex?.dispose()
+    backCanvas?.tex.dispose()
   }
   // …and handed out, so a view can scale them down (the Pin Display gallery, PinGallery.tsx)
   group.userData.shaderTextures = () => [finishUniforms.finishMap, finishUniforms.detailMap, finishUniforms.lentAtlas]
     .map((u) => u.value).filter((t) => t !== blankFinish())
   const setNormalStrength = (s: number) => { finishUniforms.normalStrength.value = s }
-  return { group, faceMaterial, get backZ() { return backZ }, outline, setHeight, setHighlight, setOverlay, setFinish, setDetails, setNormalStrength, setMetal, setLenticular, setTier }
+  // The face's roughness (G) and metalness (B) map, as three.js reads them: from PATINA's map where
+  // switched on, else the clean painted surface (roughness 0.22, no metal — ormMap's clean look)
+  function setMaterial(m: { data: Uint8ClampedArray; size: number } | null, metal: boolean, rough: boolean) {
+    const c = document.createElement('canvas')
+    c.width = c.height = N
+    const ctx = c.getContext('2d')!
+    const img = ctx.createImageData(N, N)
+    const use = m && (metal || rough)
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const o = (y * N + x) * 4
+      const src = use ? (Math.min(m!.size - 1, Math.floor((y * m!.size) / N)) * m!.size + Math.min(m!.size - 1, Math.floor((x * m!.size) / N))) * 4 : 0
+      img.data[o + 1] = use && rough ? Math.max(8, m!.data[src + 1]) : Math.round(0.22 * 255)
+      img.data[o + 2] = use && metal ? m!.data[src] : 0
+      img.data[o + 3] = 255
+    }
+    ctx.putImageData(img, 0, 0)
+    const old = faceMaterial.roughnessMap
+    const tex = toTexture(c)
+    faceMaterial.roughnessMap = tex
+    faceMaterial.metalnessMap = tex
+    faceMaterial.needsUpdate = true
+    old?.dispose()
+  }
+  return { group, faceMaterial, get backZ() { return backZ }, outline, setHeight, setHighlight, setOverlay, setFinish, setDetails, setNormalStrength, setMaterial, setMetal, setLenticular, setTier }
 }
 
 // ── The relief's shape, worked out once ──────────────────────────────────────────────────────
@@ -628,69 +962,401 @@ function outlineShape(pts: Float32Array): THREE.Shape {
 // The face mesh at `grid`: the relief surface cut cleanly at the pin's outline (triangles outside
 // it dropped, rather than sloping down to zero — that slope got stretched edge colour, a ragged
 // silver fringe), and the skirt round its cut edge.
+// ── Putting the mesh's cut edge onto a smooth outline (reliefMesh, cutHoles) ──
+
+/** The soft edge's frame, from the rim as placed: each rim loop's vertices in order (`loops`:
+ *  [start, end) into `verts`), the way in from each (`n`, x y: the edges' inward normals
+ *  smoothed along the loop) and how big a round fits there (`r`, up to rMax): a ray
+ *  in from the edge stops where it crosses the pin's middle — the round takes 80% of the way
+ *  there — then
+ *  eroded and smoothed along the loop. */
+function bevelFrame(rim: ArrayLike<number>, X: (v: number) => number, Y: (v: number) => number, rMax: number) {
+  const loops = rimLoopsOf(rim)
+  const verts: number[] = [], spans: [number, number][] = []
+  for (const l of loops) { spans.push([verts.length, verts.length + l.length]); for (const v of l) verts.push(v) }
+  const n = new Float32Array(verts.length * 2), r = new Float32Array(verts.length)
+  // the rim's segments, binned, for the rays
+  const reach = rMax * 1.2, segs: number[] = [], bins = new Map<number, number[]>()
+  const binOf = (cx: number, cy: number) => (cx + 4096) * 8192 + (cy + 4096)
+  for (let j = 0; j < rim.length / 6; j++) {
+    const a = rim[j * 6], b = rim[j * 6 + 1], s0 = segs.length
+    segs.push(X(a), Y(a), X(b), Y(b))
+    for (let cx = Math.floor(Math.min(X(a), X(b)) / reach); cx <= Math.floor(Math.max(X(a), X(b)) / reach); cx++)
+      for (let cy = Math.floor(Math.min(Y(a), Y(b)) / reach); cy <= Math.floor(Math.max(Y(a), Y(b)) / reach); cy++) {
+        const k = binOf(cx, cy); const l = bins.get(k); if (l) l.push(s0); else bins.set(k, [s0])
+      }
+  }
+  const distToRim = (x: number, y: number) => {
+    let best = Infinity
+    const cx = Math.floor(x / reach), cy = Math.floor(y / reach)
+    for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (const s0 of bins.get(binOf(cx + ox, cy + oy)) ?? []) {
+      const ax = segs[s0], ay = segs[s0 + 1], dx = segs[s0 + 2] - ax, dy = segs[s0 + 3] - ay, l2 = dx * dx + dy * dy
+      const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0
+      best = Math.min(best, (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2)
+    }
+    return Math.sqrt(best)
+  }
+  for (const [start, end] of spans) {
+    const m = end - start
+    // each vertex's own direction in (the two edges' inward normals averaged) and its arc length
+    const ox = new Float64Array(m), oy = new Float64Array(m), arc = new Float64Array(m + 1)
+    for (let q = 0; q < m; q++) {
+      const a = verts[start + ((q + m - 1) % m)], v = verts[start + q], b = verts[start + ((q + 1) % m)]
+      let n1x = Y(a) - Y(v), n1y = X(v) - X(a); const l1 = Math.hypot(n1x, n1y) || 1
+      let n2x = Y(v) - Y(b), n2y = X(b) - X(v); const l2 = Math.hypot(n2x, n2y) || 1
+      n1x /= l1; n1y /= l1; n2x /= l2; n2y /= l2
+      ox[q] = n1x + n2x; oy[q] = n1y + n2y
+      arc[q + 1] = arc[q] + l2
+    }
+    // smoothed along the loop by arc length (a Gaussian, σ a quarter of the round): the placed edge
+    // kinks a few degrees between points under a cell apart, and rows following those directions
+    // crossed (121 places on the bee) — the round follows the edge's curve, not its kinks
+    const L = arc[m], sigma = rMax * 0.25
+    for (let q = 0; q < m; q++) {
+      let sx = 0, sy = 0
+      for (const dir of [1, -1]) for (let o = dir === 1 ? 0 : 1; o < m; o++) {
+        const p = (q + dir * o + m * 4) % m
+        let ds = Math.abs(arc[p] - arc[q]); ds = Math.min(ds, L - ds)
+        if (ds > 3 * sigma) break
+        const w = Math.exp(-(ds * ds) / (2 * sigma * sigma))
+        sx += ox[p] * w; sy += oy[p] * w
+      }
+      const l = Math.hypot(sx, sy) || 1
+      n[(start + q) * 2] = sx / l; n[(start + q) * 2 + 1] = sy / l
+    }
+  }
+  // the space in from each vertex
+  for (let k = 0; k < verts.length; k++) {
+    const x = X(verts[k]), y = Y(verts[k]), nx = n[k * 2], ny = n[k * 2 + 1], step = rMax / 30 // ~a cell: coarser steps cut narrow tips' rounds short
+    // room: how far in until going further no longer takes the ray further from the edge — it has
+    // crossed the pin's middle (a narrow part's centre line, a tip's spine). (Stopping once nearer
+    // the edge than ¾ of the way gone tripped at once on rays leaving a notch at an angle.)
+    let room = Infinity, prev = 0
+    for (let t = step; t <= rMax * 2.4; t += step) {
+      const d = distToRim(x + nx * t, y + ny * t)
+      if (d <= prev + step * 0.05) { room = d; break }
+      prev = d
+    }
+    r[k] = Math.min(rMax, 0.8 * room)
+  }
+  // eroded (no round bigger than its neighbours' room) and smoothed along each loop
+  for (const [start, end] of spans) {
+    const m = end - start, at = (q: number) => start + ((q % m) + m) % m
+    const er = new Float32Array(m)
+    for (let q = 0; q < m; q++) { let lo = Infinity; for (let o = -4; o <= 4; o++) lo = Math.min(lo, r[at(q + o)]); er[q] = lo }
+    let cur = er
+    for (let pass = 0; pass < 6; pass++) {
+      const next = new Float32Array(m)
+      for (let q = 0; q < m; q++) next[q] = (cur[(q + m - 1) % m] + 2 * cur[q] + cur[(q + 1) % m]) / 4
+      cur = next
+    }
+    for (let q = 0; q < m; q++) r[start + q] = Math.min(cur[q], er[q] * 1.5)
+    // and never past where two neighbouring rays in meet (a tight outward curve): the rows would cross
+    const lim = new Float32Array(m).fill(Infinity)
+    for (let q = 0; q < m; q++) {
+      const k = start + q, k2 = start + ((q + 1) % m)
+      const ax = X(verts[k]), ay = Y(verts[k]), bx = X(verts[k2]), by = Y(verts[k2])
+      const n1x = n[k * 2], n1y = n[k * 2 + 1], n2x = n[k2 * 2], n2y = n[k2 * 2 + 1]
+      // a + n1·t = b + n2·u
+      const det = n1x * -n2y - n1y * -n2x
+      if (Math.abs(det) < 1e-9) continue
+      const dx = bx - ax, dy = by - ay
+      const t = (dx * -n2y - dy * -n2x) / det, u = (n1x * dy - n1y * dx) / det
+      if (t > 0 && u > 0) { const meet = 0.85 * Math.min(t, u); lim[q] = Math.min(lim[q], meet); lim[(q + 1) % m] = Math.min(lim[(q + 1) % m], meet) }
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      for (let q = 0; q < m; q++) r[start + q] = Math.min(r[start + q], lim[q])
+      const sm = new Float32Array(m)
+      for (let q = 0; q < m; q++) sm[q] = (r[start + (q + m - 1) % m] + 2 * r[start + q] + r[start + (q + 1) % m]) / 4
+      for (let q = 0; q < m; q++) r[start + q] = Math.min(r[start + q], sm[q])
+    }
+    for (let q = 0; q < m; q++) r[start + q] = Math.min(r[start + q], lim[q])
+    // and tapering gently: its size changes at most 0.4 × the distance along the edge, both ways
+    // round (twice, for the wrap). Where it narrowed fast (33 cells to 17 in a few points, a wide
+    // bevel at a narrow part) the narrow part's top stood up inside its neighbour's curve — a fin.
+    const len = (q: number) => Math.hypot(X(verts[start + (q + 1) % m]) - X(verts[start + q]), Y(verts[start + (q + 1) % m]) - Y(verts[start + q]))
+    for (let lap = 0; lap < 2; lap++) {
+      for (let q = 1; q <= m; q++) { const a = start + (q - 1) % m, b = start + q % m; r[b] = Math.min(r[b], r[a] + 0.4 * len((q - 1) % m)) }
+      for (let q = m - 1; q >= -1; q--) { const a = start + ((q + 1) % m + m) % m, b = start + ((q % m) + m) % m; r[b] = Math.min(r[b], r[a] + 0.4 * len(((q % m) + m) % m)) }
+    }
+  }
+  return { verts, loops: spans, n, r }
+}
+
+/** The rim's top edges (rim: 6 per edge, a b first) as closed loops of face vertices, in order. */
+function rimLoopsOf(rim: ArrayLike<number>): number[][] {
+  const out = new Map<number, number[]>() // vertex → edges leaving it
+  const edges = rim.length / 6
+  for (let j = 0; j < edges; j++) { const a = rim[j * 6]; const l = out.get(a); if (l) l.push(j); else out.set(a, [j]) }
+  const used = new Uint8Array(edges), loops: number[][] = []
+  for (let j0 = 0; j0 < edges; j0++) {
+    if (used[j0]) continue
+    const loop: number[] = []
+    let j = j0
+    while (j >= 0 && !used[j]) {
+      used[j] = 1
+      loop.push(rim[j * 6])
+      const next = out.get(rim[j * 6 + 1]) ?? []
+      j = next.find((k) => !used[k]) ?? -1
+    }
+    if (loop.length > 2) loops.push(loop)
+  }
+  return loops
+}
+
+/** Each rim loop's vertices placed on the nearest of `curves` (closed), IN ORDER along it: each
+ *  vertex's nearest point gives its position along the curve; those are made to run one way only
+ *  (isotonic — the least change that does it), ties spread evenly. So no wall segment can run
+ *  backwards or vanish, and every vertex lands on the curve, close to where it was. `reach`: how
+ *  far a vertex may be from the curve (a loop mostly further is left alone). */
+function placeRim(loops: number[][], at: (v: number) => [number, number], curves: { x: number; y: number }[][], reach: number): Map<number, [number, number]> {
+  const segs: { c: number; ax: number; ay: number; dx: number; dy: number; l: number; t0: number }[] = []
+  const lengths: number[] = []
+  curves.forEach((pts, c) => {
+    let t = 0
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length], l = Math.hypot(b.x - a.x, b.y - a.y)
+      if (l > 0) segs.push({ c, ax: a.x, ay: a.y, dx: b.x - a.x, dy: b.y - a.y, l, t0: t })
+      t += l
+    }
+    lengths.push(t)
+  })
+  const bins = new Map<number, number[]>()
+  const binOf = (cx: number, cy: number) => (cx + 4096) * 8192 + (cy + 4096)
+  segs.forEach((g, i) => {
+    const x0 = Math.floor(Math.min(g.ax, g.ax + g.dx) / reach), x1 = Math.floor(Math.max(g.ax, g.ax + g.dx) / reach)
+    const y0 = Math.floor(Math.min(g.ay, g.ay + g.dy) / reach), y1 = Math.floor(Math.max(g.ay, g.ay + g.dy) / reach)
+    for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) { const k = binOf(cx, cy); const l = bins.get(k); if (l) l.push(i); else bins.set(k, [i]) }
+  })
+  const nearest = (x: number, y: number) => {
+    let bd = reach * reach, best: { c: number; t: number } | null = null
+    const cx = Math.floor(x / reach), cy = Math.floor(y / reach)
+    for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) for (const i of bins.get(binOf(cx + ox, cy + oy)) ?? []) {
+      const g = segs[i]
+      const u = Math.min(1, Math.max(0, ((x - g.ax) * g.dx + (y - g.ay) * g.dy) / (g.l * g.l)))
+      const d = (g.ax + u * g.dx - x) ** 2 + (g.ay + u * g.dy - y) ** 2
+      if (d < bd) { bd = d; best = { c: g.c, t: g.t0 + u * g.l } }
+    }
+    return best
+  }
+  const pointAt = (c: number, t: number): [number, number] => {
+    const L = lengths[c]
+    t = ((t % L) + L) % L
+    // segments of one curve are consecutive and in order: binary search by t0
+    let lo = segs.findIndex((g) => g.c === c), hi = lo
+    while (hi + 1 < segs.length && segs[hi + 1].c === c) hi++
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (segs[mid].t0 <= t) lo = mid; else hi = mid - 1 }
+    const g = segs[lo], u = Math.min(1, Math.max(0, (t - g.t0) / g.l))
+    return [g.ax + u * g.dx, g.ay + u * g.dy]
+  }
+  const out = new Map<number, [number, number]>()
+  for (const loop of loops) {
+    const m = loop.length
+    const hits = loop.map((v) => { const [x, y] = at(v); return nearest(x, y) })
+    // the loop's curve: the one most of it is nearest; under half on any curve → leave it be
+    const votes = new Map<number, number>()
+    for (const h of hits) if (h) votes.set(h.c, (votes.get(h.c) ?? 0) + 1)
+    let c = -1, most = 0
+    votes.forEach((n, k) => { if (n > most) { most = n; c = k } })
+    if (c < 0 || most < m / 2) continue
+    const L = lengths[c]
+    const known = hits.map((h) => (h && h.c === c ? h.t * 1 : NaN))
+    // unwrap into one increasing run (flipped if the loop runs the other way round the curve)
+    const wrap = (d: number) => d - L * Math.round(d / L)
+    const first = known.findIndex((t) => !isNaN(t))
+    let sum = 0, prev = known[first]
+    for (let k = 1; k <= m; k++) { const t = known[(first + k) % m]; if (!isNaN(t)) { sum += wrap(t - prev); prev = t } }
+    // Only a loop that goes right round its curve (its steps add up to the curve's length) is placed
+    // on it. A small loop that just touches a stretch of it — a detached tip of ragged art, out and
+    // back, adding up to ~0 — was spread over the rest of the curve below: its last points were
+    // flung up to the whole pin away, and the wall and bevel drew a giant triangle across the pin
+    // (the Ultimate pin, 2026-12-29: 5 loops, steps of 600–980 cells). Left as cut, a tip's edge is
+    // only a hair less smooth.
+    if (Math.abs(sum) < 0.5 * L) continue
+    const dir = sum >= 0 ? 1 : -1
+    const u = new Float64Array(m).fill(NaN)
+    u[0] = dir * known[first]; prev = known[first]
+    let last = 0 // the latest index with a position
+    for (let k = 1; k < m; k++) {
+      const t = known[(first + k) % m]
+      if (isNaN(t)) continue
+      u[k] = u[last] + dir * wrap(t - prev); prev = t; last = k
+    }
+    // vertices with no point of their own: in between their neighbours
+    for (let k = 0; k < m; k++) {
+      if (!isNaN(u[k])) continue
+      let a = k - 1; while (isNaN(u[a])) a--
+      let b = k + 1; while (b < m && isNaN(u[b])) b++
+      const ub = b < m ? u[b] : u[0] + L
+      for (let q = k; q < b; q++) u[q] = u[a] + ((ub - u[a]) * (q - a)) / (b - a)
+      k = b - 1
+    }
+    // isotonic (pool adjacent violators): the nearest run that never goes back
+    const val: number[] = [], wt: number[] = []
+    for (let k = 0; k < m; k++) {
+      val.push(u[k]); wt.push(1)
+      // (ties pooled too: left apart, two vertices sat on one point — a zero-width triangle)
+      while (val.length > 1 && val[val.length - 2] >= val[val.length - 1] - 1e-7) {
+        const w = wt[wt.length - 2] + wt[wt.length - 1], v = (val[val.length - 2] * wt[wt.length - 2] + val[val.length - 1] * wt[wt.length - 1]) / w
+        val.splice(-2, 2, v); wt.splice(-2, 2, w)
+      }
+    }
+    // each pooled block spread evenly over its share of the gap to the next block (no stacked vertices)
+    const end = Math.min(val[0] + L, Math.max(val[val.length - 1], u[0] + L - 1e-9))
+    let k = 0
+    for (let bI = 0; bI < val.length; bI++) {
+      const lo = bI === 0 ? val[0] : (val[bI - 1] + val[bI]) / 2
+      const hi = bI === val.length - 1 ? (val[bI] + end) / 2 : (val[bI] + val[bI + 1]) / 2
+      const n = wt[bI]
+      for (let q = 0; q < n; q++, k++) u[k] = n === 1 ? val[bI] : lo + ((hi - lo) * (q + 0.5)) / n
+    }
+    // and never a point moved far from where it was (a few cells): should any be, the loop is left as cut
+    const pts = Array.from({ length: m }, (_, q) => pointAt(c, dir * u[q]))
+    if (pts.some((p, q) => { const [x, y] = at(loop[(first + q) % m]); return Math.hypot(p[0] - x, p[1] - y) > 3 * reach })) continue
+    for (let q = 0; q < m; q++) out.set(loop[(first + q) % m], pts[q])
+  }
+  return out
+}
+
+/** The face vertices behind the rim (up to a few rows in) eased between the placed rim and the
+ *  untouched grid further in — each moved toward the average of its grid neighbours, the rim held
+ *  where placeRim put it — so the rows follow the moved edge and no triangle folds over. */
+function easeBehindRim(grid: number, keep: Uint8Array, rimV: Set<number>, placed: Map<number, [number, number]>, at: (v: number) => [number, number]): Map<number, [number, number]> {
+  const W = grid + 1, used = new Uint8Array(W * W)
+  for (let t = 0; t < keep.length; t++) {
+    if (!keep[t]) continue
+    const q = t >> 1, ix = q % grid, iy = Math.floor(q / grid), a = iy * W + ix, b = a + W
+    if (t & 1) { used[b] = used[b + 1] = used[a + 1] = 1 } else { used[a] = used[b] = used[a + 1] = 1 }
+  }
+  const nb = (v: number) => {
+    const x = v % W, out: number[] = []
+    if (x > 0 && used[v - 1]) out.push(v - 1)
+    if (x < grid && used[v + 1]) out.push(v + 1)
+    if (v >= W && used[v - W]) out.push(v - W)
+    if (v + W < W * W && used[v + W]) out.push(v + W)
+    return out
+  }
+  // the real mesh's neighbours: the four above plus the diagonal every grid quad is split along
+  // (PlaneGeometry: (x, y+1)–(x+1, y)) — easing by the four alone let a vertex slip across a rim
+  // edge it is joined to diagonally
+  const mesh = (v: number) => {
+    const x = v % W, out = nb(v)
+    if (x > 0 && v + W - 1 < W * W && used[v + W - 1]) out.push(v + W - 1)
+    if (x < grid && v - W + 1 >= 0 && used[v - W + 1]) out.push(v - W + 1)
+    return out
+  }
+  // how far each pin moved decides how many rows follow it
+  let far = 0
+  placed.forEach(([x, y], v) => { const [gx, gy] = at(v); far = Math.max(far, Math.hypot(x - gx, y - gy) * grid) })
+  const rows = Math.min(10, Math.ceil(far) + 3)
+  const ring = new Map<number, number>()
+  let front = Array.from(rimV)
+  for (const v of front) ring.set(v, 0)
+  for (let r = 1; r <= rows; r++) {
+    const next: number[] = []
+    for (const v of front) for (const w of nb(v)) if (!ring.has(w)) { ring.set(w, r); next.push(w) }
+    front = next
+  }
+  const free: number[] = []
+  ring.forEach((r, v) => { if (r > 0) free.push(v) })
+  // typed arrays from here (Maps of tuples, 200 rounds over ~30k vertices, were slow): each free
+  // vertex's neighbours as free indices (≥ 0) or fixed points (−1 − k into fx/fy)
+  const local = new Map<number, number>()
+  free.forEach((v, k) => local.set(v, k))
+  const nbStart = new Int32Array(free.length + 1), nbList: number[] = [], fx: number[] = [], fy: number[] = []
+  const fixedAt = new Map<number, number>()
+  free.forEach((v, k) => {
+    nbStart[k] = nbList.length
+    for (const w of mesh(v)) {
+      const l = local.get(w)
+      if (l !== undefined) { nbList.push(l); continue }
+      let f = fixedAt.get(w)
+      if (f === undefined) { const p = placed.get(w) ?? at(w); f = fx.length; fx.push(p[0]); fy.push(p[1]); fixedAt.set(w, f) }
+      nbList.push(-1 - f)
+    }
+  })
+  nbStart[free.length] = nbList.length
+  let px = new Float64Array(free.length), py = new Float64Array(free.length)
+  free.forEach((v, k) => { const p = at(v); px[k] = p[0]; py[k] = p[1] })
+  let qx = new Float64Array(free.length), qy = new Float64Array(free.length)
+  for (let it = 0; it < 200; it++) {
+    for (let k = 0; k < free.length; k++) {
+      const s0 = nbStart[k], s1 = nbStart[k + 1]
+      if (s1 === s0) { qx[k] = px[k]; qy[k] = py[k]; continue }
+      let sx = 0, sy = 0
+      for (let j = s0; j < s1; j++) { const n = nbList[j]; if (n >= 0) { sx += px[n]; sy += py[n] } else { sx += fx[-1 - n]; sy += fy[-1 - n] } }
+      const c = s1 - s0
+      qx[k] = px[k] * 0.3 + (sx / c) * 0.7; qy[k] = py[k] * 0.3 + (sy / c) * 0.7
+    }
+    [px, qx] = [qx, px]; [py, qy] = [qy, py]
+  }
+  const P = new Map<number, [number, number]>()
+  free.forEach((v, k) => P.set(v, [px[k], py[k]]))
+  return P
+}
+
 function reliefMesh(cut: Float32Array, size: number, grid: number, outline: THREE.Shape): ReliefMesh {
   const face = new THREE.PlaneGeometry(1, 1, grid, grid)
   const pos = face.attributes.position
   const idx = face.index!.array
   const inside = (vi: number) => sample(cut, pos.getX(vi) + 0.5, 0.5 - pos.getY(vi), size) > 0.5
   const keepTri = new Uint8Array(idx.length / 3)
-  const keep: number[] = []
+  const insideAt = new Uint8Array(pos.count)
+  for (let v = 0; v < pos.count; v++) insideAt[v] = inside(v) ? 1 : 0
+  let kept: number[] = [] // the kept triangles (grid triangle numbers)
   for (let t = 0; t < idx.length; t += 3) {
-    if (inside(idx[t]) && inside(idx[t + 1]) && inside(idx[t + 2])) { keepTri[t / 3] = 1; keep.push(idx[t], idx[t + 1], idx[t + 2]) }
+    if (insideAt[idx[t]] && insideAt[idx[t + 1]] && insideAt[idx[t + 2]]) { keepTri[t / 3] = 1; kept.push(t / 3) }
   }
   // A gold skirt from the relief's cut edge down into the body: without it the edge floats above
-  // the body's top wherever the relief there is raised, and you see straight through the gap
-  const edgeUse = new Map<number, number>()
-  const edgeKey = (a: number, b: number) => (a < b ? a * pos.count + b : b * pos.count + a)
-  for (let t = 0; t < keep.length; t += 3) for (let e = 0; e < 3; e++) {
-    const k = edgeKey(keep[t + e], keep[t + ((e + 1) % 3)])
-    edgeUse.set(k, (edgeUse.get(k) ?? 0) + 1)
+  // the body's top wherever the relief there is raised, and you see straight through the gap.
+  // Edges counted in a typed array: on the grid every edge is vertex p (the lower) plus one of three
+  // steps — right (1), down (W) or the quads' diagonal (W − 1). (A Map of 3 million edges was most
+  // of the build's time.)
+  const W = grid + 1
+  const edgeId = (a: number, b: number) => { const p = a < b ? a : b, d = a < b ? b - a : a - b; return p * 3 + (d === 1 ? 0 : d === W ? 1 : 2) }
+  const edgeUse = new Uint8Array(pos.count * 3)
+  const tally = (t: number, by: number) => {
+    const o = t * 3
+    edgeUse[edgeId(idx[o], idx[o + 1])] += by; edgeUse[edgeId(idx[o + 1], idx[o + 2])] += by; edgeUse[edgeId(idx[o + 2], idx[o])] += by
+  }
+  for (const t of kept) tally(t, 1)
+  // The staircase's ears trimmed: a triangle with two (or three) edges on the cut is a step's
+  // corner, all its corners on the rim — put on the smooth outline they fell in a line or crossed
+  // and the triangle folded over. Dropped, the cut runs straight across the step instead. Twice:
+  // dropping one can leave the triangle behind it an ear.
+  for (let pass = 0; pass < 2; pass++) {
+    const drop: number[] = []
+    for (const t of kept) {
+      const o = t * 3
+      const open = (edgeUse[edgeId(idx[o], idx[o + 1])] === 1 ? 1 : 0) + (edgeUse[edgeId(idx[o + 1], idx[o + 2])] === 1 ? 1 : 0) + (edgeUse[edgeId(idx[o + 2], idx[o])] === 1 ? 1 : 0)
+      if (open >= 2) drop.push(t)
+    }
+    if (!drop.length) break
+    for (const t of drop) { keepTri[t] = 0; tally(t, 255) } // (255 = −1 in a byte)
+    kept = kept.filter((t) => keepTri[t])
   }
   const rim: number[] = [] // face vertex per skirt vertex (top ones), -1 = bottom
-  for (let t = 0; t < keep.length; t += 3) for (let e = 0; e < 3; e++) {
-    const a = keep[t + e], b = keep[t + ((e + 1) % 3)]
-    if (edgeUse.get(edgeKey(a, b)) === 1) rim.push(a, b, -1 - b, a, -1 - b, -1 - a)
+  for (const t of kept) for (let e = 0; e < 3; e++) {
+    const a = idx[t * 3 + e], b = idx[t * 3 + ((e + 1) % 3)]
+    if (edgeUse[edgeId(a, b)] === 1) rim.push(a, b, -1 - b, a, -1 - b, -1 - a)
   }
-  // The cut edge follows the mesh grid in little steps; pull every edge vertex onto the smooth
-  // outline the body is built from, so the skirt is one clean wall meeting the body's bevel — not a
-  // staircase. Onto the nearest point along the outline's segments, not its nearest corner: corners
-  // can be a few grid cells apart, and a vertex pulled that far sideways made a spike at the edge.
-  // (Holes don't cut the face's mesh — see holeWalls in cleanRelief.)
-  const segs: number[] = [] // x1, y1, x2, y2, 0
-  const pts = outline.getPoints()
-  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; segs.push(a.x, a.y, b.x, b.y, 0) }
-  const reach = 4 / grid
-  const bins = new Map<number, number[]>() // segments by the reach-sized cells they touch
-  const binOf = (cx: number, cy: number) => (cx + 4096) * 8192 + (cy + 4096)
-  for (let s = 0; s < segs.length; s += 5) {
-    const x0 = Math.floor(Math.min(segs[s], segs[s + 2]) / reach), x1 = Math.floor(Math.max(segs[s], segs[s + 2]) / reach)
-    const y0 = Math.floor(Math.min(segs[s + 1], segs[s + 3]) / reach), y1 = Math.floor(Math.max(segs[s + 1], segs[s + 3]) / reach)
-    for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
-      const k = binOf(cx, cy)
-      const list = bins.get(k)
-      if (list) list.push(s); else bins.set(k, [s])
-    }
-  }
+  // The cut edge follows the mesh grid in little steps; its vertices go onto the smooth outline the
+  // body is built from, so the skirt is one clean wall — not a staircase. In order along the outline
+  // (placeRim), and the rows behind them eased to follow (easeBehindRim): snapped one by one to the
+  // nearest point, neighbours landed out of order (wall segments running backwards) and up to 3½
+  // cells from where they started, past the vertices behind them — triangles folded over, drawn as
+  // metal teeth along the edge (measured on a bee pin: 1,920 folded, 41 reversed; 2026-12-28).
+  const gridXY = (v: number) => [pos.getX(v), pos.getY(v)] as [number, number]
+  const loops = rimLoopsOf(rim)
+  const placed = placeRim(loops, gridXY, [outline.getPoints()], 8 / grid)
+  // Openings inside the cut (see-through pockets in the art) aren't on the outline: they follow
+  // their own smooth line, traced from the cut (they kept the raw pixel staircase before)
+  const inner = loops.filter((l) => !placed.has(l[0]))
+  if (inner.length) placeRim(inner, gridXY, holeLoops(cut, size, 12, 1.5, 3), 8 / grid).forEach((p, v) => placed.set(v, p))
+  const eased = easeBehindRim(grid, keepTri, new Set(rim.filter((v) => v >= 0)), placed, gridXY)
   const snapV: number[] = [], snapXY: number[] = []
-  const snapped = new Set<number>()
-  for (const v of rim) {
-    if (v < 0 || snapped.has(v)) continue
-    snapped.add(v)
-    const x = pos.getX(v), y = pos.getY(v)
-    let bd = reach * reach, bx = 0, by = 0, found = false
-    const cx = Math.floor(x / reach), cy = Math.floor(y / reach)
-    for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
-      for (const s of bins.get(binOf(cx + ox, cy + oy)) ?? []) {
-        const ax = segs[s], ay = segs[s + 1], dx = segs[s + 2] - ax, dy = segs[s + 3] - ay
-        const l2 = dx * dx + dy * dy
-        const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0
-        const px = ax + t * dx, py = ay + t * dy, d = (px - x) ** 2 + (py - y) ** 2
-        if (d < bd) { bd = d; bx = px; by = py; found = true }
-      }
-    }
-    if (!found) continue
-    snapV.push(v); snapXY.push(bx, by)
-  }
+  placed.forEach(([x, y], v) => { snapV.push(v); snapXY.push(x, y) })
+  eased.forEach(([x, y], v) => { snapV.push(v); snapXY.push(x, y) })
   face.dispose()
   return { grid, keep: keepTri, rim: Int32Array.from(rim), snapV: Int32Array.from(snapV), snapXY: Float32Array.from(snapXY) }
 }
@@ -711,8 +1377,7 @@ function cutHoles(mesh: ReliefMesh, pos: THREE.BufferAttribute | THREE.Interleav
   const inHole = new Uint8Array(pos.count)
   for (let v = 0; v < pos.count; v++) inHole[v] = holeAt(pos.getX(v), pos.getY(v)) ? 1 : 0
   const keep = mesh.keep.slice()
-  const key = (a: number, b: number) => (a < b ? a * pos.count + b : b * pos.count + a)
-  const gone = new Set<number>()            // edges of the dropped triangles
+  let gone = 0                              // triangles dropped
   const near = new Uint8Array(pos.count)    // their vertices
   for (let t = 0; t < keep.length; t++) {
     if (!keep[t]) continue
@@ -722,30 +1387,50 @@ function cutHoles(mesh: ReliefMesh, pos: THREE.BufferAttribute | THREE.Interleav
     if (!inHole[a] && !inHole[b] && !inHole[c]
       && !holeAt((pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3, (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3)) continue
     keep[t] = 0
-    gone.add(key(a, b)); gone.add(key(b, c)); gone.add(key(c, a))
+    gone++
     near[a] = near[b] = near[c] = 1
   }
-  if (!gone.size) return mesh
-  // The outline's rim, less any edge whose triangle was dropped (a hole that reaches the outline)
-  const rim: number[] = []
-  for (let j = 0; j < mesh.rim.length; j += 6) {
-    if (!gone.has(key(mesh.rim[j], mesh.rim[j + 1]))) for (let k = 0; k < 6; k++) rim.push(mesh.rim[j + k])
+  if (!gone) return mesh
+  // The rim again from what's kept — the outline's and the holes' alike, every edge a kept triangle
+  // doesn't share, in its winding — after the holes' staircase ears are trimmed as reliefMesh trims
+  // the outline's (left in, they folded over on the smooth hole line). Edges counted on the grid's
+  // own numbering, as there.
+  const W = grid + 1
+  const edgeId = (a: number, b: number) => { const p = a < b ? a : b, d = a < b ? b - a : a - b; return p * 3 + (d === 1 ? 0 : d === W ? 1 : 2) }
+  const edgeUse = new Uint8Array(pos.count * 3)
+  let kept: number[] = []
+  for (let t = 0; t < keep.length; t++) if (keep[t]) kept.push(t)
+  const tally = (t: number, by: number) => {
+    const o = t * 3
+    edgeUse[edgeId(idx[o], idx[o + 1])] += by; edgeUse[edgeId(idx[o + 1], idx[o + 2])] += by; edgeUse[edgeId(idx[o + 2], idx[o])] += by
   }
-  // The holes' rim: each edge a kept triangle shares with a dropped one, in that triangle's winding
-  const fresh = new Set<number>()
-  for (let t = 0; t < keep.length; t++) {
-    if (!keep[t]) continue
-    const tri = [idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]]
-    if (!near[tri[0]] && !near[tri[1]] && !near[tri[2]]) continue
-    for (let e = 0; e < 3; e++) {
-      const a = tri[e], b = tri[(e + 1) % 3]
-      if (!gone.has(key(a, b))) continue
-      rim.push(a, b, -1 - b, a, -1 - b, -1 - a)
-      fresh.add(a); fresh.add(b)
+  for (const t of kept) tally(t, 1)
+  for (let pass = 0; pass < 2; pass++) {
+    const drop: number[] = []
+    for (const t of kept) {
+      const o = t * 3
+      if (!near[idx[o]] && !near[idx[o + 1]] && !near[idx[o + 2]]) continue // only at the holes (the outline's are done)
+      const open = (edgeUse[edgeId(idx[o], idx[o + 1])] === 1 ? 1 : 0) + (edgeUse[edgeId(idx[o + 1], idx[o + 2])] === 1 ? 1 : 0) + (edgeUse[edgeId(idx[o + 2], idx[o])] === 1 ? 1 : 0)
+      if (open >= 2) drop.push(t)
     }
+    if (!drop.length) break
+    for (const t of drop) { keep[t] = 0; tally(t, 255); const o = t * 3; near[idx[o]] = near[idx[o + 1]] = near[idx[o + 2]] = 1 }
+    kept = kept.filter((t) => keep[t])
   }
-  // …pulled onto the nearest point along the holes' smoothed loops (as reliefMesh does the outline)
-  const segs: number[] = []
+  const rim: number[] = []
+  const fresh = new Set<number>()
+  const outerRim = new Set<number>()
+  for (let j = 0; j < mesh.rim.length; j++) if (mesh.rim[j] >= 0) outerRim.add(mesh.rim[j])
+  for (const t of kept) for (let e = 0; e < 3; e++) {
+    const a = idx[t * 3 + e], b = idx[t * 3 + ((e + 1) % 3)]
+    if (edgeUse[edgeId(a, b)] !== 1) continue
+    rim.push(a, b, -1 - b, a, -1 - b, -1 - a)
+    if (!outerRim.has(a)) fresh.add(a)
+    if (!outerRim.has(b)) fresh.add(b)
+  }
+  // …placed in order along the holes' smoothed loops and the rows behind eased to follow, as
+  // reliefMesh does the outline (placeRim, easeBehindRim: snapped one by one they folded over)
+  const curves: { x: number; y: number }[][] = []
   for (const loop of loops) {
     const n = loop.length / 2
     let pts = Array.from({ length: n }, (_, i) => [loop[i * 2], loop[i * 2 + 1]])
@@ -755,38 +1440,21 @@ function cutHoles(mesh: ReliefMesh, pos: THREE.BufferAttribute | THREE.Interleav
         return [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4]
       })
     }
-    for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; segs.push(a[0], a[1], b[0], b[1]) }
+    curves.push(pts.map(([x, y]) => ({ x, y })))
   }
-  const reach = 4 / grid
-  const bins = new Map<number, number[]>()
-  const binOf = (cx: number, cy: number) => (cx + 4096) * 8192 + (cy + 4096)
-  for (let s = 0; s < segs.length; s += 4) {
-    const x0 = Math.floor(Math.min(segs[s], segs[s + 2]) / reach), x1 = Math.floor(Math.max(segs[s], segs[s + 2]) / reach)
-    const y0 = Math.floor(Math.min(segs[s + 1], segs[s + 3]) / reach), y1 = Math.floor(Math.max(segs[s + 1], segs[s + 3]) / reach)
-    for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
-      const k = binOf(cx, cy)
-      const list = bins.get(k)
-      if (list) list.push(s); else bins.set(k, [s])
-    }
-  }
-  const snapV = Array.from(mesh.snapV), snapXY = Array.from(mesh.snapXY)
-  const already = new Set(snapV)
-  fresh.forEach((v) => {
-    if (already.has(v)) return
-    const x = pos.getX(v), y = pos.getY(v)
-    let bd = reach * reach, bx = 0, by = 0, found = false
-    const cx = Math.floor(x / reach), cy = Math.floor(y / reach)
-    for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
-      for (const s of bins.get(binOf(cx + ox, cy + oy)) ?? []) {
-        const ax = segs[s], ay = segs[s + 1], dx = segs[s + 2] - ax, dy = segs[s + 3] - ay
-        const l2 = dx * dx + dy * dy
-        const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0
-        const px = ax + t * dx, py = ay + t * dy, d = (px - x) ** 2 + (py - y) ** 2
-        if (d < bd) { bd = d; bx = px; by = py; found = true }
-      }
-    }
-    if (found) { snapV.push(v); snapXY.push(bx, by) }
-  })
+  const gridXY = (v: number) => [pos.getX(v), pos.getY(v)] as [number, number]
+  const placed = new Map<number, [number, number]>()
+  mesh.snapV.forEach((v, i) => { if (outerRim.has(v)) placed.set(v, [mesh.snapXY[i * 2], mesh.snapXY[i * 2 + 1]]) })
+  // the holes' own loops (a hole that runs into the outline joins its loop: its new part is left
+  // on the grid there)
+  const holeRims = rimLoopsOf(rim).filter((l) => l.every((v) => !outerRim.has(v)))
+  placeRim(holeRims, gridXY, curves, 8 / grid).forEach((p, v) => placed.set(v, p))
+  const allRim = new Set<number>()
+  for (const v of rim) if (v >= 0) allRim.add(v)
+  const eased = easeBehindRim(grid, keep, allRim, placed, gridXY)
+  const snapV: number[] = [], snapXY: number[] = []
+  placed.forEach(([x, y], v) => { if (allRim.has(v)) { snapV.push(v); snapXY.push(x, y) } })
+  eased.forEach(([x, y], v) => { snapV.push(v); snapXY.push(x, y) })
   return { grid, keep, rim: Int32Array.from(rim), snapV: Int32Array.from(snapV), snapXY: Float32Array.from(snapXY) }
 }
 
@@ -864,6 +1532,98 @@ function holeBand(hm: Holes, hsize: number): HoleBand {
     }
   }
   return { size: hsize, idx: Int32Array.from(idx), hole: holeAt }
+}
+
+// The pin's edge, at a height map's size: how far in from the edge each solid pixel is (chamfer
+// distance in pixels, capped), and the pixels near it. setHeight levels the height off across a
+// band just inside the edge and rounds the soft edge from it. Outline and holes alike.
+type EdgeBand = { size: number; dist: Float32Array; near: Int32Array; core: number }
+function edgeBand(alpha: Float32Array, asize: number, hm: Holes | undefined, hsize: number, grid: number): EdgeBand {
+  const k = asize / hsize, hk = hm ? hm.size / hsize : 0
+  const n = hsize * hsize, solid = new Uint8Array(n)
+  for (let i = 0; i < n; i++) {
+    const y = Math.floor(i / hsize), x = i % hsize
+    solid[i] = alpha[Math.floor(y * k) * asize + Math.floor(x * k)] >= 0.5 && !(hm && hm.mask[Math.floor(y * hk) * hm.size + Math.floor(x * hk)]) ? 1 : 0
+  }
+  // level band: 1½ cells of the face's mesh, so the row of vertices behind the edge sits on it too
+  const core = Math.max(3, Math.round(1.5 * hsize / grid))
+  const widest = Math.max(core, Math.ceil(SOFT_EDGE_MAX * hsize) + 2)
+  const cap = widest + Math.max(3, Math.round(widest * 0.6)) + 1
+  const BIG = 1e6, d = new Float32Array(n)
+  for (let i = 0; i < n; i++) d[i] = solid[i] ? BIG : 0
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= hsize || y >= hsize ? 0 : d[y * hsize + x])
+  for (let y = 0; y < hsize; y++) for (let x = 0; x < hsize; x++) {
+    const i = y * hsize + x
+    if (!d[i]) continue
+    d[i] = Math.min(d[i], at(x - 1, y) + 1, at(x, y - 1) + 1, at(x - 1, y - 1) + 1.414, at(x + 1, y - 1) + 1.414)
+  }
+  for (let y = hsize - 1; y >= 0; y--) for (let x = hsize - 1; x >= 0; x--) {
+    const i = y * hsize + x
+    if (!d[i]) continue
+    d[i] = Math.min(d[i], at(x + 1, y) + 1, at(x, y + 1) + 1, at(x + 1, y + 1) + 1.414, at(x - 1, y + 1) + 1.414)
+  }
+  // near: solid within the cap (and levelRim's blend past it), and a few empty pixels just outside
+  // (the edge samples reach them)
+  // (8px at 1024: the outline can bridge a notch up to ~4px outside the art, and its face is there)
+  const out = dilate(solid, hsize, Math.max(3, Math.round(8 * hsize / 1024))), near: number[] = []
+  for (let i = 0; i < n; i++) if ((solid[i] && d[i] <= cap) || (!solid[i] && out[i])) near.push(i)
+  return { size: hsize, dist: d, near: Int32Array.from(near), core }
+}
+
+// The rim levelled off: the height inside the edge band (closer than edge.core to the edge) and just
+// outside it replaced by a smooth average of the art's height on a ring a little further in —
+// normalized convolution, blur(h · ring) / blur(ring) — eased back into the art (an S-curve over 60%
+// of the band, 3px at least). Smooth by
+// construction, thin tips included. (Grown outward a pixel ring a pass, as it first was, each pixel
+// took whichever neighbour reached it first: patchy heights, spikes on the wall's top; 2026-12-28.)
+function levelRim(h: Float32Array, e: EdgeBand, core = e.core): Float32Array {
+  const out = h.slice(), dist = e.dist, hs = e.size, n = h.length
+  const ring = new Float32Array(n), hRing = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    const d = dist[i]
+    if (d >= core && d <= core + 4) { ring[i] = 1; hRing[i] = h[i] }
+  }
+  const r = core + 3, blend = Math.max(3, Math.round(core * 0.6))
+  const A = boxBlur(hRing, hs, r, 3), B = boxBlur(ring, hs, r, 3)
+  const idx = e.near
+  for (let j = 0; j < idx.length; j++) {
+    const i = idx[j], w = B[i]
+    if (w < 1e-4) continue // nowhere near the art (keeps its own)
+    const rim = A[i] / w, d = dist[i]
+    // back into the art over a distance that grows with the band (an S-curve): a fixed 3px made a
+    // cliff where the art just inside sits well off the rim's average (a groove: 4 cells in one,
+    // right at the soft edge's top, measured)
+    const t = Math.min(1, Math.max(0, (d - core) / blend))
+    out[i] = rim + (h[i] - rim) * t * t * (3 - 2 * t)
+  }
+  return out
+}
+
+/** `passes` box blurs of radius r (≈ a Gaussian), separable running sums; edges clamp. */
+function boxBlur(src: Float32Array, size: number, r: number, passes: number): Float32Array {
+  let a = Float32Array.from(src), b = new Float32Array(src.length)
+  const k = 1 / (2 * r + 1)
+  for (let p = 0; p < passes; p++) {
+    for (let y = 0; y < size; y++) { // rows
+      const o = y * size
+      let acc = 0
+      for (let x = -r; x <= r; x++) acc += a[o + Math.min(size - 1, Math.max(0, x))]
+      for (let x = 0; x < size; x++) {
+        b[o + x] = acc * k
+        acc += a[o + Math.min(size - 1, x + r + 1)] - a[o + Math.max(0, x - r)]
+      }
+    }
+    for (let x = 0; x < size; x++) { // columns
+      let acc = 0
+      for (let y = -r; y <= r; y++) acc += b[Math.min(size - 1, Math.max(0, y)) * size + x]
+      for (let y = 0; y < size; y++) {
+        a[y * size + x] = acc * k
+        acc += b[Math.min(size - 1, y + r + 1) * size + x] - b[Math.max(0, y - r) * size + x]
+      }
+    }
+  }
+  b = a
+  return b
 }
 
 // The build file: [header length (u32)] [header JSON] [each typed array, 4-byte aligned], gzipped.
@@ -1161,6 +1921,9 @@ function addFlushBody(group: THREE.Group, outline: THREE.Shape) {
 // are struck metal instead: plain gold, lit by the mesh's real (sideways) normal. `wall` (0–1) is
 // where that starts: the |normal.z| below which a slope begins turning to gold. 0 = off: the art
 // runs down every slope (the Studio's default since 2026-11-14).
+// Since 2026-12-29 ("Gold walls") the steepness is cleaned up on the grid before it's used: specks a
+// vertex or two wide (the engraving's little bumps) are dropped, and what's left is feathered, so
+// the gold follows the real walls in clean bands instead of a noisy spatter.
 function setWalls(face: THREE.BufferGeometry, attr: THREE.BufferAttribute, wall: number) {
   const n = face.attributes.normal
   const a = attr.array as Float32Array
@@ -1168,6 +1931,20 @@ function setWalls(face: THREE.BufferGeometry, attr: THREE.BufferAttribute, wall:
   for (let i = 0; i < n.count; i++) {
     const t = Math.min(1, Math.max(0, (Math.abs(n.getZ(i)) - wall) / 0.4))
     a[i] = 1 - t * t * (3 - 2 * t) // 1 where the surface is steep, 0 where it faces forward
+  }
+  const w = Math.round(Math.sqrt(n.count))
+  if (w * w === n.count) {
+    // the face is the (grid + 1)² plane: open (erode, then dilate) to drop specks, then feather —
+    // each a 3-wide pass along the rows, then the columns
+    const tmp = new Float32Array(a.length)
+    const run = (src: Float32Array, dst: Float32Array, step: number, op: 0 | 1 | 2) => {
+      for (let line = 0; line < w; line++) for (let k = 0; k < w; k++) {
+        const i = step === 1 ? line * w + k : k * w + line
+        const b = k > 0 ? src[i - step] : src[i], c = src[i], d = k < w - 1 ? src[i + step] : src[i]
+        dst[i] = op === 0 ? Math.min(b, c, d) : op === 1 ? Math.max(b, c, d) : (b + c + d) / 3
+      }
+    }
+    for (const op of [0, 1, 2, 2] as const) { run(a, tmp, 1, op); run(tmp, a, w, op) }
   }
   attr.needsUpdate = true
 }
@@ -1833,6 +2610,120 @@ export function backPlateGeometry(outline: THREE.Shape | THREE.Shape[]): THREE.B
   const pos = geo.attributes.position, nrm = geo.attributes.normal, uv = geo.attributes.uv
   for (let i = 0; i < pos.count; i++) { nrm.setXYZ(i, 0, 0, -1); uv.setXY(i, 0.5 - pos.getX(i), pos.getY(i) + 0.5) }
   return geo
+}
+
+// The back plate's other finishes (ReliefLook.backFinish): one canvas per pin, its picture and its
+// bump map at once (light = raised) — polished = the stamp on a clean plate; the patterns those of
+// die-struck and engraved pin backs, under the stamp in a plain panel. Drawn as seen from the back.
+function backPlateCanvas() {
+  const c = document.createElement('canvas')
+  c.width = c.height = 1024
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return { ctx: c.getContext('2d', { willReadFrequently: true })!, tex }
+}
+
+// a fixed sequence of "random" numbers, so the hammered dents are the same every time
+const seeded = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+
+function drawBack(ctx: CanvasRenderingContext2D, finish: BackFinish, scale: number, angle: number, tile: boolean, img: HTMLImageElement | null) {
+  const S = 1024
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.fillStyle = finish === 'polished' ? '#c4c4c4' : '#9a9a9a'
+  ctx.fillRect(0, 0, S, S)
+  if (finish !== 'polished') {
+    ctx.translate(S / 2, S / 2)
+    ctx.rotate((angle * Math.PI) / 180)
+    const R = S * 0.75 // reaches every corner at any angle
+    const hi = '#d0d0d0'
+    if (finish === 'waffle') {
+      const cell = 32 * scale, gap = 5 * scale
+      ctx.fillStyle = hi
+      for (let y = -R; y < R; y += cell) for (let x = -R; x < R; x += cell) ctx.fillRect(x + gap, y + gap, cell - 2 * gap, cell - 2 * gap)
+    } else if (finish === 'sunburst') {
+      // fine rays from the middle, alternately raised
+      const n = Math.max(24, Math.round(180 / scale) * 2)
+      ctx.fillStyle = hi
+      for (let i = 0; i < n; i += 2) {
+        const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R * 1.5, a0, a1); ctx.closePath(); ctx.fill()
+      }
+    } else if (finish === 'rings') {
+      // engine-turned rings, each a soft raised ridge
+      const step = 12 * scale
+      for (let r = step; r < R * 1.5; r += step) {
+        ctx.strokeStyle = '#b8b8b8'; ctx.lineWidth = step * 0.75
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke()
+        ctx.strokeStyle = hi; ctx.lineWidth = step * 0.45
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke()
+      }
+    } else if (finish === 'diamond') {
+      // knurling: little pyramids on a diagonal grid, stepped up to a point
+      ctx.rotate(Math.PI / 4)
+      const cell = 22 * scale
+      for (let y = -R * 1.5; y < R * 1.5; y += cell) for (let x = -R * 1.5; x < R * 1.5; x += cell) {
+        for (let k = 0; k < 5; k++) {
+          const inset = cell * (0.06 + k * 0.09), v = 0x9a + k * 14
+          ctx.fillStyle = `rgb(${v},${v},${v})`
+          ctx.fillRect(x + inset, y + inset, cell - 2 * inset, cell - 2 * inset)
+        }
+      }
+    } else if (finish === 'honeycomb') {
+      const r = 20 * scale, w = Math.sqrt(3) * r, gap = 0.82
+      ctx.fillStyle = hi
+      for (let row = 0, y = -R; y < R; row++, y += r * 1.5) for (let x = -R + (row % 2 ? w / 2 : 0); x < R; x += w) {
+        ctx.beginPath()
+        for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + (k * Math.PI) / 3; ctx.lineTo(x + Math.cos(a) * r * gap, y + Math.sin(a) * r * gap) }
+        ctx.closePath(); ctx.fill()
+      }
+    } else if (finish === 'hammered') {
+      // overlapping soft dents (dark = sunk), with light rims between them
+      const rnd = seeded(7)
+      ctx.fillStyle = '#b6b6b6'
+      ctx.fillRect(-R, -R, 2 * R, 2 * R)
+      const n = Math.round(900 / (scale * scale))
+      for (let i = 0; i < n; i++) {
+        const x = (rnd() * 2 - 1) * R, y = (rnd() * 2 - 1) * R, rr = (18 + rnd() * 26) * scale
+        const g = ctx.createRadialGradient(x, y, 0, x, y, rr)
+        g.addColorStop(0, 'rgba(120,120,120,0.55)'); g.addColorStop(0.7, 'rgba(150,150,150,0.25)'); g.addColorStop(1, 'rgba(210,210,210,0)')
+        ctx.fillStyle = g
+        ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.fill()
+      }
+    } else if (finish === 'custom' && img) {
+      // your own picture as height: its transparency if it has any, else its brightness
+      const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height
+      const t = document.createElement('canvas'), fit = Math.min(1, 1024 / Math.max(w, h))
+      t.width = Math.max(1, Math.round(w * fit)); t.height = Math.max(1, Math.round(h * fit))
+      const tc = t.getContext('2d')!
+      tc.drawImage(img, 0, 0, t.width, t.height)
+      const px = tc.getImageData(0, 0, t.width, t.height)
+      let clear = 0
+      for (let i = 3; i < px.data.length; i += 4) if (px.data[i] < 250) clear++
+      const byAlpha = clear > px.data.length / 4 * 0.01
+      for (let i = 0; i < px.data.length; i += 4) {
+        const d = px.data
+        const v = byAlpha ? d[i + 3] / 255 : (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255
+        const g = Math.round(0x9a + v * (0xd8 - 0x9a))
+        d[i] = d[i + 1] = d[i + 2] = g; d[i + 3] = byAlpha ? 255 * v : 255
+      }
+      tc.putImageData(px, 0, 0)
+      // Size 1: the picture fills the back once (or a tile a quarter of it, repeated)
+      const big = (tile ? S / 4 : S) * scale, k = big / Math.max(t.width, t.height), dw = t.width * k, dh = t.height * k
+      if (tile) { for (let y = -R; y < R; y += dh) for (let x = -R; x < R; x += dw) ctx.drawImage(t, x, y, dw, dh) }
+      else ctx.drawImage(t, -dw / 2, -dh / 2, dw, dh)
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    // the stamp's plain panel (your own picture keeps the whole back)
+    if (finish !== 'custom') { ctx.fillStyle = '#b4b4b4'; ctx.fillRect(232, 410, 560, 150) }
+  }
+  ctx.fillStyle = 'rgba(40,30,15,0.55)'
+  ctx.textAlign = 'center'
+  ctx.font = '900 70px Inter, system-ui, sans-serif'
+  ctx.fillText('TCG HAVEN', 512, 470)
+  ctx.font = '700 36px Inter, system-ui, sans-serif'
+  ctx.fillText('HAVEN BADGES · OFFICIAL PIN', 512, 530)
+  ctx.restore()
 }
 
 export function brushedBack() {

@@ -10,11 +10,11 @@ and the staff portal's Relief Studio turns that into a pin with live controls (d
 stepped, detail, raising/lowering single pieces) — no AI re-run per tweak. The models are hosted on
 fal.ai (fal_engine.py, chosen in the 2026-12-17 bake-off — bakeoff/): no GPU needed here.
   1. Outline   BiRefNet v2 for art on white; art with transparency keeps its own alpha
-  2. Pieces    Nano Banana 3 instance segmentation, snapped to the art's edges; what it leaves is
-               split by colour (scikit-image)
+  2. Pieces    no model: cut where the sculpt changes — the normals' creases and the layers' steps
+               (fal_engine.sculpt_pieces, since 2026-12-29)
   3. Layers    Hi3D image to relief (16-bit)
   4. Detail    Nano Banana 3 surface normals, also integrated into fine height detail
-  5. Material  PATINA metalness + roughness (material.png)
+  5. Material  PATINA metalness + roughness (material.png) and height (patina.png)
 
 The kit (all 2048², 16-bit values split across two 8-bit channels since browsers only read 8-bit
 PNGs: value = (R·256 + G) / 65535):
@@ -23,7 +23,9 @@ PNGs: value = (R·256 + G) / 65535):
   detail.png   fine detail, -1..1 stored as (d + 1) / 2
   normal.png   the normals, object space (x right, y up, z out)             -> "Normal map"
   pieces.png   object id per pixel, R + G·256 + B·65536 (0 = no object)
-  material.png R = metalness, G = roughness (not read by the Studio yet)
+  material.png R = metalness, G = roughness (the Studio shows it: Metallic / Roughness views, On pin switches)
+  patina.png   PATINA's height, 0..1 inside the cutout — with layers.png, the broad shape of the Smooth
+               relief (the normals give its fine shape: lib/reliefStudio.ts smoothHeight)
   kit.json     { version, size, pieces, ai }
 plus a pin made with default settings, for checking or uploading by hand:
   height.png   -> "Depth map"   and   clay.png / color.png previews
@@ -41,9 +43,26 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
+# numpy before 2.3.2 reuses temporary arrays in place by their reference count, which Python 3.14
+# no longer keeps the same way inside functions: on 2048² maps it silently overwrites arrays still in
+# use (2026-12-28: a bee pin came out as one giant piece and a flat detail map). Refuse to run on it.
+if sys.version_info >= (3, 14) and tuple(int(x) for x in np.__version__.split(".")[:3] if x.isdigit()) < (2, 3, 2):
+    raise SystemExit(f"HavenRelief: numpy {np.__version__} gives wrong answers on Python {sys.version.split()[0]}. "
+                     "Make the venv with Python 3.11-3.13 (the cloud uses 3.11): uv venv --python 3.11 .venv")
+
 MAX_SIDE = 2048
 KIT_VERSION = 1
-ANALYSIS_REV = "fal1"  # in the server's cache key: changed when the analysis itself changes (the GPU era ended at r3)
+# HavenRelief's own version, MAJOR.MINOR.PATCH, shown in the staff portal with every kit (meta
+# "relief_version"): MINOR with every ANALYSIS_REV (the maps change), MAJOR for a new pipeline, PATCH for
+# anything that leaves the maps as they were. Every release is listed in lib/reliefStudio.ts
+# RELIEF_RELEASES (with when it went live — older kits are dated by it): keep the two in step.
+HAVENRELIEF_VERSION = "1.4.1"
+ANALYSIS_REV = "fal6"  # in the server's cache key: changed when the analysis itself changes (the GPU era ended at r3;
+                      # fal2 2026-12-28: pieces split where the colour jumps, not by exact colour;
+                      # fal3 2026-12-29: pieces cut where the sculpt changes, no AI call — fal_engine.sculpt_pieces;
+                      # fal4 2026-12-29: the same cuts, grouped by SAM 2 part masks + named objects (Moondream 3);
+                      # fal5 2026-12-29: PATINA's height too (patina.png);
+                      # fal6 2026-12-29: piece borders snapped onto the art's colour edges (snap_borders))
 QUALITY = ("fast", "normal", "high")  # accepted for the Studio's requests; the hosted models have one quality
 
 
@@ -93,28 +112,6 @@ def cutout(a):
 
 
 # ── Pieces: masks -> one piece id per pixel ─────────────────────────────────────────────────
-
-def fill_gaps(seg, mask, rgb, min_frac=0.0004):
-    """Areas no mask covers become pieces of their own, split where the art's colour changes
-    (Felzenszwalb's graph segmentation, scikit-image), each connected part its own piece."""
-    from skimage.segmentation import felzenszwalb
-    gap = mask & (seg == 0)
-    if not gap.any():
-        return seg
-    ys, xs = np.nonzero(gap)
-    y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
-    fz = felzenszwalb(rgb[y0:y1, x0:x1], scale=400, sigma=1.0, min_size=int(mask.sum() * min_frac)) + 1
-    region = np.zeros(seg.shape, np.int64)
-    region[y0:y1, x0:x1] = fz
-    region[~gap] = 0
-    lab, n = ndimage.label(region > 0)
-    # a connected run of gap can still span two colour regions: split it by region too
-    key = lab.astype(np.int64) * (fz.max() + 1) + region
-    _, inv = np.unique(key[gap], return_inverse=True)
-    out = seg.copy()
-    out[gap] = seg.max() + 1 + inv.reshape(-1)
-    return out
-
 
 def tidy_pieces(seg, mask, min_frac=0.0003):
     """Every piece one connected area of a sensible size: fragments (a big mask's leftovers
@@ -201,15 +198,20 @@ def pack16(v):
     return Image.fromarray(np.dstack([q >> 8, q & 255, np.zeros_like(q)]).astype(np.uint8), "RGB")
 
 
-def make_kit(src, img, on_white, mask, use_alpha=True):
+def make_kit(src, img, on_white, mask, use_alpha=True, redo=(), reuse=None):
     """Picture -> the kit: (images, meta, raw arrays). Art on white gets its outline from BiRefNet,
-    so the mask can change here."""
+    so the mask can change here. `redo`: parts to ask the models for afresh (fal_engine.PARTS)."""
     import fal_engine
-    layers, detail, normals, pieces, mask, extras = fal_engine.analyze(sys.modules[__name__], img, mask, uses_alpha(src, use_alpha))
+    layers, detail, normals, pieces, mask, extras = fal_engine.analyze(sys.modules[__name__], img, mask, uses_alpha(src, use_alpha), redo, reuse)
     images, meta = kit_images(on_white, mask, layers, detail, normals, pieces)
-    if "material.png" in extras:
-        images["material.png"] = extras.pop("material.png")
+    for extra in ("material.png", "patina.png"):
+        if extra in extras:
+            images[extra] = extras.pop(extra)
+    meta["parts"] = extras.pop("parts", {})
+    images.update(extras.pop("raw", {}))  # bytes: the raw answers bought this time (raw-{job}.npz)
     meta["ai"] = extras
+    meta["relief_version"], meta["rev"] = HAVENRELIEF_VERSION, ANALYSIS_REV
+    meta["made_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     return images, meta, (layers, detail, normals, pieces, mask)
 
 

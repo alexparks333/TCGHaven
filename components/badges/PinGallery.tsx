@@ -855,6 +855,8 @@ function createStage(
       r.pinH = size.y * k
       r.pinW = size.x * k
       wrap.position.y = r.pinH / 2
+      // a layered badge that moves (lib/pinScene.ts): posed every frame (frame())
+      if (obj.userData.moves) wrap.userData.animate = obj.userData.animate
       r.pin = wrap
       r.pinHolder.add(wrap)
       if (!ready) {
@@ -950,6 +952,7 @@ function createStage(
       if (r.light) r.light.intensity = r.lightBase * up * (1 + r.hover * 0.6) * dim
       if (r.beam) r.beam.uniforms.opacity.value = (r.beam.userData.base ??= r.beam.uniforms.opacity.value) * up * (1 + r.hover * 0.8) * dim
       if (r.pin) {
+        if (r.pin.userData.animate && !REDUCED) { r.pin.userData.animate(t); busy = true }
         if (r.appear < 1) { r.appear = Math.min(1, r.appear + dt / APPEAR_S); busy = true }
         // rising in: growing from nothing and up from a little lower, easing in from a standstill and
         // out to a stop — it used to start at 60% size, a visible pop on its first frame

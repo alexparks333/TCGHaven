@@ -6,7 +6,8 @@ Turns flat pin art into a sculpted bas-relief pin for TCG Haven, with hosted mod
 
 - **Normals:** Nano Banana 3 dense perception (surface normals).
 - **Layers:** Hi3D image to relief (16-bit).
-- **Pieces:** Nano Banana 3 instance segmentation, snapped to the art's edges, plus a colour split.
+- **Pieces:** cut where the sculpt changes (creases + steps), grouped by SAM 2 part masks and named
+  objects (Claude Haiku lists them, Moondream 3 outlines each) — `fal_engine.sculpt_pieces()`.
 - **Outline:** BiRefNet v2 (art on white). **material.png:** PATINA metalness + roughness.
 
 ```bash
@@ -33,7 +34,8 @@ Every analysis is cached in `cache/` by the image's bytes, so the same art again
 ## Setup (Mac, Windows or Linux — any machine)
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate     # Windows: py -m venv .venv; .venv\Scripts\activate
+uv venv --python 3.11 .venv && source .venv/bin/activate   # Windows: py -3.11 -m venv .venv; .venv\Scripts\activate
+# Python 3.11-3.13 only: on 3.14, numpy < 2.3.2 silently corrupts the maps (havenrelief.py refuses to start)
 pip install -r requirements.txt
 ```
 
@@ -75,3 +77,16 @@ Then in the staff portal: **Badges → edit the badge**.
 
 - **Relief height** is set by the app alone (`RELIEF_DEPTH` in `components/badges/pinRelief.ts`). The normal map is Nano Banana 3's object-space normals, so it fits any height.
 - **Height map orientation:** white = high, black = the pin's base. Outside the cutout it's 0.
+
+## Versions and redoing one part
+
+`HAVENRELIEF_VERSION` (havenrelief.py, MAJOR.MINOR.PATCH — MINOR with every ANALYSIS_REV, PATCH
+when the maps don't change; every release listed with its date in lib/reliefStudio.ts RELIEF_RELEASES) goes out in every kit's meta with `made_at` and,
+per part (`fal_engine.PARTS`: outline, depth, normals, material, pieces), its model and when its
+answer was made. `POST /analyze?redo=depth,material` asks just those models again (a new seed where
+the model takes one) and reuses every other answer from `cache/fal/`; the new answers replace the
+stored ones. The staff portal's badge editor drives it (Redo ticks).
+
+Raw answers kept with the pin: each generation returns what it bought as `raw-{job}.npz` files (saved
+in Storage with the kit); send them back as `X-Relief-Reuse: {"height": {"url": ..., "made_at": ...}, ...}`
+and they're reused (when made from the same picture) instead of bought. URLs must be Firebase Storage.

@@ -1,5 +1,7 @@
 # HavenRelief (fal_engine.py): no torch, no GPU — the models run on fal.ai.
 # pip install -r requirements.txt   (FAL_KEY in the environment or the repo's .env.local)
+# Python 3.11-3.13 (the cloud uses 3.11). NOT 3.14 with numpy < 2.3.2: its maths goes silently wrong
+# (havenrelief.py refuses to start on it).
 numpy>=1.26,<2.3
 scipy>=1.11
 scikit-image>=0.24

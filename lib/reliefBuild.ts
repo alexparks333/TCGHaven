@@ -7,7 +7,7 @@ export const HOLE_SMOOTH = 0.3
 
 // Bump when bakeReliefBuild's steps change what they make: every badge's saved build is then
 // ignored (its key no longer matches) until it's built again.
-export const RELIEF_BUILD_VERSION = 1
+export const RELIEF_BUILD_VERSION = 3 // 2 (2026-12-28): the edge placed in order, ears trimmed, rows eased — no folded triangles; 3 (2026-12-29): a detached tip's edge never flung across the pin (placeRim)
 
 /** What a build was made from; a badge's build is only used while this still matches the badge. */
 export function reliefBuildKey(imageUrl: string | undefined, finishMapUrl: string | undefined, holeSmooth: number | undefined, artHoles: boolean | undefined): string {

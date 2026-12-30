@@ -387,7 +387,8 @@ with `permission-denied`, and the Studio now says so instead of looking saved.
 - **Moving the GPU anywhere** means changing two Vercel env vars plus `HAVENRELIEF_ORIGINS` on the
   server. Store the secret in 1Password; never in git.
 - With neither env set, the Studio says the 3D maker is being set up, and the pin gets the
-  automatic 3D look from its art. On `localhost` it uses the HavenRelief server on that machine.
+  automatic 3D look from its art. On `localhost` it always uses the HavenRelief server on that machine, even with both env set
+  (`connectRelief()`, lib/reliefStudio.ts — no Local / Cloud choice since 2026-12-28).
 
 **The cloud GPU: Modal (`tools/havenrelief/modal_app.py`, set up 2026-11-11):**
 - **Web half:** a small CPU web app. It answers `/health` and checks the ticket and origin. It

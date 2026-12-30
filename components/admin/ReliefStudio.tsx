@@ -1,24 +1,24 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { ref, uploadBytes, getDownloadURL, type FirebaseStorage } from 'firebase/storage'
-import { Check, ChevronLeft, ChevronRight, Cloud, Cpu, Eye, EyeOff, Loader2, Minus, Plus, Redo2, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Eye, EyeOff, Info, Loader2, Minus, Plus, Redo2, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react'
 import { ReliefAnalyzing, type AnalyzingKind } from './ReliefAnalyzing'
 import { cn } from '@/lib/utils'
 import { badgeAsset } from '@/lib/badgeAssets'
 import { staffStorage } from '@/lib/firebase/staff'
-import type { BadgeDef } from '@/lib/badges'
+import { PIN_BACKS, type BadgeDef, type PinBackId } from '@/lib/badges'
 import {
   BASE_FINISH_IDS, DETAILS, FINISHES, FINISH_HOLE, LENTICULAR_MAX_PER_SET, LENTICULAR_MAX_SETS, LENTICULAR_MAX_TOTAL, reliefServerUrl, lenticularPictures,
-  DEFAULT_METAL, DEFAULT_BACKING, LEVEL_REACH, layerLook, withFinishLayers, type FinishLayer,
-  type DetailKind, type LenticularSet, analyzeArt, recalculateNormals, compose, detailMap, finishMap, finishPng, heightPng, normalPng, shapeNormals, loadKit, openKit, reliefServerUp, reliefSettings, saveKit,
-  type Composed, type ReliefKit, type ReliefSettings, type ReliefGpu, type ReliefPipeline, RELIEF_GPU_LABEL,
+  DEFAULT_METAL, DEFAULT_BACKING, DEFAULT_RELIEF, DEFAULT_DEPTH_MAP, type DepthMap, DEFAULT_PIECE_MAP, type PieceMap, applyPieceMap, type HeightLayer, layerNaturalStep, stepSnap, switchMode, LEVEL_REACH, layerLook, withFinishLayers, type FinishLayer,
+  type DetailKind, type LenticularSet, analyzeArt, recalculateNormals, compose, fineStrength, reliefInfoOf, detailMap, finishMap, finishPng, heightPng, normalPng, shapeNormals, loadKit, kitMaterial, openKit, reliefIsLocal, reliefServerUp, reliefSettings, saveKit,
+  type Composed, type ReliefKit, type ReliefSettings, type ReliefPipeline,
 } from '@/lib/reliefStudio'
-import { HOLE_SMOOTH, bakeReliefBuild, cleanRelief, disposeRelief, type LiveRelief } from '@/components/badges/pinRelief'
+import { HOLE_SMOOTH, RAISED_BACKS, SOFT_EDGE_MAX, bakeReliefBuild, cleanRelief, disposeRelief, type LiveRelief } from '@/components/badges/pinRelief'
 import { reliefBuildKey } from '@/lib/reliefBuild'
 
 // Staff portal → Badges → edit badge → Relief Studio. Uploading pin art in the editor already sent
@@ -26,7 +26,7 @@ import { reliefBuildKey } from '@/lib/reliefBuild'
 // GPU later) and saved the kit of raw AI results with the badge, so this opens straight onto the
 // controls; everything here is live in the browser: smooth or stepped, levels (each can be
 // switched off), softness, depth, detail, metal walls, and per piece (click one on the pin) raise /
-// lower / flatten / smooth edges; and on the Material tab, each piece's finish (gold, gemstone,
+// lower / flatten / smooth edges; and on the Finish tab, each piece's finish (gold, gemstone,
 // holo, lenticular… or a hole right through the pin). "Use this relief" bakes the height and finish
 // maps and hands the badge editor its new imageUrl / depthMapUrl / normalMapUrl / finishMapUrl / detailMapUrl /
 // reliefKit / relief — saved with the badge.
@@ -34,6 +34,10 @@ import { reliefBuildKey } from '@/lib/reliefBuild'
 // The pin's mesh: as fine as the collector's 3D view on a computer (pinRelief.ts FINE_GRID) — at
 // 512 the Studio showed a coarser pin than the one saved
 const PREVIEW_GRID = 1100
+// The Relief section is being rebuilt on the raw maps (2026-12-29): only Smooth / Stepped, Depth and
+// Engraving show; the old shaping controls (levels, soften, detail, metal walls, hole edges, per-piece
+// raise / flatten / smooth) wait behind this until they're wired onto the new maps
+const OLD_SHAPE: boolean = false
 // depthScale and maps are outputs — set when the relief is saved — never part of the settings being
 // edited, the draft or the unsaved-changes check (they made a freshly saved badge look unsaved, and
 // "restored" a draft that wasn't)
@@ -41,8 +45,12 @@ function withoutDepthScale(s: ReliefSettings): ReliefSettings {
   const { depthScale: _, maps: _m, ...rest } = s
   return rest
 }
-type View = 'art' | 'pieces' | 'levels' | 'normals'
-// Level colours, lowest → highest (the Levels view and the levels list)
+type View = 'art' | 'pieces' | 'depth' | 'wire' | 'normals' | 'metal' | 'rough'
+type Material = { data: Uint8ClampedArray; size: number }
+// The panel's tabs, in the order a pin is made: its body, the sculpt, the finishes, the fine detail
+type Tab = 'body' | 'relief' | 'finish' | 'details'
+const TABS: [Tab, string][] = [['body', 'Body'], ['relief', 'Relief'], ['finish', 'Finish'], ['details', 'Details']]
+// Level colours, lowest → highest (the levels list)
 const LEVEL_COLORS = ['#3b4cc0', '#2f8fd8', '#25b8a6', '#7cc54a', '#e3c735', '#f08a2c', '#e0453a', '#c2307f']
 // Level r of `total`: spread evenly along those colours (lowest blue, highest magenta), blended
 // between them past 8 levels (up to 24) so no two levels share a colour
@@ -55,7 +63,7 @@ function levelRgb(r: number, total: number): [number, number, number] {
 }
 const levelColor = (r: number, total: number) => `rgb(${levelRgb(r, total).join(',')})`
 
-export default function ReliefStudio({ badge, onApply, onClose, storage = staffStorage, folder, gpu: gpuAtOpen = null, connect }: {
+export default function ReliefStudio({ badge, onApply, onClose, storage = staffStorage, folder, connect, backTo }: {
   badge: BadgeDef
   onApply: (patch: Partial<BadgeDef>) => void | Promise<void>
   onClose: () => void
@@ -63,12 +71,14 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
    *  passes the collector app's Storage and creators/{uid}/badges/{id} (docs/creators.md) */
   storage?: FirebaseStorage
   folder?: string
-  /** Staff (the admin badge editor) choose where the AI runs — their own GPU or the cloud one
-   *  (lib/reliefStudio.ts connectRelief; resolves to null when ready, else what's wrong). Unset (the
-   *  Creator Studio): the endpoint is already the cloud GPU, and a badge without a kit is analyzed
-   *  as the Studio opens. `gpu`: the one picked in the editor, connected to as the Studio opens. */
-  gpu?: ReliefGpu | null
-  connect?: (where: ReliefGpu) => Promise<string | null>
+  /** Staff (the admin badge editor): connects to the HavenRelief server as the Studio opens
+   *  (lib/reliefStudio.ts connectRelief; null when ready, else what's wrong), and nothing is analyzed
+   *  until they ask. Unset (the Creator Studio): already connected, and a badge without a kit is
+   *  analyzed as the Studio opens. */
+  connect?: () => Promise<string | null>
+  /** Opened from another screen (Relief Studio ADV): its name, for a "Back to …" button over the panel
+   *  (closing returns there; unsaved work stays in this badge's draft, as with the close button) */
+  backTo?: string
 }) {
   const fileFolder = folder ?? `badges/${badge.id || 'new'}`
   const mountRef = useRef<HTMLDivElement>(null)
@@ -108,19 +118,26 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
     }
     setSelected(id); setOthers([]); anchor.current = id
   }
-  const [tab, setTab] = useState<'global' | 'relief' | 'material' | 'normals'>('relief')
+  const [tab, setTab] = useState<Tab>('relief')
+  // PATINA's metalness / roughness (the kit's material.png, newer kits only), read once per kit
+  const [material, setKitMaterial] = useState<Material | null>(null)
+  // the Normals switch is a preview only; Metal and Rough are the relief's own (saved): useMetal / useRough
+  const [showNormals, setShowNormals] = useState(true)
+  const fx = { normals: showNormals, metal: settings.useMetal, rough: settings.useRough }
   const [view, setView] = useState<View>('art')
-  // The Normals tab shows the normal map on the pin; leaving it goes back to the art
-  const openTab = (t: typeof tab) => {
+  // Details shows the normal map on the pin, leaving it goes back to the art. (Nothing in the panel
+  // turns the camera: only the view buttons and the user do.)
+  const openTab = (t: Tab) => {
     setTab(t)
-    if (t === 'normals') setView('normals')
+    if (t === 'details') setView('normals')
     else if (view === 'normals') setView('art')
   }
   const [showSelection, setShowSelection] = useState(true) // the selected piece's tint (H)
   const [hoverPieces, setHoverPieces] = useState<number[]>([]) // a layer row under the mouse — its pieces lit up on the pin
   const [layers, setLayers] = useState<Layer[]>([]) // every piece, with a thumbnail (the layer rows show their first piece's)
-  const [original, setOriginal] = useState(false) // the Material tab's Finished / Original: the active layer without its look
-  // The Material tab's layer being edited (settings.finishLayers)
+  const [original, setOriginal] = useState(false) // the Finish tab's Finished / Original: the active layer without its look
+  // The Finish tab's layer being edited (settings.finishLayers)
+  const [activeHeight, setActiveHeight] = useState<string | null>(null)
   const [activeLayer, setActiveLayer] = useState<string | null>(null)
   const cur = settings.finishLayers.find((l) => l.id === activeLayer) ?? null
   const [status, setStatus] = useState<string | null>(null) // what it's busy doing
@@ -132,15 +149,13 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
   const [pipelines, setPipelines] = useState<{ new: ReliefKit; old: ReliefKit; showing: ReliefPipeline } | null>(null)
   const [error, setError] = useState('')
   const [server, setServer] = useState<boolean | null>(null)
-  const [gpu, setGpu] = useState<ReliefGpu | null>(gpuAtOpen)
-  const [gpuProblem, setGpuProblem] = useState('') // the cloud GPU's trouble (a local one shows how to start it)
-  async function pickGpu(where: ReliefGpu, thenAnalyze = false) {
-    if (!connect) return
-    setGpu(where); setServer(null); setGpuProblem('')
-    const problem = await connect(where)
+  const [serverProblem, setServerProblem] = useState('') // the hosted server's trouble (a local one shows how to start it)
+  async function checkServer() {
+    setServer(null); setServerProblem('')
+    if (!connect) return setServer(await reliefServerUp())
+    const problem = await connect()
     setServer(!problem)
-    if (problem && problem !== 'offline-local') setGpuProblem(problem)
-    if (!problem && thenAnalyze) analyze()
+    if (problem && problem !== 'offline-local') setServerProblem(problem === 'not-set-up' ? 'HavenRelief isn’t set up on this site (HAVENRELIEF_URL / HAVENRELIEF_SECRET in Vercel)' : problem)
   }
   const [quality, setQuality] = useState<'fast' | 'normal' | 'high'>('high')
   const fileInput = useRef<HTMLInputElement>(null)
@@ -212,8 +227,8 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
   // Open the badge's kit (usually instant — kits are cached); a badge without one is analyzed now
   useEffect(() => {
     let gone = false
-    // Staff: nothing runs until they pick a GPU (one already picked in the editor is connected to)
-    if (connect) { if (gpuAtOpen) pickGpu(gpuAtOpen) }
+    // Staff: connect, but nothing is analyzed until they ask
+    if (connect) checkServer()
     else reliefServerUp().then((up) => {
       if (gone) return
       setServer(up)
@@ -315,9 +330,24 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
       .catch((e) => { if (!gone) setError('Couldn’t show the relief — ' + (e instanceof Error ? e.message : String(e))) })
     return () => { gone = true; URL.revokeObjectURL(url) }
   }, [kit])
+  useEffect(() => {
+    let gone = false
+    setKitMaterial(null)
+    if (kit) void kitMaterial(kit).then((m) => { if (!gone) setKitMaterial(m) })
+    return () => { gone = true }
+  }, [kit])
 
+  const mapView = view === 'depth' || view === 'pieces' // the right panel is that map's own editor
+  // The Pieces editor: the preview's piece map cleaned in place (the full size is cleaned on save);
+  // everything drawn from the pieces is redone when it changes
+  const pieceMapKey = JSON.stringify(settings.pieceMap ?? null)
+  const [piecesTick, setPiecesTick] = useState(0)
+  useEffect(() => {
+    if (kit && applyPieceMap(kit.preview, settings.pieceMap)) setPiecesTick((t) => t + 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kit, pieceMapKey])
   // Shape settings re-run compose; depth/wall only re-mesh
-  const shapeKey = JSON.stringify([settings.mode, settings.levels, settings.levelRule, settings.off, settings.soften, settings.detail, settings.pieces, settings.soft, settings.flat, settings.flatDefault])
+  const shapeKey = JSON.stringify([piecesTick, settings.stepCount ?? 0, settings.heightLayers ?? null, settings.mode, settings.engrave, settings.stepEdge, settings.depthMap, settings.levels, settings.levelRule, settings.off, settings.soften, settings.detail, settings.pieces, settings.soft, settings.flat, settings.flatDefault])
   useEffect(() => {
     if (!kit || !ready) return
     const t = setTimeout(() => setComposed(stage.current?.update(kit, settings) ?? null), 30)
@@ -327,28 +357,30 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
   useEffect(() => {
     if (kit && ready) stage.current?.relook(settings)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kit, ready, settings.depth, settings.wall, settings.backing])
+  }, [kit, ready, settings.depth, settings.wall, settings.backing, settings.pinBack, settings.backFinish, settings.edge, settings.bevel, settings.hardwareColor, settings.hardwareSize, settings.hardwareX, settings.hardwareY, settings.backHeight, settings.backScale, settings.backAngle, settings.backImage, settings.backTile])
   useEffect(() => { if (kit && ready) stage.current?.normalStrength(settings.normalStrength) }, [kit, ready, settings.normalStrength])
   useEffect(() => {
     if (kit && ready) stage.current?.highlight(kit, hoverPieces.length ? hoverPieces : showSelection ? selection : [])
     // selection is derived from selected + others
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kit, ready, selected, others, showSelection, hoverPieces])
+  }, [kit, ready, selected, others, showSelection, hoverPieces, piecesTick])
+  // …and Highlight off lifts the view's picture too: the real render, its tab's On / Off switch still there
+  useEffect(() => { if (kit && ready) stage.current?.overlay(showSelection) }, [kit, ready, showSelection])
   useEffect(() => {
     if (!kit) return
     let gone = false
     buildLayers(kit).then((l) => { if (!gone) setLayers(l) })
     return () => { gone = true }
-  }, [kit])
+  }, [kit, piecesTick])
   useEffect(() => { setOriginal(false) }, [activeLayer])
   // Clicking a piece of the pin that's in a layer opens that layer
   useEffect(() => {
-    const l = tab === 'material' && selected ? settings.finishLayers.find((x) => x.pieces.includes(selected)) : null
+    const l = tab === 'finish' && selected ? settings.finishLayers.find((x) => x.pieces.includes(selected)) : null
     if (l) setActiveLayer(l.id)
     // only when the clicked piece changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected])
-  // The Global tab's metal
+  // The Body tab's metal
   useEffect(() => { if (kit && ready) stage.current?.metal(settings.metalColor, settings.metalRough) }, [kit, ready, settings.metalColor, settings.metalRough])
   const artUrl = kitUrls?.['art.webp']
   useEffect(() => {
@@ -378,6 +410,24 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
       return l.details.lenticular ? { ...l, details: { ...l.details, lenticular: { ...l.details.lenticular, set: v === i ? 0 : v > i ? v - 1 : v } } } : l
     })))
   }
+  // The back's own picture (Back finish → Your own): uploaded beside the lenticular frames
+  const backInput = useRef<HTMLInputElement>(null)
+  const [uploadingBack, setUploadingBack] = useState(false)
+  async function uploadBack(f?: File) {
+    if (!f) return
+    setUploadingBack(true); setError('')
+    try {
+      const r = ref(storage, `${fileFolder}/back-${Date.now()}.${(f.name.split('.').pop() || 'png').toLowerCase()}`)
+      await uploadBytes(r, f, { contentType: f.type || 'image/png' })
+      const backImage = await getDownloadURL(r)
+      setSettings((s) => ({ ...s, backImage }))
+    } catch (e) {
+      setError('Couldn’t upload the picture — ' + (e instanceof Error ? e.message : String(e)))
+    } finally {
+      setUploadingBack(false)
+      if (backInput.current) backInput.current.value = ''
+    }
+  }
   async function addFrames(files: FileList | null) {
     if (!files?.length) return
     const room = Math.min(LENTICULAR_MAX_PER_SET - (lentSet.frames.length + (lentSet.useArt && artUrl ? 1 : 0)), LENTICULAR_MAX_TOTAL - lentTotal)
@@ -404,7 +454,7 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
     ;[f[i], f[i + d]] = [f[i + d], f[i]]
     setLentSet(lentSetIndex, { frames: f })
   }
-  const materialsKey = JSON.stringify([settings.materials, settings.finishOpts, settings.details, settings.finishOff, settings.holeSmooth, settings.artHoles, original && cur?.pieces])
+  const materialsKey = JSON.stringify([piecesTick, settings.materials, settings.finishOpts, settings.details, settings.finishOff, settings.holeSmooth, settings.artHoles, original && cur?.pieces])
   useEffect(() => {
     if (!kit || !ready) return
     // a short pause: changing a hole rebuilds the pin, so a dragged slider rebuilds once, not per tick
@@ -418,8 +468,11 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kit, ready, materialsKey])
   useEffect(() => {
-    if (kit && ready && composed) stage.current?.paint(kit, view, composed, settings.mode === 'stepped')
-  }, [kit, ready, view, composed, settings.mode])
+    if (kit && ready && composed) stage.current?.paint(kit, view, composed)
+  }, [kit, ready, view, composed, settings.mode, material])
+  // The view bar's switches: what the normals, metalness and roughness maps do to the pin, each on
+  // or off — to see each one's effect (a preview only: nothing saved)
+  useEffect(() => { if (kit && ready) stage.current?.effects(material, { normals: showNormals, metal: settings.useMetal, rough: settings.useRough }) }, [kit, ready, material, showNormals, settings.useMetal, settings.useRough])
 
   async function artBlob(): Promise<Blob> {
     const picked = fileInput.current?.files?.[0]
@@ -449,7 +502,7 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
 
   // Piece edits (raises, finishes, names…) are by piece id, and ids belong to one analysis
   const freshPieces = (s: ReliefSettings): ReliefSettings =>
-    ({ ...s, levelRule: 'borders', pieces: {}, soft: {}, flat: {}, materials: {}, finishOpts: {}, details: {}, finishLayers: [], finishOff: [], names: {}, off: [] })
+    ({ ...s, levelRule: 'borders', flatDefault: DEFAULT_RELIEF.flatDefault, pieces: {}, soft: {}, flat: {}, materials: {}, finishOpts: {}, details: {}, finishLayers: [], finishOff: [], names: {}, off: [] })
 
   // TEMPORARY: both pipelines on this art at once (each cached by the server), then the switch in the 3D view
   async function comparePipelines() {
@@ -495,6 +548,7 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
     try {
       setStatus('Baking the full-size relief…')
       await new Promise((r) => setTimeout(r, 30)) // let the status paint before the heavy work
+      applyPieceMap(kit.full, settings.pieceMap)
       const full = compose(kit.full, settings)
       const height = await heightPng(full.h, kit.full.size)
       // (with the badge: how much the depth is scaled for pieces moved past the top or bottom level)
@@ -512,9 +566,11 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
       const imageUrl = reliefKit['art.webp']
       const depthMapUrl = await put('depth', height)
       // The normal map from the sculpted shape (at the depth it's saved with), the AI's fine detail on top
-      const normalMapUrl = await put('normal', await normalPng(shapeNormals(kit.full, full.h, settings.depth * full.scale, settings.normalStrength), kit.full.size))
+      const normalMapUrl = await put('normal', await normalPng(shapeNormals(kit.full, full.h, settings.depth * full.scale, fineStrength(settings, kit.full)), kit.full.size))
       const finishMapUrl = finish ? await put('finish', await finishPng(finish.map, kit.full.size)) : undefined
       const detailMapUrl = detailed ? await put('detail', await finishPng(detailed.map, kit.full.size)) : undefined
+      // PATINA's metalness / roughness, when the relief uses either (the view bar's Metal / Rough)
+      const materialMapUrl = kit.material && (settings.useMetal || settings.useRough) ? await put('material', kit.material) : undefined
       // The pin's shape, worked out once here so the 3D view doesn't have to (pinRelief.ts
       // bakeReliefBuild) — from the files just saved, loaded as the 3D view loads them
       setStatus('Building the 3D pin…')
@@ -524,8 +580,10 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
       await uploadBytes(buildRef, build, { contentType: 'application/octet-stream' })
       setStatus('Saving the badge…')
       await onApply({
-        imageUrl, normalMapUrl, depthMapUrl, finishMapUrl, detailMapUrl,
+        imageUrl, normalMapUrl, depthMapUrl, finishMapUrl, detailMapUrl, materialMapUrl,
         reliefKit, relief: { ...settings, ...(depthScale && { depthScale }), maps: 2 },
+        // what made the kit (its kit.json), so the badge editor shows it — kept as it was for a kit without one
+        reliefInfo: (await reliefInfoOf(kit.files)) ?? badge.reliefInfo,
         reliefBuildUrl: await getDownloadURL(buildRef), reliefBuildKey: buildKey,
       })
       onClose()
@@ -551,7 +609,25 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
     for (const id of selection) { next[id] = value; if (value === unset) delete next[id] }
     set({ [key]: next })
   }
-  // ── The Material tab's layers: groups of pieces sharing one look (settings.finishLayers) ──
+  // ── The Relief tab's height layers: groups of pieces sharing one height (settings.heightLayers) ──
+  const heightLayers = settings.heightLayers ?? []
+  const stepsN = Math.round(settings.stepCount ?? 0), snapStep = stepSnap(settings)
+  const editHeightLayers = (fn: (ls: HeightLayer[]) => HeightLayer[]) => setSettings((s) => ({ ...s, heightLayers: fn(s.heightLayers ?? []) }))
+  const withoutH = (ls: HeightLayer[], ps: number[]) => ls.map((l) => ({ ...l, pieces: l.pieces.filter((p) => !ps.includes(p)) }))
+  function newHeightLayer() {
+    const id = `h${Date.now().toString(36)}`
+    let n = heightLayers.length + 1
+    while (heightLayers.some((l) => l.name === `Height ${n}`)) n++
+    editHeightLayers((ls) => [...withoutH(ls, selection), { id, name: `Height ${n}`, pieces: [...selection] }])
+    setActiveHeight(id)
+  }
+  const addToHeightLayer = (id: string) => editHeightLayers((ls) => withoutH(ls, selection).map((l) => (l.id === id ? { ...l, pieces: [...l.pieces, ...selection] } : l)))
+  const setHeightLayer = (id: string, patch: Partial<HeightLayer>) => editHeightLayers((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)))
+  const pickHeightLayer = (l: HeightLayer) => {
+    setActiveHeight(activeHeight === l.id ? null : l.id)
+    if (l.pieces.length) { setSelected(l.pieces[0]); setOthers(l.pieces.slice(1)); anchor.current = l.pieces[0] }
+  }
+  // ── The Finish tab's layers: groups of pieces sharing one look (settings.finishLayers) ──
   const finishLayers = settings.finishLayers
   const finish = cur?.material ?? 0
   const finishDef = FINISHES.find((f) => f.id === finish)
@@ -649,12 +725,30 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
         {kit && brush.on && <p className="absolute top-14 left-0 right-0 text-center text-[0.6875rem] text-amber-300 pointer-events-none">Click and drag to paint the selection · hold Alt to erase · scroll or [ ] to resize</p>}
         {kit && (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 flex gap-1 p-1 rounded-xl bg-black/50 backdrop-blur">
-            {(['art', 'pieces', 'levels', 'normals'] as const).map((v) => (
-              <button key={v} onClick={() => setView(v)} disabled={v === 'levels' && !stepped}
-                className={cn('px-3 py-1 rounded-lg text-xs font-semibold capitalize disabled:opacity-30', view === v ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white')}>{v}</button>
+            {([['art', 'Art'], ['pieces', 'Pieces'], ['depth', 'Depth'], ['wire', 'Wireframe'], ['normals', 'Normals'], ['metal', 'Metallic'], ['rough', 'Roughness']] as const).map(([v, label]) => (
+              <button key={v} onClick={() => setView(v)} disabled={(v === 'metal' || v === 'rough') && !material}
+                title={(v === 'metal' || v === 'rough') && !material ? 'This kit has no material map — re-analyze the art to make one'
+                  : v === 'depth' ? 'The height map the pin is shaped from — white is high' : v === 'wire' ? "The pin's mesh — zoom in to see its triangles" : undefined}
+                className={cn('px-3 py-1 rounded-lg text-xs font-semibold disabled:opacity-30', view === v ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white')}>{label}</button>
             ))}
             <span className="w-px my-1 bg-white/15" />
-            <button onClick={() => setShowSelection((v) => !v)} title="Show the selected piece's highlight (H)"
+            {/* the shown map's own switch: is it on the pin? (only while Normals, Metallic or Roughness is shown) */}
+            {(view === 'normals' || view === 'metal' || view === 'rough') && (() => {
+              const k = view === 'normals' ? 'normals' : view, on = fx[k]
+              const flip = () => (k === 'normals' ? setShowNormals((v) => !v) : set(k === 'metal' ? { useMetal: !settings.useMetal } : { useRough: !settings.useRough }))
+              return (<>
+                <button type="button" role="switch" aria-checked={on} onClick={flip}
+                  title={`${view === 'normals' ? 'The normal map' : view === 'metal' ? 'The metalness map' : 'The roughness map'} on the pin — ${on ? 'on' : 'off'}`}
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold text-slate-300 hover:text-white">
+                  <span className={cn('relative inline-block w-7 h-4 rounded-full transition-colors', on ? 'bg-amber-500' : 'bg-white/20')}>
+                    <span className={cn('absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all', on ? 'left-3.5' : 'left-0.5')} />
+                  </span>
+                  {on ? 'On' : 'Off'}
+                </button>
+                <span className="w-px my-1 bg-white/15" />
+              </>)
+            })()}
+            <button onClick={() => setShowSelection((v) => !v)} title="Highlight (H): the view's picture and the selected piece — off shows the real render"
               className={cn('px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5', showSelection ? 'text-white' : 'text-slate-500 hover:text-white')}>
               {showSelection ? <Eye size={13} /> : <EyeOff size={13} />}Highlight
             </button>
@@ -677,17 +771,19 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
             {connect ? (
               <div className="flex flex-col items-center gap-3 pointer-events-auto max-w-sm text-center">
-                <p className="text-sm text-slate-400">Where should the AI make this pin&rsquo;s 3D maps?</p>
-                <GpuButtons gpu={gpu} busy={server === null && !!gpu} onPick={(w) => pickGpu(w, true)} />
-                {gpu === 'local' && server === false && <LocalHelp />}
-                {gpuProblem && <p className="text-[0.6875rem] text-amber-500">{gpuProblem}</p>}
+                <p className="text-sm text-slate-400">This pin has no 3D maps yet.</p>
+                <button type="button" onClick={analyze} disabled={!server} className="btn-secondary justify-center text-xs disabled:opacity-60">
+                  {server === null ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}Generate 3D maps
+                </button>
+                {server === false && reliefIsLocal() && <LocalHelp />}
+                {serverProblem && <p className="text-[0.6875rem] text-amber-500">{serverProblem}</p>}
               </div>
             ) : (
-              <p className="text-sm text-slate-500 max-w-xs text-center">{server === false ? 'The analysis server isn’t running — start it to analyze this art.' : 'Waiting for the pin art’s analysis…'}</p>
+              <div className="flex flex-col items-center gap-2 max-w-xs text-center pointer-events-auto"><p className="text-sm text-slate-500">{server === false ? 'The analysis server isn’t running — start it to analyze this art.' : 'Waiting for the pin art’s analysis…'}</p>{server === false && reliefIsLocal() && <LocalHelp />}</div>
             )}
           </div>
         )}
-        {kit && <p className="absolute bottom-3 left-0 right-0 text-center text-[0.6875rem] text-slate-500 pointer-events-none">Drag to turn · scroll to zoom · click a piece to select it (Ctrl/Shift for more) · hold Tab to paint a selection · Esc deselects · Ctrl+Z undo</p>}
+        {kit && <p className="absolute bottom-3 left-0 right-0 text-center text-[0.6875rem] text-slate-500 pointer-events-none">Drag to turn · scroll to zoom · click to select (Shift for more) · Tab to paint · Esc to clear</p>}
         {aiRun && <ReliefAnalyzing kind={aiRun.kind} startedAt={aiRun.startedAt} artUrl={badgeAsset(badge.imageUrl)} saving={status === 'Saving the kit…'} />}
         {status && !aiRun && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/40">
@@ -697,18 +793,34 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
       </div>
 
       <aside className="w-[408px] shrink-0 border-l border-slate-800 bg-slate-900 flex flex-col">
+        {backTo && (
+          <button onClick={onClose} disabled={!!status} title="Your unsaved changes here are kept as a draft"
+            className="flex items-center gap-2 px-4 py-2 border-b border-slate-800 text-xs font-semibold text-slate-400 hover:text-ink hover:bg-slate-800/60 disabled:opacity-40">
+            <ArrowLeft size={14} />Back to {backTo}
+          </button>
+        )}
         <div className="flex items-center px-4 py-3 border-b border-slate-800">
           <h2 className="font-bold text-ink">Relief Studio</h2>
           <span className="ml-2 text-xs text-slate-500 truncate">{badge.name}</span>
           <button onClick={() => undoRedo.current(false)} disabled={!kit} title="Undo (Ctrl+Z)" aria-label="Undo" className="ml-auto w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-ink hover:bg-slate-800 disabled:opacity-30"><Undo2 size={16} /></button>
           <button onClick={() => undoRedo.current(true)} disabled={!kit} title="Redo (Ctrl+Y)" aria-label="Redo" className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-ink hover:bg-slate-800 disabled:opacity-30"><Redo2 size={16} /></button>
-          <button onClick={onClose} disabled={!!status} aria-label="Close" className="disabled:opacity-30 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-ink hover:bg-slate-800"><X size={18} /></button>
+          <button onClick={onClose} disabled={!!status} aria-label={backTo ? `Back to ${backTo}` : 'Close'} title={backTo ? `Back to ${backTo}` : undefined} className="disabled:opacity-30 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-ink hover:bg-slate-800"><X size={18} /></button>
         </div>
-        <div className="grid grid-cols-4 gap-1 m-3 mb-0 p-1 rounded-xl bg-slate-800">
-          {(['global', 'relief', 'material', 'normals'] as const).map((t) => (
-            <button key={t} onClick={() => openTab(t)} className={cn('py-1.5 rounded-lg text-xs font-semibold capitalize', tab === t ? 'bg-slate-600 text-ink' : 'text-slate-400')}>{t}</button>
-          ))}
-        </div>
+        {/* The panel follows the view picker: the Depth view opens the Depth map's own editor (its
+            post-processing); every other view shows the tabs */}
+        {mapView ? (
+          <div className="flex items-center gap-2 m-3 mb-0 rounded-xl bg-slate-800 px-3 py-2">
+            <span className="text-xs font-semibold text-ink">{view === 'depth' ? 'Depth map' : 'Pieces'}</span>
+            <span className="text-[0.6875rem] text-slate-400">post-processing the generated map</span>
+            <button type="button" onClick={() => setView('art')} className="ml-auto rounded-md px-2 py-0.5 text-[0.6875rem] text-slate-300 hover:bg-slate-700">Back to Art</button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-4 gap-1 m-3 mb-0 p-1 rounded-xl bg-slate-800">
+            {TABS.map(([t, label]) => (
+              <button key={t} onClick={() => openTab(t)} className={cn('py-1.5 rounded-lg text-xs font-semibold', tab === t ? 'bg-slate-600 text-ink' : 'text-slate-400')}>{label}</button>
+            ))}
+          </div>
+        )}
 
         <div className={cn('flex-1 min-h-0 p-4 flex flex-col gap-5 overflow-y-auto', status && 'pointer-events-none opacity-60')} aria-busy={!!status}>
           {showRestored && (
@@ -717,17 +829,23 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
               <button onClick={discardDraft} className="ml-auto underline">Discard</button>
             </div>
           )}
-          {tab === 'relief' && (
+          {view === 'pieces' && (kit
+            ? <PieceMapEditor value={settings.pieceMap} kit={kit} tick={piecesTick} onChange={(pieceMap) => set({ pieceMap })} />
+            : <p className="text-xs text-slate-500">Loading the maps…</p>)}
+          {view === 'depth' && (kit?.preview.smooth
+            ? <DepthMapEditor value={settings.depthMap} hasPatina={!!kit.preview.patina} onChange={(depthMap) => set({ depthMap })} />
+            : <p className="text-xs text-slate-500">{kit ? 'This pin’s maps are from before the Depth editor — generate them again (badge editor → 3D maps) to edit its depth map.' : 'Loading the maps…'}</p>)}
+          {!mapView && tab === 'relief' && (
             <fieldset disabled={!kit} className={cn('flex flex-col gap-4', !kit && 'opacity-40')}>
               <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-800">
-                {(['stepped', 'smooth'] as const).map((m) => (
-                  <button key={m} onClick={() => set({ mode: m })} className={cn('py-1.5 rounded-lg text-xs font-semibold capitalize', settings.mode === m ? 'bg-slate-600 text-ink' : 'text-slate-400')}>{m}</button>
+                {(['smooth', 'stepped'] as const).map((m) => (
+                  <button key={m} onClick={() => setSettings((s) => switchMode(s, m))} className={cn('py-1.5 rounded-lg text-xs font-semibold capitalize', settings.mode === m ? 'bg-slate-600 text-ink' : 'text-slate-400')}>{m}</button>
                 ))}
               </div>
-              {stepped && (
+              {OLD_SHAPE && stepped && (
                 <>
                   <Slider label="Levels" value={settings.levels} min={2} max={24} step={1} fmt={(v) => String(v)} onChange={(levels) => set({ levels, off: settings.off.filter((r) => r < levels) })}
-                    hint="Flat, evenly spaced heights — like a die-struck pin" />
+                    def={DEFAULT_RELIEF.levels} hint="Few ← → many" />
                   {settings.levelRule === 'depth' && (
                     <div className="rounded-xl border border-amber-700/50 bg-amber-900/20 p-3 text-xs text-amber-200 flex flex-col gap-2">
                       This relief ranks its levels the old way, by each piece&apos;s depth over the whole pin.
@@ -754,23 +872,84 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
                           </div>
                         )
                       })}
-                      <span className="text-[0.6875rem] text-slate-500">Switch a level off and its pieces join the nearest level still on. The Levels view shows which is which.</span>
+                      <span className="text-[0.6875rem] text-slate-500">A level switched off joins the nearest one.</span>
                     </div>
                   )}
                 </>
               )}
-              <Slider label="Soften steps" value={settings.soften} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(soften) => set({ soften })}
-                hint="Rounds every step edge — less contour-map, more cast" />
+              {stepped && kit?.preview.smooth && (<>
+                <Slider label="Steps" value={settings.stepCount ?? 0} min={0} max={40} step={1} fmt={(v) => (v >= 2 ? `${v} steps` : 'Every piece')} onChange={(v) => set({ stepCount: v < 2 ? 0 : v })}
+                  def={0} hint="Every piece its own height ← → fewer, bolder steps" />
+                <Slider label="Engraving" value={settings.engrave ?? DEFAULT_RELIEF.engrave ?? 0} min={0} max={1} step={0.01} fmt={(v) => (v > 0 ? `${Math.round(v * 100)}%` : 'Off')} onChange={(engrave) => set({ engrave })}
+                  def={DEFAULT_RELIEF.engrave} hint="Flat tops ← → the sculpt cut into them" />
+              </>)}
+              {stepped && kit?.preview.smooth && (
+                <Slider label="Smooth edges" value={settings.stepEdge ?? DEFAULT_RELIEF.stepEdge ?? 0} min={0} max={1} step={0.01} fmt={(v) => (v > 0 ? `${Math.round(v * 100)}%` : 'Crisp')} onChange={(stepEdge) => set({ stepEdge })}
+                  def={DEFAULT_RELIEF.stepEdge} hint="Sharp walls ← → rounded over" />
+              )}
+              {OLD_SHAPE && <Slider label="Soften steps" value={settings.soften} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(soften) => set({ soften })}
+                def={DEFAULT_RELIEF.soften} hint="Sharp ← → rounded" />}
               <Slider label="Depth" value={settings.depth} min={0.008} max={0.06} step={0.001} fmt={(v) => `${(v * 100).toFixed(1)}%`} onChange={(depth) => set({ depth })}
-                hint="Of the pin's width. Real pins: about 2–3%" />
-              <Slider label="Detail" value={settings.detail} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(detail) => set({ detail })}
-                hint={stepped ? 'Sculpted detail on top of the flat levels' : 'Sculpted detail on top of the depth'} />
-              <Slider label="Metal walls" value={settings.wall} min={0} max={0.7} step={0.01} fmt={(v) => (v > 0 ? `${Math.round(v * 100)}` : "Off")} onChange={(wall) => set({ wall })}
-                hint="Higher = more of each slope drawn as plain metal, in the pin’s metal colour (Global)" />
-              {settings.artHoles && <Slider label="Smooth transparent edges" value={settings.holeSmooth} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(holeSmooth) => set({ holeSmooth })}
-                hint="Rounds off the edges of holes that come from transparency in the art" />}
+                def={DEFAULT_RELIEF.depth} hint="Shallow ← → deep" />
+              <Slider label="Gold walls" value={settings.wall} min={0} max={0.7} step={0.01} fmt={(v) => (v > 0 ? `${Math.round((v / 0.7) * 100)}%` : 'Off')} onChange={(wall) => set({ wall })}
+                def={DEFAULT_RELIEF.wall} hint="Art down every slope ← → gold on gentler slopes too" />
+              <p className="-mt-2 text-[0.6875rem] leading-snug text-slate-500">The art is printed straight on, so steep slopes smear it into streaks — Gold walls strikes them in plain metal (the Body tab&apos;s), like a real die-struck pin.</p>
+              {kit && (
+                <div className="flex flex-col gap-2 rounded-xl border border-slate-800 p-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-300">Height layers</span>
+                    <span className="text-[0.6875rem] text-slate-500">{settings.mode === 'stepped' ? 'one step each' : 'more or less depth'}</span>
+                  </div>
+                  <p className="text-[0.6875rem] leading-snug text-slate-500">Pick pieces on the pin (Shift for more, hold Tab to paint), then put them in a layer — everything in a layer gets the same height{settings.mode === 'stepped' ? '' : ' (each piece keeps its own sculpting)'}.</p>
+                  {heightLayers.map((l) => {
+                    const on = activeHeight === l.id
+                    const nat = layerNaturalStep(kit.preview, settings, l.pieces)
+                    return (
+                      <div key={l.id} onMouseEnter={() => setHoverPieces(l.pieces)} onMouseLeave={() => setHoverPieces([])}
+                        className={cn('flex flex-col gap-2 rounded-lg border p-2', on ? 'border-amber-500/60 bg-slate-800/40' : 'border-slate-800')}>
+                        <div className="flex items-center gap-2">
+                          <button type="button" onClick={() => pickHeightLayer(l)} title="Select its pieces" className="min-w-0 flex-1 text-left">
+                            <input value={l.name} onClick={(e) => e.stopPropagation()} onChange={(e) => setHeightLayer(l.id, { name: e.target.value })}
+                              className="w-full truncate bg-transparent text-xs font-semibold text-ink outline-none" aria-label="Layer name" />
+                            <span className="block text-[0.6875rem] text-slate-500">{l.pieces.length} piece{l.pieces.length === 1 ? '' : 's'}{on ? ' · selected' : ' · click to select'}</span>
+                          </button>
+                          {selection.length > 0 && <button type="button" onClick={() => addToHeightLayer(l.id)} className="rounded-md px-2 py-0.5 text-[0.6875rem] text-slate-300 hover:bg-slate-700">+ {selection.length}</button>}
+                          <button type="button" onClick={() => { editHeightLayers((ls) => ls.filter((x) => x.id !== l.id)); if (on) setActiveHeight(null) }} aria-label="Delete layer" title="Delete layer (its pieces go back to as made)"
+                            className="w-6 h-6 flex items-center justify-center rounded text-slate-500 hover:text-ink hover:bg-slate-800"><X size={13} /></button>
+                        </div>
+                        {settings.mode === 'stepped'
+                          ? <Slider label="Step height" value={snapStep(l.step ?? nat)} min={-0.25} max={1.25} step={stepsN >= 2 ? 1 / (stepsN - 1) : 0.01}
+                              fmt={(x) => (l.step === undefined ? 'As made' : stepsN >= 2 ? `step ${Math.round(x * (stepsN - 1)) + 1} of ${stepsN}` : `${Math.round(x * 100)}%`)}
+                              onChange={(step) => setHeightLayer(l.id, { step: snapStep(step) })}
+                              def={snapStep(nat)} hint="Lowest step ← → highest (past them the pin gets deeper)" />
+                          : <Slider label="Depth" value={l.push ?? 0} min={-0.5} max={0.5} step={0.01} fmt={(x) => (x === 0 ? 'Level' : x > 0 ? `+${Math.round(x * 100)}%` : `−${Math.round(-x * 100)}%`)} onChange={(push) => setHeightLayer(l.id, { push })}
+                              def={0} hint="Pushed in ← → raised" />}
+                      </div>
+                    )
+                  })}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={newHeightLayer} disabled={!selection.length}
+                      className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40">
+                      New layer{selection.length ? ` from ${selection.length} piece${selection.length === 1 ? '' : 's'}` : ' — pick pieces first'}
+                    </button>
+                    {selection.some((p) => heightLayers.some((l) => l.pieces.includes(p))) && (
+                      <button type="button" onClick={() => editHeightLayers((ls) => withoutH(ls, selection))} className="rounded-lg px-3 py-1.5 text-xs text-slate-400 hover:bg-slate-800">Take out of layers</button>
+                    )}
+                  </div>
+                </div>
+              )}
+              {OLD_SHAPE && (<>
+              <Slider label="Sculpt detail" value={settings.detail} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(detail) => set({ detail })}
+                def={DEFAULT_RELIEF.detail} hint="Plain ← → detailed" />
+              {settings.artHoles && <Slider label="Hole edges" value={settings.holeSmooth} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(holeSmooth) => set({ holeSmooth })}
+                def={DEFAULT_RELIEF.holeSmooth} hint="Ragged ← → smooth" />}
+              </>)}
+              {SHAPE_KEYS.some((key) => JSON.stringify(settings[key]) !== JSON.stringify(DEFAULT_RELIEF[key])) && (
+                <button type="button" onClick={() => set(Object.fromEntries(SHAPE_KEYS.map((key) => [key, DEFAULT_RELIEF[key]])) as Partial<ReliefSettings>)}
+                  className="self-start text-[0.6875rem] text-slate-400 underline"><RotateCcw size={11} className="inline mr-1" />Back to the default shape</button>
+              )}
 
-              <div className="flex flex-col gap-2 rounded-xl border border-slate-800 p-3">
+              {OLD_SHAPE && <div className="flex flex-col gap-2 rounded-xl border border-slate-800 p-3">
                 <span className="text-xs font-semibold text-slate-300">
                   {selection.length > 1 ? `${selection.length} pieces — changes apply to all` : selected ? `Piece #${selected}` : 'No piece selected'}
                   {selected > 0 && kit && <span className="font-normal text-slate-500"> · {selected <= kit.preview.objects ? 'object' : 'area between objects'}{stepped && composed && selected && composed.natural[selected] >= 0 ? ` · ${levelName(pieceLevel).toLowerCase()}` : ''}</span>}
@@ -791,32 +970,31 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
                       <input type="range" min={range.min} max={range.max} step={stepped ? 1 : 0.1} value={offset}
                         onChange={(e) => setRaise(Number(e.target.value))} className="w-full accent-amber-500" />
                       <span className="block text-[0.6875rem] text-slate-500">
-                        {stepped ? (composed && composed.natural[selected] >= 0 ? levelName(pieceLevel) : 'Not on a level') : 'In tenths of the full height'} · type 0 for as analyzed
-                        {stepped && selection.length > 1 && ' · moves every selected piece to this level, together'}
+                        {stepped ? (composed && composed.natural[selected] >= 0 ? levelName(pieceLevel) : 'Not on a level') : 'In tenths of the height'} · 0 = as analyzed
+                        {stepped && selection.length > 1 && ' · moves all selected'}
                       </span>
                     </div>
                     <Slider label="Flatten" value={flat} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => setPiece('flat', v)}
-                      hint="100% = one even height across the whole piece (its average)" />
+                      def={settings.flatDefault} hint="As sculpted ← → flat" />
                     <Slider label="Smooth edges" value={soft} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => setPiece('soft', v)}
-                      hint="Eases this piece's edges into what's around it" />
+                      def={0} hint="Crisp ← → blended" />
                   </>
                 ) : (
-                  <span className="text-[0.6875rem] text-slate-500">Click part of the pin — a face, a gem, the frame — to raise, lower or smooth just that piece. The Pieces view shows them all.</span>
+                  <span className="text-[0.6875rem] text-slate-500">Click part of the pin to shape just that piece.</span>
                 )}
                 {moved > 0 && <button onClick={() => set({ pieces: {}, soft: {}, flat: {} })} className="text-[0.6875rem] text-slate-400 underline self-start"><RotateCcw size={11} className="inline mr-1" />Reset every piece</button>}
-              </div>
+              </div>}
 
               <details className="rounded-xl border border-slate-800 p-3 text-xs">
                 <summary className="cursor-pointer font-semibold text-slate-300">Re-analyze the art</summary>
                 <div className="flex flex-col gap-2 mt-2">
-                  {connect && <GpuButtons gpu={gpu} busy={server === null && !!gpu} onPick={(w) => pickGpu(w)} />}
                   <div className="flex items-center gap-2">
                     <span className={cn('w-2 h-2 rounded-full', server === null ? 'bg-slate-600' : server ? 'bg-emerald-500' : 'bg-red-500')} />
-                    {connect && !gpu ? 'Pick where the AI runs' : server === null ? 'Checking the analysis server…' : server ? `${gpu === 'cloud' ? 'Cloud GPU' : 'Server'} ready (${new URL(reliefServerUrl()).host})` : gpu === 'cloud' ? 'The cloud GPU isn’t answering' : 'Analysis server not running'}
-                    {server === false && <button onClick={() => (connect && gpu ? pickGpu(gpu) : reliefServerUp().then(setServer))} className="ml-auto underline text-slate-400">Retry</button>}
+                    {server === null ? 'Checking the analysis server…' : server ? `HavenRelief ready (${new URL(reliefServerUrl()).host})` : 'Analysis server not running'}
+                    {server === false && <button onClick={checkServer} className="ml-auto underline text-slate-400">Retry</button>}
                   </div>
-                  {gpuProblem && <p className="text-[0.6875rem] leading-snug text-amber-500">{gpuProblem}</p>}
-                  {server === false && gpu !== 'cloud' && <LocalHelp />}
+                  {serverProblem && <p className="text-[0.6875rem] leading-snug text-amber-500">{serverProblem}</p>}
+                  {server === false && reliefIsLocal() && <LocalHelp />}
                   <input ref={fileInput} type="file" accept="image/png,image/webp,image/jpeg" className="file:mr-2 file:rounded-lg file:border-0 file:bg-slate-800 file:px-2 file:py-1 file:text-slate-300" />
                   <div className="flex gap-2">
                     <select value={quality} onChange={(e) => setQuality(e.target.value as typeof quality)} className="input-field !py-1.5 text-xs flex-1">
@@ -826,18 +1004,17 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
                     </select>
                     <button onClick={analyze} disabled={!server || !!status} className="btn-secondary !py-1.5 text-xs disabled:opacity-50"><Sparkles size={14} />Analyze</button>
                   </div>
-                  <label className="flex items-center gap-2 text-xs text-slate-300">
+                  <label className="flex items-center gap-2 text-xs text-slate-300" title="On: see-through areas inside the art become holes. Off: only the outside is cut. Analyze again after changing it.">
                     <input type="checkbox" checked={settings.artHoles} onChange={(e) => set({ artHoles: e.target.checked })} />
-                    Use transparency channel
+                    Use transparency as holes
                   </label>
-                  <span className="text-[0.6875rem] text-slate-500">On: transparent areas inside the art become holes. Off: only the outside is cut out. Analyze again after changing it.</span>
-                  <span className="text-[0.6875rem] text-slate-500">Starts over: piece edits belong to one analysis.</span>
-                  {gpu !== 'cloud' && (
+                  <span className="text-[0.6875rem] text-slate-500">Analyzing starts the pieces over.</span>
+                  {reliefIsLocal() && (
                     <div className="flex flex-col gap-1.5 rounded-lg border border-amber-500/40 p-2">
                       <button onClick={comparePipelines} disabled={!server || !!status} className="btn-secondary justify-center !py-1.5 text-xs disabled:opacity-50">
                         <Sparkles size={14} />Compare new vs old pipeline
                       </button>
-                      <span className="text-[0.6875rem] leading-snug text-slate-500">Runs this art through both and adds a New / Old switch to the 3D view. Temporary, for judging the new pipeline; needs this PC&rsquo;s server.</span>
+                      <span className="text-[0.6875rem] leading-snug text-slate-500">Temporary: a New / Old switch in the 3D view. This computer only.</span>
                     </div>
                   )}
                 </div>
@@ -845,17 +1022,16 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
             </fieldset>
           )}
 
-          {tab === 'normals' && (
+          {!mapView && tab === 'details' && (
             <fieldset disabled={!kit} className={cn('flex flex-col gap-4', !kit && 'opacity-40')}>
-              <p className="text-[0.6875rem] leading-snug text-slate-500">
-                The normal map is which way every spot of the pin faces, so it catches the light: your sculpted shape (steps, raises, softening),
-                with the fine surface detail the AI read from the art on top. The pin shows it as colours while this tab is open — blue faces you, red leans right, green leans up.
+              <p className="text-[0.6875rem] leading-snug text-slate-500" title="Blue faces you, red leans right, green leans up">
+                How the surface catches the light — shown as colours while this tab is open.
               </p>
-              <Slider label="Normal strength" value={settings.normalStrength} min={0} max={4} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(normalStrength) => set({ normalStrength })}
-                hint="How much of the AI's fine detail: 0% = the sculpted shape alone · 100% = as analyzed · more = exaggerated" />
+              <Slider label="Shading detail" value={settings.normalStrength} min={0} max={4} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(normalStrength) => set({ normalStrength })}
+                def={DEFAULT_RELIEF.normalStrength} hint="None ← → exaggerated" />
               <div className="flex flex-col gap-2 rounded-xl border border-slate-800 p-3">
                 <span className="text-xs font-semibold text-slate-300">Recalculate Normals</span>
-                <span className="text-[0.6875rem] leading-snug text-slate-500">Reads the normals from this pin’s picture again — for a kit whose normals came out weak or wrong. The shape, pieces and finishes stay as they are. About a minute on the GPU.</span>
+                <span className="text-[0.6875rem] leading-snug text-slate-500">If the shading looks weak or wrong. Shape and finishes stay. About a minute.</span>
                 <button onClick={recalcNormals} disabled={!server || !!status} className="btn-secondary justify-center text-xs disabled:opacity-50">
                   <Sparkles size={14} />Recalculate Normals
                 </button>
@@ -864,52 +1040,74 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
             </fieldset>
           )}
 
-          {tab === 'global' && (
+          {!mapView && tab === 'body' && (
             <fieldset disabled={!kit} className={cn('flex flex-col gap-4', !kit && 'opacity-40')}>
-              <div className="flex flex-col gap-2.5 rounded-xl border border-slate-800 p-3">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-slate-300">Metal</span>
-                  <span className="text-[0.6875rem] text-slate-500">the pin’s sides, back and metal walls</span>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Metal">
-                  {METALS.map((m) => {
-                    const on = settings.metalColor.toLowerCase() === m.color
-                    return (
-                      <button key={m.color} role="radio" aria-checked={on} onClick={() => set({ metalColor: m.color })}
-                        className={cn('flex flex-col items-center gap-1 rounded-lg border p-1.5 text-[0.6875rem] font-semibold transition-colors',
-                          on ? 'border-amber-500 bg-amber-500/15 text-ink' : 'border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200')}>
-                        <span className="w-full h-6 rounded-md ring-1 ring-black/30" style={{ background: `linear-gradient(135deg, ${m.color}99, ${m.color} 45%, #ffffffaa 55%, ${m.color} 70%)` }} />
-                        {m.name}
-                      </button>
-                    )
-                  })}
-                </div>
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-300">
-                  Colour
-                  <input type="color" value={settings.metalColor} onChange={(e) => set({ metalColor: e.target.value })} className="h-7 w-12 cursor-pointer rounded border border-slate-700 bg-transparent" />
-                  <span className="tabular-nums text-[0.6875rem] font-normal text-slate-500">{settings.metalColor}</span>
-                </label>
+              <Section title="Metal" sub="sides, back and walls">
+                <MetalChips label="Metal" value={settings.metalColor} onChange={(metalColor) => set({ metalColor })} store="reliefStudio.customMetal" />
                 <Slider label="Roughness" value={settings.metalRough} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(metalRough) => set({ metalRough })}
-                  hint="Mirror-polished ← → brushed and satin" />
-                {(settings.metalColor.toLowerCase() !== DEFAULT_METAL.color || settings.metalRough !== DEFAULT_METAL.rough) && (
-                  <button onClick={() => set({ metalColor: DEFAULT_METAL.color, metalRough: DEFAULT_METAL.rough })} className="self-start text-[0.6875rem] text-slate-400 underline">Back to the original gold</button>
+                  def={DEFAULT_METAL.rough} hint="Mirror ← → satin" />
+              </Section>
+              <Section title="Shape" sub="the pin’s body">
+                <Slider label="Thickness" value={settings.backing} min={0.003} max={0.15} step={0.0005} fmt={(v) => `${Math.round((v / DEFAULT_BACKING) * 100)}%`}
+                  onChange={(backing) => set({ backing })}
+                  def={DEFAULT_BACKING} mark="Standard" hint="Thin ← → thick" />
+                <Choice label="Edge" value={settings.edge} options={[['sharp', 'Straight'], ['soft', 'Soft bevel'], ['hard', 'Hard bevel']]}
+                  onChange={(edge) => set({ edge })} />
+                {settings.edge !== 'sharp' && (
+                  <Slider label="Bevel" value={settings.bevel} min={0.001} max={SOFT_EDGE_MAX} step={0.0001} curve={2}
+                    fmt={(v) => `${(v * 100).toFixed(1)}%`} onChange={(bevel) => set({ bevel })}
+                    def={DEFAULT_RELIEF.bevel} hint="Small ← → large" />
                 )}
-              </div>
-              <div className="flex flex-col gap-2.5 rounded-xl border border-slate-800 p-3">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-slate-300">Backing</span>
-                  <span className="text-[0.6875rem] text-slate-500">the pin’s body behind the art</span>
-                </div>
-                <Slider label="Depth" value={settings.backing} min={0.02} max={0.15} step={0.001} fmt={(v) => `${Math.round((v / DEFAULT_BACKING) * 100)}%`} onChange={(backing) => set({ backing })}
-                  hint="Thinner ← → thicker. Only the back moves — the relief’s own depth is on the Relief tab." />
-                {settings.backing !== DEFAULT_BACKING && (
-                  <button onClick={() => set({ backing: DEFAULT_BACKING })} className="self-start text-[0.6875rem] text-slate-400 underline">Back to the original thickness</button>
+              </Section>
+              <Section title="Back" sub="what’s behind the pin">
+                <Choice label="Pin back" value={settings.pinBack} options={[['none', 'None'], ...PIN_BACKS.map((pb) => [pb.id, pb.label] as [PinBackId, string])]}
+                  onChange={(pinBack) => set({ pinBack })} />
+                {settings.pinBack !== 'none' && (<>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-xs font-semibold text-slate-300">Pin back colour</span>
+                    <MetalChips label="Pin back colour" value={settings.hardwareColor} onChange={(hardwareColor) => set({ hardwareColor })} store="reliefStudio.customHardware" match="Match pin" />
+                  </div>
+                  <Slider label="Size" value={settings.hardwareSize} min={0.5} max={2} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(hardwareSize) => set({ hardwareSize })} def={DEFAULT_RELIEF.hardwareSize} hint="Small ← → big" />
+                  <Slider label="Across" value={settings.hardwareX} min={-0.35} max={0.35} step={0.005} fmt={(v) => `${Math.round(v * 100)}`}
+                    onChange={(hardwareX) => set({ hardwareX })} def={0} mark="Middle" hint="Left ← → right" />
+                  <Slider label="Up / down" value={settings.hardwareY} min={-0.35} max={0.35} step={0.005} fmt={(v) => `${Math.round(v * 100)}`}
+                    onChange={(hardwareY) => set({ hardwareY })} def={0} mark="Middle" hint="Down ← → up" />
+                </>)}
+                <Choice label="Back finish" value={settings.backFinish} cols={3} onChange={(backFinish) => set({ backFinish })}
+                  options={[['brushed', 'Brushed'], ['polished', 'Polished'], ['waffle', 'Waffle'], ['sunburst', 'Sunburst'], ['rings', 'Rings'],
+                    ['diamond', 'Diamond'], ['honeycomb', 'Honeycomb'], ['hammered', 'Hammered'], ['custom', 'Your own']]} />
+                {settings.backFinish === 'custom' && (
+                  <div className="flex items-center gap-2">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- a Storage upload, shown as is */}
+                    {settings.backImage && <img src={badgeAsset(settings.backImage)} alt="" className="w-10 h-10 rounded border border-slate-700 bg-slate-900 object-contain" />}
+                    <button type="button" onClick={() => backInput.current?.click()} disabled={uploadingBack}
+                      className="flex-1 rounded-lg border border-slate-700 px-2 py-1.5 text-xs font-semibold text-slate-300 hover:border-slate-500 disabled:opacity-50">
+                      {uploadingBack ? 'Uploading…' : settings.backImage ? 'Change picture' : 'Upload a picture'}
+                    </button>
+                    <input ref={backInput} type="file" accept="image/*" className="hidden" onChange={(e) => void uploadBack(e.target.files?.[0])} />
+                  </div>
                 )}
-              </div>
+                {settings.backFinish === 'custom' && (
+                  <p className="text-[0.625rem] text-slate-500">Solid parts of a transparent picture stand up; otherwise light stands up and dark sinks in.</p>
+                )}
+                {settings.backFinish === 'custom' && settings.backImage && (
+                  <Choice label="Repeat" value={settings.backTile ? 'tile' : 'once'} options={[['once', 'Once'], ['tile', 'Tiled']]}
+                    onChange={(v) => set({ backTile: v === 'tile' })} />
+                )}
+                {RAISED_BACKS.includes(settings.backFinish) && (<>
+                  <Slider label="Height" value={settings.backHeight} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(backHeight) => set({ backHeight })} def={DEFAULT_RELIEF.backHeight} hint="Flat ← → deep" />
+                  <Slider label="Size" value={settings.backScale} min={0.4} max={3} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(backScale) => set({ backScale })} def={DEFAULT_RELIEF.backScale} hint="Fine ← → bold" />
+                  <Slider label="Angle" value={settings.backAngle} min={0} max={180} step={1} fmt={(v) => `${Math.round(v)}°`}
+                    onChange={(backAngle) => set({ backAngle })} def={DEFAULT_RELIEF.backAngle} hint="Turn the pattern" />
+                </>)}
+              </Section>
             </fieldset>
           )}
 
-          {tab === 'material' && (
+          {!mapView && tab === 'finish' && (
             <fieldset disabled={!kit} className={cn('flex flex-col gap-4', !kit && 'opacity-40')}>
               {/* 1 · pick pieces of the pin, put them in a layer */}
               <section className="flex flex-col gap-2 rounded-xl border border-slate-800 p-3">
@@ -925,7 +1123,7 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
                     {selection.some((p) => layerOf(p)) && <button onClick={takeOutOfLayers} className="text-[0.6875rem] text-slate-400 underline">Take out of layers</button>}
                   </div>
                 ) : (
-                  <span className="text-[0.6875rem] leading-snug text-slate-500">Click pieces of the pin (Ctrl/⌘ or Shift-click for more, or hold Tab and drag), then make a layer of them or add them to one. Everything in a layer shares its look.</span>
+                  <span className="text-[0.6875rem] leading-snug text-slate-500">Pick pieces (Shift-click, or hold Tab and drag), then make them a layer. A layer shares one look.</span>
                 )}
               </section>
 
@@ -1015,7 +1213,7 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
                         {prm.hint && <span className="block text-[0.6875rem] text-slate-500 mt-0.5">{prm.hint}</span>}
                       </label>
                     ) : (
-                      <Slider key={prm.key} label={prm.label} value={cur.opts[prm.key] ?? prm.def} min={0} max={1}
+                      <Slider key={prm.key} label={prm.label} value={cur.opts[prm.key] ?? prm.def} min={0} max={1} def={prm.def}
                         step={prm.steps ? 1 / (prm.steps - 1) : 0.01} hint={prm.hint}
                         fmt={(v) => (prm.steps ? `${Math.round(v * (prm.steps - 1)) + 1} of ${prm.steps}` : `${Math.round(v * 100)}%`)}
                         onChange={(v) => setOpt(prm.key, v)} />
@@ -1054,7 +1252,7 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
                                   {prm.hint && <span className="block text-[0.6875rem] text-slate-500 mt-0.5">{prm.hint}</span>}
                                 </label>
                               ) : (
-                                <Slider key={prm.key} label={prm.label} value={detailValue(d.kind, prm.key)} min={0} max={1}
+                                <Slider key={prm.key} label={prm.label} value={detailValue(d.kind, prm.key)} min={0} max={1} def={prm.def}
                                   step={prm.steps ? 1 / (prm.steps - 1) : 0.01} hint={prm.hint}
                                   fmt={(v) => (prm.steps ? `${Math.round(v * (prm.steps - 1)) + 1} of ${prm.steps}` : `${Math.round(v * 100)}%`)}
                                   onChange={(v) => setDetailParam(d.kind, prm.key, v)} />
@@ -1108,7 +1306,7 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
                             )}
                           </div>
                           <input ref={frameInput} type="file" accept="image/png,image/webp,image/jpeg" multiple hidden onChange={(e) => addFrames(e.target.files)} />
-                          <span className="text-[0.6875rem] text-slate-500">Each picture is the whole pin, framed exactly like the pin art — this layer shows its own area of each. Any number of layers can use the same set.</span>
+                          <span className="text-[0.6875rem] text-slate-500">Each picture is the whole pin, framed like the art.</span>
                         </div>
                               )}
                             </div>
@@ -1120,7 +1318,7 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
 
                   {finish !== FINISH_HOLE && (
                     <Slider label="Feather edges" value={cur.opts.feather ?? 0} min={0} max={1} step={0.01}
-                      fmt={(v) => `${Math.round(v * 100)}%`} hint="Fades the layer's look out across its edges instead of stopping sharp"
+                      fmt={(v) => `${Math.round(v * 100)}%`} def={0} hint="Sharp ← → feathered"
                       onChange={(v) => setOpt('feather', v)} />
                   )}
                 </section>
@@ -1136,8 +1334,8 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
           {badge.model && <span className="text-[0.6875rem] text-amber-500">This badge has a 3D model, which the viewer shows instead of a relief. Remove it in the editor.</span>}
           <button onClick={apply} disabled={!kit || !!status} className="btn-primary justify-center disabled:opacity-50"><Check size={15} />Save relief to badge</button>
           <span className="text-[0.6875rem] text-slate-500 text-center">
-            {kit && unsaved ? <><span className="text-amber-400">● Unsaved changes</span> — kept on this computer until you save. </> : null}
-            Saves the badge too — live for everyone straight away.
+            {kit && unsaved ? <><span className="text-amber-400">● Unsaved</span> · </> : null}
+            Goes live for everyone when saved.
           </span>
         </div>
       </aside>
@@ -1146,13 +1344,68 @@ export default function ReliefStudio({ badge, onApply, onClose, storage = staffS
   )
 }
 
-// The Global tab's metal presets
+// The Body tab's metal presets (`feel`: the chip's tooltip)
 const METALS = [
-  { name: 'Gold', color: '#d2a44a' }, { name: 'Silver', color: '#c9ccd1' }, { name: 'Rose gold', color: '#d89b84' },
-  { name: 'Copper', color: '#c27a4a' }, { name: 'Black nickel', color: '#3a3a3e' }, { name: 'Antique bronze', color: '#8a6a3c' },
+  { name: 'Gold', color: '#d2a44a', feel: 'Warm and classic' }, { name: 'Silver', color: '#c9ccd1', feel: 'Bright and cool' },
+  { name: 'Rose gold', color: '#d89b84', feel: 'Soft and warm' }, { name: 'Copper', color: '#c27a4a', feel: 'Rich and earthy' },
+  { name: 'Black nickel', color: '#3a3a3e', feel: 'Dark and modern' }, { name: 'Bronze', color: '#8a6a3c', feel: 'Aged and antique' },
+  { name: 'Gunmetal', color: '#5b6068', feel: 'Deep steel grey' },
 ]
 
-// Little previews for the Material tab's finish tiles and detail switches
+/** The metal colour chips (the Body tab's Metal and Pin back colour): the presets, an optional
+ *  "match" chip (value '') and a Custom chip that keeps the last colour picked on this computer —
+ *  back on a preset and then Custom again returns to it in one click; only a click while on it
+ *  opens the picker. */
+function MetalChips({ label, value, onChange, store, match }: { label: string; value: string; onChange: (v: string) => void; store: string; match?: string }) {
+  const isPreset = (v: string) => v === '' ? !!match : METALS.some((m) => m.color === v.toLowerCase())
+  const [saved, setSaved] = useState<string | null>(() => {
+    if (!isPreset(value)) return value
+    try { return localStorage.getItem(store) } catch { return null }
+  })
+  useEffect(() => { try { if (saved) localStorage.setItem(store, saved) } catch { /* private mode */ } }, [saved, store])
+  const input = useRef<HTMLInputElement>(null)
+  const chip = (on: boolean) => cn('relative flex flex-col items-center gap-1 rounded-lg border p-1.5 text-[0.625rem] font-semibold leading-tight',
+    on ? 'border-amber-500 bg-amber-500/15 text-ink' : 'border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200')
+  const custom = !isPreset(value), swatch = custom ? value : saved
+  return (
+    <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label={label}>
+      {match && (
+        <button type="button" role="radio" aria-checked={value === ''} title="The same metal as the pin" onClick={() => onChange('')} className={chip(value === '')}>
+          <span className="w-6 h-6 rounded-full ring-1 ring-black/20 border-2 border-dashed border-slate-500" />
+          {match}
+        </button>
+      )}
+      {METALS.map((m) => (
+        <button key={m.color} type="button" role="radio" aria-checked={value.toLowerCase() === m.color} title={m.feel} onClick={() => onChange(m.color)} className={chip(value.toLowerCase() === m.color)}>
+          <span className="w-6 h-6 rounded-full ring-1 ring-black/20" style={{ background: m.color }} />
+          {m.name}
+        </button>
+      ))}
+      <button type="button" role="radio" aria-checked={custom} title={custom || !saved ? 'Pick any colour' : 'Your colour — click again to change it'}
+        onClick={() => (custom || !saved ? input.current?.click() : onChange(saved))} className={chip(custom)}>
+        <span className="w-6 h-6 rounded-full ring-1 ring-black/20" style={{ background: swatch ?? 'conic-gradient(#d2a44a, #c9ccd1, #d89b84, #c27a4a, #3a3a3e, #8a6a3c, #d2a44a)' }} />
+        Custom
+        <input ref={input} type="color" value={swatch ?? (value || '#d2a44a')} tabIndex={-1} aria-hidden
+          onChange={(e) => { setSaved(e.target.value); onChange(e.target.value) }} className="absolute inset-0 w-full h-full opacity-0 pointer-events-none" />
+      </button>
+    </div>
+  )
+}
+
+/** A panel section: a short title, a few words saying what it's for, then its controls. */
+function Section({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-slate-800 p-3">
+      <div className="flex items-baseline gap-2">
+        <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-slate-300">{title}</span>
+        {sub && <span className="text-[0.6875rem] text-slate-500">{sub}</span>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+// Little previews for the Finish tab's finish tiles and detail switches
 const FINISH_SWATCH: Record<number, string> = {
   0: 'linear-gradient(135deg, #6d5d4b, #b9a385 55%, #8a7660)',
   1: 'radial-gradient(circle at 28% 30%, rgba(255,255,255,0.75) 0 10%, transparent 24%), linear-gradient(135deg, #c0394f, #7e1f33)',
@@ -1167,15 +1420,123 @@ const DETAIL_SWATCH: Record<DetailKind, string> = {
   foil: 'repeating-linear-gradient(62deg, #f2efe8 0 1.5px, #8c8a86 1.5px 3.5px), linear-gradient(135deg, #ccc, #777)',
 }
 
-function Slider({ label, value, min, max, step, fmt, onChange, hint }: {
-  label: string; value: number; min: number; max: number; step: number; fmt: (v: number) => string; onChange: (v: number) => void; hint?: string
+/** Every slider in the Studio: its value as a number, a notch at its default and one reset (↺, shown
+ *  once it's moved off it). A hint written "A ← → B" labels the two ends; any other hint is the ⓘ
+ *  tooltip. `onStart`: the first move of a drag (e.g. turning the pin to where it shows). */
+// The Depth editor: post-processing of the generated maps into the height (lib/reliefStudio.ts
+// smoothHeight) — the broad shape's source, the normals' fine detail, grain, levels. Smooth shows it
+// as it is; Stepped's flat tops follow it. Opened from the Depth view too (it's the Relief tab's top).
+function PieceMapEditor({ value, kit, tick, onChange }: {
+  value?: Partial<PieceMap>; kit: ReliefKit; tick: number; onChange: (v: PieceMap) => void
 }) {
+  const v = { ...DEFAULT_PIECE_MAP, ...value }
+  const put = (p: Partial<PieceMap>) => onChange({ ...v, ...p })
+  const changed = JSON.stringify(v) !== JSON.stringify(DEFAULT_PIECE_MAP)
+  const count = useMemo(() => {
+    const seen = new Uint8Array(kit.preview.pieceCount + 1)
+    let c = 0
+    const ps = kit.preview.pieces
+    for (let i = 0; i < ps.length; i++) { const p = ps[i]; if (p && !seen[p]) { seen[p] = 1; c++ } }
+    return c
+    // tick: the map was rewritten in place
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kit, tick])
   return (
-    <label className="block">
-      <span className="flex items-center text-xs font-semibold text-slate-300">{label}<span className="ml-auto tabular-nums text-slate-400">{fmt(value)}</span></span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-amber-500" />
-      {hint && <span className="block text-[0.6875rem] text-slate-500">{hint}</span>}
-    </label>
+    <div className="flex flex-col gap-4">
+      <p className="text-[0.6875rem] leading-snug text-slate-500">Cleans the piece map on the left — Stepped&apos;s flat tops, the finishes and selecting all follow it. Pieces keep their names, finishes and layers. {count} pieces now.</p>
+      <Slider label="Clean up specks" value={v.specks} min={0} max={1500} step={5} curve={2} fmt={(x) => (x > 0 ? `under ${Math.round(x)} px` : 'Off')} onChange={(specks) => put({ specks })}
+        def={DEFAULT_PIECE_MAP.specks} hint="As made ← → bigger bits join their neighbours" />
+      <Slider label="Smooth borders" value={v.smooth} min={0} max={1} step={0.01} fmt={(x) => (x > 0 ? `${Math.round(x * 100)}%` : 'Off')} onChange={(smooth) => put({ smooth })}
+        def={DEFAULT_PIECE_MAP.smooth} hint="As made ← → rounder, calmer edges" />
+      <p className="text-[0.6875rem] leading-snug text-slate-500">To soften the height where pieces meet, use Smooth edges under Relief → Stepped.</p>
+      {changed && <button type="button" onClick={() => onChange(DEFAULT_PIECE_MAP)} className="self-start text-[0.6875rem] text-slate-400 underline"><RotateCcw size={11} className="inline mr-1" />Pieces as generated</button>}
+    </div>
+  )
+}
+
+function DepthMapEditor({ value, hasPatina, onChange }: {
+  value?: Partial<DepthMap>; hasPatina: boolean; onChange: (v: DepthMap) => void
+}) {
+  const v = { ...DEFAULT_DEPTH_MAP, ...value }
+  const put = (p: Partial<DepthMap>) => onChange({ ...v, ...p })
+  const pct = (x: number) => `${Math.round(x * 100)}%`
+  const changed = JSON.stringify(v) !== JSON.stringify(DEFAULT_DEPTH_MAP)
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-[0.6875rem] leading-snug text-slate-500">The map on the left is what you&apos;re shaping: Smooth uses it as it is, Stepped&apos;s flat tops follow it. Highlight off shows the pin itself.</p>
+      {hasPatina && <Slider label="Broad shape" value={v.mix} min={0} max={1} step={0.01} fmt={(x) => (x <= 0 ? 'Hi3D' : x >= 1 ? 'PATINA' : `${pct(1 - x)} / ${pct(x)}`)} onChange={(mix) => put({ mix })}
+        def={DEFAULT_DEPTH_MAP.mix} hint="Hi3D ← → PATINA" />}
+      <Slider label="Fine detail" value={v.fine} min={0} max={1.5} step={0.01} fmt={pct} onChange={(fine) => put({ fine })}
+        def={DEFAULT_DEPTH_MAP.fine} hint="Broad shape only ← → more sculpting" />
+      <Slider label="Detail size" value={v.size} min={6} max={80} step={1} fmt={(x) => `${Math.round(x)} px`} onChange={(size) => put({ size })}
+        def={DEFAULT_DEPTH_MAP.size} hint="Only the finest ← → bigger shapes from the normals" />
+      <Slider label="Smooth out grain" value={v.grain} min={0} max={1} step={0.01} fmt={(x) => (x > 0 ? pct(x) : 'Off')} onChange={(grain) => put({ grain })}
+        def={DEFAULT_DEPTH_MAP.grain} hint="As made ← → smoothed" />
+      <div className="flex flex-col gap-2 rounded-lg bg-slate-800/40 p-2">
+        <span className="text-[0.6875rem] font-semibold text-slate-400">Levels</span>
+        <Slider label="Floor" value={v.black} min={0} max={0.6} step={0.01} fmt={(x) => (x > 0 ? pct(x) : 'As made')} onChange={(black) => put({ black: Math.min(black, v.white - 0.05) })}
+          def={DEFAULT_DEPTH_MAP.black} hint="Everything this low or lower goes flat" />
+        <Slider label="Top" value={v.white} min={0.4} max={1} step={0.01} fmt={(x) => (x < 1 ? pct(x) : 'As made')} onChange={(white) => put({ white: Math.max(white, v.black + 0.05) })}
+          def={DEFAULT_DEPTH_MAP.white} hint="Everything this high or higher is the top" />
+        <Slider label="Midtones" value={v.mid} min={-1} max={1} step={0.01} fmt={(x) => (x === 0 ? 'As made' : x > 0 ? `+${pct(x)}` : `−${pct(-x)}`)} onChange={(mid) => put({ mid })}
+          def={DEFAULT_DEPTH_MAP.mid} hint="Lower ← → higher" />
+      </div>
+      {changed && <button type="button" onClick={() => onChange(DEFAULT_DEPTH_MAP)} className="self-start text-[0.6875rem] text-slate-400 underline"><RotateCcw size={11} className="inline mr-1" />Depth map as generated</button>}
+    </div>
+  )
+}
+
+function Slider({ label, value, min, max, step, fmt, onChange, hint, def, mark, onStart, curve = 1 }: {
+  label: string; value: number; min: number; max: number; step: number; fmt: (v: number) => string; onChange: (v: number) => void
+  hint?: string; def?: number; mark?: string; onStart?: () => void
+  /** > 1 spreads the small values over more of the track: value = min + (max − min) × position^curve */
+  curve?: number
+}) {
+  const toPos = (v: number) => Math.pow(Math.min(1, Math.max(0, (v - min) / (max - min))), 1 / curve)
+  const fromPos = (p: number) => { const v = min + (max - min) * Math.pow(p, curve); return Math.round(v / step) * step }
+  const ends = hint?.includes('←') && hint.includes('→') ? hint.split(/\s*←\s*→\s*/) : null
+  const info = ends ? undefined : hint
+  const moved = def !== undefined && Math.abs(value - def) > step / 2
+  const at = def === undefined ? null : toPos(def) * 100
+  return (
+    <div className="block">
+      <span className="flex items-center gap-1 text-xs font-semibold text-slate-300">
+        {label}
+        {info && <span title={info} className="cursor-help text-slate-500"><Info size={11} /></span>}
+        <span className="ml-auto tabular-nums text-slate-400">{fmt(value)}</span>
+        <button type="button" onClick={() => def !== undefined && onChange(def)} title={`Reset to ${def === undefined ? '' : fmt(def)}`} aria-label={`Reset ${label}`}
+          className={cn('w-5 h-5 flex items-center justify-center rounded text-slate-400 hover:text-ink hover:bg-slate-800', !moved && 'invisible')}><RotateCcw size={11} /></button>
+      </span>
+      <span className="relative block">
+        <input type="range" min={curve === 1 ? min : 0} max={curve === 1 ? max : 1} step={curve === 1 ? step : 0.001} value={curve === 1 ? value : toPos(value)} aria-label={label}
+          onPointerDown={onStart} onChange={(e) => onChange(curve === 1 ? Number(e.target.value) : fromPos(Number(e.target.value)))} className="w-full accent-amber-500" />
+        {at !== null && at > 0 && at < 100 && (
+          <span aria-hidden className="pointer-events-none absolute -bottom-0.5 h-1.5 w-px bg-slate-500" style={{ left: `calc(${at}% + ${(0.5 - at / 100) * 16}px)` }} />
+        )}
+      </span>
+      {(ends || mark) && (
+        <span className="relative flex text-[0.625rem] text-slate-500">
+          {ends && <span>{ends[0]}</span>}
+          {mark && at !== null && <span className="absolute -translate-x-1/2" style={{ left: `calc(${at}% + ${(0.5 - at / 100) * 16}px)` }}>{mark}</span>}
+          {ends && <span className="ml-auto">{ends[1]}</span>}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** A row of choices, one on (the Body tab's edge, pin back and back finish). */
+function Choice<T extends string>({ label, value, options, onChange, cols }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; cols?: number }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-semibold text-slate-300">{label}</span>
+      <div className={cn('gap-1 rounded-lg bg-slate-800 p-0.5', cols ? 'grid' : 'flex')} style={cols ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : undefined} role="radiogroup" aria-label={label}>
+        {options.map(([v, text]) => (
+          <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)}
+            className={cn('flex-1 rounded-md px-1.5 py-1 text-[0.6875rem] font-semibold', value === v ? 'bg-slate-600 text-ink' : 'text-slate-400 hover:text-slate-200')}>{text}</button>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -1187,8 +1548,12 @@ interface Stage {
   relook(s: ReliefSettings): void
   normalStrength(s: number): void
   metal(color: string, rough: number): void
+  /** The view bar's switches: the normal map, and the kit's metalness / roughness (when it has them), on the face */
+  effects(material: Material | null, on: { normals: boolean; metal: boolean; rough: boolean }): void
   highlight(kit: ReliefKit, pieces: number[]): void
-  paint(kit: ReliefKit, view: View, c: Composed, stepped: boolean): void
+  /** Highlight on / off: the view's picture over the pin, or the plain render under it */
+  overlay(on: boolean): void
+  paint(kit: ReliefKit, view: View, c: Composed): void
   finishes(kit: ReliefKit, materials: Record<string, number>, opts: Record<string, Record<string, number>>, holeSmooth: number, artHoles: boolean,
     details: { map: Uint8Array; slots: number[][] } | null): void
   lenticular(sets: string[][]): void
@@ -1245,11 +1610,14 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
   controls.minDistance = 0.4
   controls.maxDistance = 6
   // Frame the 1-wide pin to fill ~85% of the view's shorter side, keeping the current angle
+  const fitLength = () => 1.05 / (0.85 * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect))
   const fit = () => {
-    const view = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect)
-    camera.position.setLength(1.05 / (0.85 * view))
+    camera.position.setLength(fitLength())
     controls.update()
   }
+  // The view buttons' swing in progress (look()); the user grabbing the pin ends it
+  let swing: { q: THREE.Quaternion; fromDir: THREE.Vector3; len0: number; len1: number; target0: THREE.Vector3; t0: number } | null = null
+  const SWING_MS = 700
   fit()
 
   // The pin on the stage and everything last applied to it — a hole rebuilds the pin (it changes
@@ -1270,6 +1638,25 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
   let lastFinish: Uint8Array | null = null
   let lastDetails: { map: Uint8Array; slots: number[][] } | null = null
   let lastMetal: [string, number] | null = null
+  let lastFx: { material: Material | null; normals: boolean; metal: boolean; rough: boolean } = { material: null, normals: true, metal: true, rough: true }
+  function applyFx() {
+    if (!relief) return
+    relief.setMaterial(lastFx.material, lastFx.metal, lastFx.rough)
+    relief.faceMaterial.normalMap = lastFx.normals ? normalTex : null
+    relief.faceMaterial.needsUpdate = true
+  }
+  // a map as a grey picture: one channel of the material (0 = metal, 1 = roughness)
+  function materialPicture(ch: 0 | 1): HTMLCanvasElement | null {
+    const m = lastFx.material
+    if (!m) return null
+    const c = document.createElement('canvas')
+    c.width = c.height = m.size
+    const ctx = c.getContext('2d')!
+    const img = ctx.createImageData(m.size, m.size)
+    for (let i = 0; i < m.size * m.size; i++) { const v = m.data[i * 4 + ch]; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255 }
+    ctx.putImageData(img, 0, 0)
+    return c
+  }
   let lastFrames: string[][] = []
   let holeKey = ''
   let holeSmooth = HOLE_SMOOTH
@@ -1290,16 +1677,31 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
     return c
   }
   // The look handed to the pin: its normal map's strength is baked in (shapeNormals), like a saved one's
-  const looked = (s: ReliefSettings, scale: number) => ({ ...s, depthScale: scale, maps: 2 as const })
+  const looked = (s: ReliefSettings, scale: number) => ({ ...s, depthScale: scale, maps: 2 as const, backImage: s.backImage ? badgeAsset(s.backImage) : undefined })
   function reshade() {
     if (!normalTex || !lastH || !lastLook || !kitRef) return
     const k = kitRef.preview
     if (lastH.size !== k.size) return
-    shapeCtx.putImageData(new ImageData(shapeNormals(k, lastH.h, lastLook.depth * lastH.scale, lastLook.normalStrength), k.size, k.size), 0, 0)
+    shapeCtx.putImageData(new ImageData(shapeNormals(k, lastH.h, lastLook.depth * lastH.scale, fineStrength(lastLook, k)), k.size, k.size), 0, 0)
     normalTex.needsUpdate = true
-    if (shownView === 'normals') { lastOverlay = normalsPicture(); relief?.setOverlay(lastOverlay) }
+    if (shownView === 'normals') { lastOverlay = normalsPicture(); relief?.setOverlay(overlayOn ? lastOverlay : null) }
   }
   let shownView: View = 'art'
+  // Highlight off: the view's picture (pieces, normals, a map) is lifted off — the real render shows
+  let overlayOn = true
+  // The Wireframe view: every mesh of the pin drawn again as lines, sharing its geometry (so a
+  // reshape moves the lines too), over the plain clay picture
+  const wireMat = new THREE.MeshBasicMaterial({ color: 0x8fdcff, wireframe: true, transparent: true, opacity: 0.45, depthWrite: false })
+  function wire(on: boolean) {
+    if (!relief) return
+    const meshes: THREE.Mesh[] = []
+    relief.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.wire) meshes.push(o as THREE.Mesh) })
+    for (const m of meshes) {
+      let w = m.children.find((c) => c.userData.wire) as THREE.Mesh | undefined
+      if (on && !w) { w = new THREE.Mesh(m.geometry, wireMat); w.userData.wire = true; w.renderOrder = 2; m.add(w) }
+      if (w) { w.visible = on; if (on && w.geometry !== m.geometry) w.geometry = m.geometry }
+    }
+  }
 
   function build(kit: ReliefKit, holes?: Uint8Array) {
     if (relief) { scene.remove(relief.group); dispose(relief.group, normalTex) }
@@ -1314,11 +1716,13 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
     scene.add(relief.group)
     if (lastH && lastLook) relief.setHeight(lastH.h, lastH.size, looked(lastLook, lastH.scale))
     relief.setHighlight(lastHighlight, k.size)
-    relief.setOverlay(lastOverlay)
+    relief.setOverlay(overlayOn ? lastOverlay : null)
+    wire(overlayOn && shownView === 'wire')
     relief.setFinish(lastFinish, k.size)
     relief.setDetails(lastDetails?.map ?? null, k.size, lastDetails?.slots ?? [])
     if (lastMetal) relief.setMetal(...lastMetal)
     if (lastFrames.some((f) => f.length)) relief.setLenticular(lastFrames)
+    applyFx()
   }
 
   const ro = new ResizeObserver(() => {
@@ -1378,10 +1782,20 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
   let settle = 60
   const invalidate = () => { settle = 60 }
   controls.addEventListener('change', invalidate)
+  controls.addEventListener('start', () => { swing = null })
   renderer.domElement.addEventListener('pointermove', invalidate, { passive: true })
   let raf = 0
   const tick = () => {
     raf = requestAnimationFrame(tick)
+    if (swing) {
+      const t = Math.min(1, (performance.now() - swing.t0) / SWING_MS)
+      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2 // ease in and out
+      const dir = swing.fromDir.clone().applyQuaternion(new THREE.Quaternion().slerp(swing.q, e))
+      controls.target.lerpVectors(swing.target0, new THREE.Vector3(), e)
+      camera.position.copy(controls.target).addScaledVector(dir, swing.len0 + (swing.len1 - swing.len0) * e)
+      if (t >= 1) swing = null
+      invalidate()
+    }
     const moved = controls.update()
     if (!moved && settle <= 0) return
     if (settle > 0) settle--
@@ -1416,6 +1830,7 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
       lastH = { h: c.h, size: kit.preview.size, scale: c.scale }
       lastLook = s
       relief.setHeight(c.h, kit.preview.size, looked(s, c.scale))
+      wire(overlayOn && shownView === 'wire') // the walls may be new meshes
       reshade()
       needHeight = false
       reveal()
@@ -1425,7 +1840,7 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
       // (a new depth tilts every slope more or less: the normals are redrawn too)
       const depthChanged = lastLook?.depth !== s.depth
       lastLook = s
-      if (relief && lastH) relief.setHeight(lastH.h, lastH.size, looked(s, lastH.scale))
+      if (relief && lastH) { relief.setHeight(lastH.h, lastH.size, looked(s, lastH.scale)); wire(overlayOn && shownView === 'wire') }
       if (depthChanged) reshade()
     },
     highlight(kit, pieces) {
@@ -1441,12 +1856,25 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
       reshade()
     },
     metal(color, rough) { lastMetal = [color, rough]; relief?.setMetal(color, rough) },
-    paint(kit, view, c, stepped) {
+    effects(material, on) {
+      lastFx = { material, ...on }
+      applyFx()
+      if (shownView === 'metal' || shownView === 'rough') { lastOverlay = materialPicture(shownView === 'metal' ? 0 : 1); relief?.setOverlay(overlayOn ? lastOverlay : null) }
+    },
+    paint(kit, view, c) {
       if (!relief || kitRef !== kit) return
       shownView = view
-      lastOverlay = view === 'art' || (view === 'levels' && !stepped) ? null
-        : view === 'pieces' ? piecesPicture(kit) : view === 'normals' ? normalsPicture() : levelsPicture(kit, c)
-      relief.setOverlay(lastOverlay)
+      lastOverlay = view === 'art' ? null
+        : view === 'pieces' ? piecesPicture(kit) : view === 'normals' ? normalsPicture()
+        : view === 'metal' ? materialPicture(0) : view === 'rough' ? materialPicture(1)
+        : view === 'wire' ? clayPicture(kit) : depthPicture(kit, c)
+      relief.setOverlay(overlayOn ? lastOverlay : null)
+      wire(overlayOn && view === 'wire')
+    },
+    overlay(on) {
+      overlayOn = on
+      relief?.setOverlay(on ? lastOverlay : null)
+      wire(on && shownView === 'wire')
     },
     finishes(kit, materials, opts, smooth, cutArt, details) {
       if (!relief || kitRef !== kit) return
@@ -1476,10 +1904,15 @@ function createStage(mount: HTMLDivElement, onPick: (piece: number, e: PointerEv
     brushPick,
     setTurning(on) { controls.enabled = on },
     look(from) {
-      const dir = { front: [0, 0, 1], angle: [0.35, 0.15, 1], side: [1, 0.08, 0.02], back: [0, 0, -1] }[from]
-      controls.target.set(0, 0, 0)
-      camera.position.set(dir[0], dir[1], dir[2]).normalize()
-      fit()
+      // A swing, not a jump: round to the new side over ~0.7s, the distance easing to the fitted one
+      const d = { front: [0, 0, 1], angle: [0.35, 0.15, 1], side: [1, 0.08, 0.02], back: [0, 0, -1] }[from]
+      const to = new THREE.Vector3(d[0], d[1], d[2]).normalize()
+      const at = camera.position.clone().sub(controls.target)
+      const fromDir = at.clone().normalize()
+      // straight round the back (front ↔ back): turn about the vertical, not some arbitrary axis
+      const q = fromDir.dot(to) < -0.999 ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI) : new THREE.Quaternion().setFromUnitVectors(fromDir, to)
+      swing = { q, fromDir, len0: at.length(), len1: fitLength(), target0: controls.target.clone(), t0: performance.now() }
+      invalidate()
     },
     dispose() {
       cancelAnimationFrame(raf)
@@ -1528,18 +1961,22 @@ function piecesPicture(kit: ReliefKit): HTMLCanvasElement {
   })
 }
 
-// The Levels view: each piece in the colour of the level it ends up on — the original level's
-// colour from the list (a switched-off level's pieces show their new level's colour)
-function levelsPicture(kit: ReliefKit, c: Composed): HTMLCanvasElement {
+// The Depth view: the height the pin is shaped from right now (smooth or stepped, every piece
+// edit in), as a depth map — black the lowest point of the face, white the highest
+function depthPicture(kit: ReliefKit, c: Composed): HTMLCanvasElement {
   const k = kit.preview
+  let lo = Infinity, hi = -Infinity
+  for (let i = 0; i < c.h.length; i++) if (k.alpha[i] >= 0.5) { lo = Math.min(lo, c.h[i]); hi = Math.max(hi, c.h[i]) }
+  const span = hi > lo ? hi - lo : 1
   return picture(k, (i) => {
-    const p = k.pieces[i], lv = c.level[p]
-    if (c.natural[p] < 0) return [40, 36, 32] // not on any level
-    // moved past the highest level: white; below the lowest: near-black blue
-    if (lv > c.levelCount - 1) return [250, 250, 250]
-    if (lv < 0) return [18, 22, 58]
-    return levelRgb(c.live[lv] ?? lv, c.rankArea.length)
+    const v = Math.round(((c.h[i] - lo) / span) * 255)
+    return [v, v, v]
   })
+}
+
+// The Wireframe view's pin: plain clay, so the lines read
+function clayPicture(kit: ReliefKit): HTMLCanvasElement {
+  return picture(kit.preview, () => [92, 88, 84])
 }
 
 function picture(k: ReliefKit['preview'], color: (i: number, x: number, y: number) => [number, number, number]): HTMLCanvasElement {
@@ -1598,7 +2035,7 @@ function clearDraft(badgeId: string) {
   try { localStorage.removeItem(draftKey(badgeId)) } catch { /* blocked */ }
 }
 
-// The Material tab's layers: one per piece, with a thumbnail of that piece cut from the art
+// The Finish tab's layers: one per piece, with a thumbnail of that piece cut from the art
 interface Layer { id: number; area: number; thumb: string }
 async function buildLayers(kit: ReliefKit): Promise<Layer[]> {
   const k = kit.preview
@@ -1653,27 +2090,16 @@ function activeMaterials(s: ReliefSettings): Record<string, number> {
   return out
 }
 
-// Staff's two places to run the AI (lib/reliefStudio.ts connectRelief)
-function GpuButtons({ gpu, busy, onPick }: { gpu: ReliefGpu | null; busy: boolean; onPick: (where: ReliefGpu) => void }) {
-  return (
-    <div className="grid grid-cols-2 gap-2 w-full">
-      {(['local', 'cloud'] as const).map((where) => (
-        <button key={where} type="button" onClick={() => onPick(where)} disabled={busy}
-          className={cn('btn-secondary justify-center text-xs !px-2 disabled:opacity-60', gpu === where && 'ring-1 ring-amber-500/60')}>
-          {busy && gpu === where ? <Loader2 size={14} className="animate-spin" /> : where === 'local' ? <Cpu size={14} /> : <Cloud size={14} />}
-          {RELIEF_GPU_LABEL[where]}
-        </button>
-      ))}
-    </div>
-  )
-}
+// The Relief tab's "Back to the default shape": the sculpted shape only — finishes, materials,
+// metal, backing and holes are left as they are
+const SHAPE_KEYS = ['mode', 'engrave', 'stepEdge', 'depthMap', 'pieceMap', 'levels', 'off', 'soften', 'detail', 'depth', 'wall', 'normalStrength', 'pieces', 'soft', 'flat', 'flatDefault'] as const satisfies readonly (keyof ReliefSettings)[]
 
 function LocalHelp() {
   return (
     <p className="text-[0.6875rem] leading-snug text-slate-500">
-      HavenRelief isn&rsquo;t running on this computer. On the GPU PC: <code className="text-slate-300">cd tools\havenrelief</code> then{' '}
-      <code className="text-slate-300">.venv\Scripts\python server.py</code> — from the live site, start it with{' '}
-      <code className="text-slate-300">HAVENRELIEF_ORIGINS=https://www.tcghaven.org</code>.
+      HavenRelief isn&rsquo;t running on this computer. Start it from the repo (no GPU needed — it runs on fal.ai):{' '}
+      <code className="text-slate-300">cd tools/havenrelief</code> then <code className="text-slate-300">.venv/bin/python server.py</code>{' '}
+      (Windows: <code className="text-slate-300">.venv\Scripts\python server.py</code>).
     </p>
   )
 }

@@ -23,7 +23,7 @@ import { badgeArt } from '@/lib/badgeAssets'
 import { appStorage } from '@/lib/firebase/appStorage'
 import { cutOutWhite } from '@/lib/pinArtCutout'
 import { authFetch } from '@/lib/firebase/authFetch'
-import { RELIEF_SERVER, setReliefEndpoint } from '@/lib/reliefStudio'
+import { connectRelief } from '@/lib/reliefStudio'
 import { GAME_COLORS, GAME_LABELS, type Game } from '@/lib/types'
 import type { CardSearchResult } from '@/lib/api/search'
 import { cardImage } from '@/lib/cardImage'
@@ -104,7 +104,7 @@ export function BadgeMaker({ uid, book, badges = [], badge, onSave, onDelete, on
       await uploadBytes(r, blob, { contentType: cut ? 'image/png' : file.type || 'image/png' })
       const url = await getDownloadURL(r)
       // New art: any 3D work made from the old picture no longer fits it
-      set({ imageUrl: url, reliefKit: undefined, relief: undefined, depthMapUrl: undefined, normalMapUrl: undefined, finishMapUrl: undefined, detailMapUrl: undefined, reliefBuildUrl: undefined, reliefBuildKey: undefined })
+      set({ imageUrl: url, reliefKit: undefined, relief: undefined, depthMapUrl: undefined, normalMapUrl: undefined, finishMapUrl: undefined, detailMapUrl: undefined, materialMapUrl: undefined, reliefBuildUrl: undefined, reliefBuildKey: undefined })
       setArtName(file.name) // stays on Pin art: the pin appears on the left first, then Next
     } catch (e) {
       setError('Couldn’t upload that — ' + (e instanceof Error ? e.message : String(e)))
@@ -114,21 +114,19 @@ export function BadgeMaker({ uid, book, badges = [], badge, onSave, onDelete, on
     }
   }
 
-  // The 3D maker: a ticket for the cloud GPU from the site; on this computer with no GPU set up, the
-  // HavenRelief server running here (staff testing — tools/havenrelief)
+  // The 3D maker: the one HavenRelief server (lib/reliefStudio.ts connectRelief) — on this computer
+  // when the site runs on localhost (staff testing — tools/havenrelief), else the hosted one
   async function openStudio() {
     setStudioNote('')
     setBusy('Waking the 3D maker…')
     try {
-      const res = await authFetch('/api/relief/ticket', { method: 'POST' })
-      const body = (await res.json().catch(() => ({}))) as { url?: string | null; ticket?: string; error?: string }
-      if (!res.ok) throw new Error(body.error || `status ${res.status}`)
-      if (body.url) setReliefEndpoint(body.url, body.ticket)
-      else if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') setReliefEndpoint(RELIEF_SERVER)
-      else {
+      const problem = await connectRelief(() => authFetch('/api/relief/ticket', { method: 'POST' }))
+      if (problem === 'not-set-up') {
         setStudioNote('The 3D maker is being set up — your pin gets an automatic 3D look until then. You can sculpt it here as soon as it’s switched on.')
         return
       }
+      // 'offline-local': the Studio opens and says how to start server.py
+      if (problem && problem !== 'offline-local') throw new Error(problem)
       setStudio(true)
     } catch (e) {
       setStudioNote('Couldn’t open the 3D maker — ' + (e instanceof Error ? e.message : String(e)))
