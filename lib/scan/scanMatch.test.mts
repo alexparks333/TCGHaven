@@ -659,7 +659,7 @@ assert.deepEqual(top([L('the', 0.5)]), [])
   const magic: ScanCatalog = {
     key: 'mtg',
     cards: [
-      { id: 'ori-201', name: 'Titanic Growth', number: '201', set: 'ori' }, { id: 'ori-288', name: 'Terra Stomper', number: '288', set: 'ori' },
+      { id: 'zen-187', name: 'Terra Stomper', number: '187', set: 'zen' }, { id: 'ori-201', name: 'Titanic Growth', number: '201', set: 'ori' }, { id: 'ori-288', name: 'Terra Stomper', number: '288', set: 'ori' },
       { id: 'm15-284', name: 'Terra Stomper', number: '284', set: 'm15' }, { id: 'm14-89', name: 'Child of Night', number: '89', set: 'm14' },
       { id: 'm10-88', name: 'Child of Night', number: '88', set: 'm10' }, { id: 'ddp-4', name: 'Kabira Vindicator', number: '4', set: 'ddp' },
       { id: 'ddp-5', name: 'Knight of Cliffhaven', number: '5', set: 'ddp' }, { id: 'ddp-27', name: 'Veteran Warleader', number: '27', set: 'ddp' },
@@ -678,6 +678,7 @@ assert.deepEqual(top([L('the', 0.5)]), [])
   // The number cut off: its set size and year name the set, and a stray "Sor" doesn't make it Star Wars
   const stomper = read(L('Terra Stomper', 0.05, 0.04), L('/272 R', 0.92), L('2015 Wizards of the Coast', 0.93), L('Sor', 0.97))
   assert.equal(stomper[0].id, 'ori-288')
+  assert.ok(stomper[0].score > stomper[1].score)
   assert.equal(stomper[0].exact, false)
   // The number misread: the set is still right, but it is never sure on its own
   const child = read(L('Child of Night', 0.05, 0.04), L('2013 Wizards of the Coast 80/249', 0.95))

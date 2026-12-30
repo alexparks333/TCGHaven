@@ -89,6 +89,7 @@ export interface ScanClues {
   glued: Array<{ num: string; suf: string; den: number }> // "104/1140" (a rarity mark read as a digit), "69132" (the slash lost): only with the set's size and the name
   lines: Set<string>          // every whole line read, folded
   highLines: Set<string>      // …the ones in the top quarter (a pile shows the card behind's name above)
+  cutSizes: number[]          // "/272": a set size whose number was cut off or unread
   years: number[]             // Magic's copyright line: "© 2013 Wizards of the Coast"
   yugiohWords: boolean        // "ATK/", "DEF/", "[Spell Card]" — printed on Yu-Gi-Oh! cards only
 }
@@ -208,7 +209,7 @@ const FRACTION = new RegExp(`(?:^|[^A-Za-z0-9])([A-Z]{0,4}?)(${DIGITISH}{1,3})([
 export function readClues(lines: OcrLine[], barcodes?: string[]): ScanClues {
   const clues: ScanClues = {
     fractions: [], letterNums: [], promos: [], starPromo: [], opCodes: [], ygoCodes: [], fabCodes: [], jpPromos: [], lorcanaSet: [], mtgSets: [], loneNumbers: [],
-    bottomTokens: [], bottomNumbers: [], nameLines: [], words: new Set(), tags: new Set(), japanese: false, jaNames: [], pokemonWords: false, slab: null, riftboundPromo: false, topLines: [], yugiohWords: false, years: [], glued: [], lines: new Set(), highLines: new Set(),
+    bottomTokens: [], bottomNumbers: [], nameLines: [], words: new Set(), tags: new Set(), japanese: false, jaNames: [], pokemonWords: false, slab: null, riftboundPromo: false, topLines: [], yugiohWords: false, years: [], cutSizes: [], glued: [], lines: new Set(), highLines: new Set(),
   }
   const add = <T>(arr: T[], v: T, same: (a: T) => boolean) => { if (!arr.some(same)) arr.push(v) }
 
@@ -332,6 +333,7 @@ export function readClues(lines: OcrLine[], barcodes?: string[]): ScanClues {
         if (!/^[A-Za-z]{1,4}[\dl]{0,2}[a-zA-Z+]?$/.test(t)) continue
         for (const v of [t, t.slice(0, 1) + t.slice(1).replace(/l(?=\d|[a-z]?$)/g, '1')]) add(clues.bottomTokens, v, (o) => o === v)
       }
+      for (const m of Array.from(text.matchAll(/(?:^|[^0-9\s])\s*\/\s?(\d{2,3})(?!\d)/g))) add(clues.cutSizes, parseInt(m[1], 10), (o) => o === parseInt(m[1], 10))
       // (never the end of a cut-off year: "5 Wizards of the Coast" made Kabira Vindicator 4/80 card 5)
       for (const m of Array.from(text.replace(/\d+\s+W\w*[rz]\w*/gi, ' ').matchAll(/(?:^|[^0-9/])(\d{1,4})([a-z]?)(?![0-9/])/g))) {
         const n = `${parseInt(m[1], 10)}${m[2] ?? ''}`
@@ -890,7 +892,7 @@ export function matchScan(clues: ScanClues, catalogs: ScanCatalog[]): ScanCandid
       // code, or its size with the year ("80/249 © 2013" for Child of Night 89/249) or with a code
       // one letter off ("DOP • EN", "/080"). Below a number that fits, so that always wins; a name the
       // set has several of (basic lands) ties, and the picture picks
-      const sizes = new Set([...clues.fractions.filter((f) => !f.pre).map((f) => f.den), ...clues.bottomNumbers.filter((n) => /^\d{3}$/.test(n)).map(Number)])
+      const sizes = new Set([...clues.cutSizes, ...clues.fractions.filter((f) => !f.pre).map((f) => f.den), ...clues.bottomNumbers.filter((n) => /^\d{3}$/.test(n)).map(Number)])
       const knownCode = clues.mtgSets.some((s) => ix.bySet.has(s))
       const nameCards = new Set([...Array.from(named), ...Array.from(clues.highLines)].flatMap((n) => (n.length >= 3 && !NOT_A_NAME.has(n) ? ix.names.get(n) ?? [] : [])))
       for (const c of Array.from(nameCards)) {
