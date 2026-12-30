@@ -301,7 +301,9 @@ export function readClues(lines: OcrLine[], barcodes?: string[]): ScanClues {
       const s = String(parseInt(m[2], 10))
       add(clues.lorcanaSet, s, (o) => o === s)
     }
-    for (const m of Array.from(text.matchAll(/\b([A-Z0-9]{3,5})\s?[•·*.]\s?(EN|JP|JA|FR|DE|IT|ES|PT|KO|RU|ZHS|ZHT|PH)\b/g))) {
+    // ("ORI -EN", "DDP: EN", "KTK - EN", "DDP EN": the dot is misread or lost; "OGWIEN": read as a letter)
+    for (const m of [...Array.from(text.replace(/İ/g, 'I').matchAll(/\b([A-Z0-9]{3,5})(?:\s?[•·*.:+–—-]\s?|\s)(EN|JP|JA|FR|DE|IT|ES|PT|KO|RU|ZHS|ZHT|PH)\b/g)),
+      ...Array.from(text.matchAll(/\b([A-Z][A-Z0-9]{2})[Il|1](EN)\b/g))]) {
       const s = m[1].toLowerCase()
       add(clues.mtgSets, s, (o) => o === s)
     }
@@ -330,7 +332,8 @@ export function readClues(lines: OcrLine[], barcodes?: string[]): ScanClues {
         if (!/^[A-Za-z]{1,4}[\dl]{0,2}[a-zA-Z+]?$/.test(t)) continue
         for (const v of [t, t.slice(0, 1) + t.slice(1).replace(/l(?=\d|[a-z]?$)/g, '1')]) add(clues.bottomTokens, v, (o) => o === v)
       }
-      for (const m of Array.from(text.matchAll(/(?:^|[^0-9/])(\d{1,4})([a-z]?)(?![0-9/])/g))) {
+      // (never the end of a cut-off year: "5 Wizards of the Coast" made Kabira Vindicator 4/80 card 5)
+      for (const m of Array.from(text.replace(/\d+\s+W\w*[rz]\w*/gi, ' ').matchAll(/(?:^|[^0-9/])(\d{1,4})([a-z]?)(?![0-9/])/g))) {
         const n = `${parseInt(m[1], 10)}${m[2] ?? ''}`
         add(clues.bottomNumbers, n, (o) => o === n)
       }
@@ -815,7 +818,10 @@ export function matchScan(clues: ScanClues, catalogs: ScanCatalog[]): ScanCandid
       for (const set of Array.from(tokens)) {
         for (const c of ix.bySet.get(set) ?? []) {
           const n = numKey(String(c.number).split('/')[0])
-          if (read.includes(n)) offer('swu', c, 60, `${set} ${n}`)
+          // Another game's card name read clearly along the top, and not this one's: a stray code and
+          // number ("Sor", "272" off Magic's Terra Stomper) don't make it Star Wars
+          const other = named.size > 0 && nameScore(printedName(c.name), clues.words) < 0.5
+          if (read.includes(n)) offer('swu', c, other ? 30 : 60, `${set} ${n}`, !other)
         }
       }
     }
@@ -880,13 +886,38 @@ export function matchScan(clues: ScanClues, catalogs: ScanCatalog[]): ScanCandid
       }
       const tokenSets = new Set(clues.bottomTokens.map((t) => t.toLowerCase()))
       const sets = new Set(clues.mtgSets)
+      // The number unread or misread, but the name is clear and something else names the set: its
+      // code, or its size with the year ("80/249 © 2013" for Child of Night 89/249) or with a code
+      // one letter off ("DOP • EN", "/080"). Below a number that fits, so that always wins; a name the
+      // set has several of (basic lands) ties, and the picture picks
+      const sizes = new Set([...clues.fractions.filter((f) => !f.pre).map((f) => f.den), ...clues.bottomNumbers.filter((n) => /^\d{3}$/.test(n)).map(Number)])
+      const knownCode = clues.mtgSets.some((s) => ix.bySet.has(s))
+      const nameCards = new Set([...Array.from(named), ...Array.from(clues.highLines)].flatMap((n) => (n.length >= 3 && !NOT_A_NAME.has(n) ? ix.names.get(n) ?? [] : [])))
+      for (const c of Array.from(nameCards)) {
+        const set = String(c.set ?? '')
+        const size = ix.printed.get(set) ?? ix.totals.get(set) ?? 0
+        const near = clues.mtgSets.some((s) => s.length === set.length && editDistance(s, set, 1) <= 1)
+        if (sets.has(set)) offer('mtg', c, 40, `set ${set.toUpperCase()}`, false)
+        else if (!knownCode && size >= 20 && sizes.has(size) && (clues.years.includes(ix.years.get(set) ?? 0) || near)) offer('mtg', c, 40, `/${size}${near ? ` ${set.toUpperCase()}?` : ` © ${ix.years.get(set)}`}`, false)
+      }
+      // The name half cut off ("ran Warleader"), the code one letter off, number and size right
+      if (!knownCode) for (const f of clues.fractions) for (const c of f.pre ? [] : ix.byNum.get(numKey(f.num)) ?? []) {
+        const set = String(c.set ?? '')
+        if (f.den !== (ix.printed.get(set) ?? ix.totals.get(set))) continue
+        if (!clues.mtgSets.some((s) => s.length === set.length && editDistance(s, set, 1) <= 1)) continue
+        if (nameScore(printedName(c.name), clues.words) >= 0.5) offer('mtg', c, 60, `${set.toUpperCase()}? ${f.num}/${f.den}`)
+      }
       // "176a/264" (a double-faced card's front) is collector number 176 in the catalog
       const read = [...clues.bottomNumbers, ...clues.fractions.map((f) => `${f.num}${f.suf}`)]
       const numbers = new Set([...read, ...read.map((n) => n.replace(/[a-z*]$/, ''))].map(numKey))
       for (const set of Array.from(new Set([...Array.from(sets), ...Array.from(tokenSets)]))) {
         const strongSet = sets.has(set)
+        // "004/080" with the set's own size: that's the number, not some other digit low on the card
+        // (the "5+" of a level-up box)
+        const own = clues.fractions.filter((f) => f.den === (ix.printed.get(set) ?? ix.totals.get(set)))
+        const fits = own.length ? new Set(own.flatMap((f) => [`${f.num}${f.suf}`, f.num]).map(numKey)) : numbers
         for (const c of ix.bySet.get(set) ?? []) {
-          if (numbers.has(numKey(c.number))) offer('mtg', c, strongSet ? 65 : 50, `${set.toUpperCase()} ${c.number}`)
+          if (fits.has(numKey(c.number))) offer('mtg', c, strongSet ? 65 : 50, `${set.toUpperCase()} ${c.number}`)
           else offer('mtg', c, strongSet ? 15 : 5, `set ${set.toUpperCase()}`)
         }
         // A stamped promo ("MH3" card, collector number "222s", set "pmh3") looks the same as the

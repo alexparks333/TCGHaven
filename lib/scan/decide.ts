@@ -24,6 +24,7 @@ export interface Scored {
   exact?: boolean // false = found only by a name several printings share
   name?: string
   stamped?: boolean // a stamped / signed copy of another candidate (League, World Championship…): same number and art
+  listCopy?: boolean // The List's reprint of another candidate: the same card but for a tiny mark
   trusted?: boolean // read off a grading label: the picture can't overrule it
   holoTwin?: boolean // also printed in its set as a holo / non-holo with the same art (server.ts)
 }
@@ -99,7 +100,7 @@ export function decide<T extends Scored>(candidates: T[], distances?: Array<numb
       if (known.length === 1) bonus = d <= CONFIRMS ? PICTURE_POINTS / 2 : d >= LOOKS_LIKE_NOTHING ? -15 : 0
       else bonus = trust * PICTURE_POINTS * Math.max(0, 1 - (d - dmin) / PICTURE_GAP)
     }
-    return { ...c, distance: d, similarity: s, final: Math.round(c.score + bonus) }
+    return { ...c, distance: d, similarity: s, final: Math.round(c.score + bonus) - (c.listCopy ? 12 : 0) }
   }).sort((a, b) => b.final - a.final || (b.similarity ?? -9) - (a.similarity ?? -9) || (a.distance ?? 9) - (b.distance ?? 9))
 
   const [first, top2] = ranked
@@ -109,7 +110,8 @@ export function decide<T extends Scored>(candidates: T[], distances?: Array<numb
   const sameArt = (c: { name?: string; score: number }) => !!first && first.exact !== false && first.score >= 90 && s0 !== null && s0 >= AI_CONFIRMS
     && !!c.name && !!first.name && plain(c.name) === plain(first.name) && first.score - c.score >= 20
   // A stamped copy the picture likes clearly less than the plain card
-  const lesserCopy = (c: { stamped?: boolean; similarity: number | null }) => !!c.stamped && !first?.stamped && s0 !== null && c.similarity !== null && s0 - c.similarity >= COPY_LEAD
+  // (only of this very card: another card's copy that looks more like the scan still objects)
+  const lesserCopy = (c: { name?: string; stamped?: boolean; listCopy?: boolean; similarity: number | null }) => (!!c.listCopy && !!c.name && !!first?.name && !first.listCopy && plain(c.name) === plain(first.name)) || (!!c.stamped && !first?.stamped && s0 !== null && c.similarity !== null && s0 - c.similarity >= COPY_LEAD)
   const second = aiMode ? ranked.slice(1).find((c) => !sameArt(c) && !lesserCopy(c)) : top2
   let status: ScanStatus = 'none'
   // The picture can veto a clear text answer only when it clearly disagrees: on real phone scans

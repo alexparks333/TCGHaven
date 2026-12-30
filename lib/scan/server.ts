@@ -37,6 +37,7 @@ export interface ScanMatch {
   // The same card is also printed in the same set as a holo / non-holo with the same art: the
   // picture can't choose between them (decide.ts)
   holoTwin?: boolean
+  listCopy?: boolean          // The List's reprint of another candidate (decide.ts)
   stamped?: boolean           // a stamped / signed copy of a set's card (decide.ts)
 }
 
@@ -233,8 +234,9 @@ export async function matchScannedCard(lines: OcrLine[], games: Game[], fingerpr
       }
     }
     const named = nameScore.get(baseName(card.name))
+    const wholeName = found.some((c) => c.named && baseName(c.name) === baseName(card.name))
     found.push(named !== undefined
-      ? { catalog: h.catalog, id: h.id, name: card.name, score: Math.max(0, Math.min(100, named + tagBonus(card.name, clues))), why: 'name + picture', exact: false }
+      ? { catalog: h.catalog, id: h.id, name: card.name, score: Math.max(0, Math.min(100, named + tagBonus(card.name, clues))), why: 'name + picture', exact: false, ...(wholeName && { named: true }) }
       : { catalog: h.catalog, id: h.id, name: card.name, score: 0, why: 'picture', exact: false })
     have.add(`${h.catalog}:${h.id}`)
   }
@@ -260,6 +262,13 @@ export async function matchScannedCard(lines: OcrLine[], games: Game[], fingerpr
     const card = catalogIndex(catalogs.find((x) => x.key === c.catalog)!).byId.get(c.id) as RawCard | undefined
     if (c.catalog === 'pokemon' && /world championship|league|prize pack/i.test(String(card?.setName ?? ''))) stamped.add(`${c.catalog}:${c.id}`)
   }
+  // The List reprints a card with its own number ("M14-196"), the same but for a tiny symbol: the
+  // original comes first (as it already does when its number is read)
+  const listCopy = new Set<string>()
+  for (const c of found) {
+    const m = c.catalog === 'mtg' ? /^([A-Z0-9]{3,5})-(.+)$/.exec(String(catalogIndex(catalogs.find((x) => x.key === 'mtg')!).byId.get(c.id)?.number ?? '')) : null
+    if (m && found.some((o) => { const k = o.catalog === 'mtg' && catalogIndex(catalogs.find((x) => x.key === 'mtg')!).byId.get(o.id); return !!k && k.set === m[1].toLowerCase() && String(k.number) === m[2] })) listCopy.add(`${c.catalog}:${c.id}`)
+  }
   let sims: Array<number | null> = found.map(() => null)
   try { sims = pictureSimilarity(fingerprints, found.map((c) => ({ catalog: c.catalog, id: c.id }))) } catch { /* text only */ }
   return { slab, candidates: found.flatMap((c, i) => {
@@ -283,6 +292,7 @@ export async function matchScannedCard(lines: OcrLine[], games: Game[], fingerpr
       ...(c.named && { named: true }),
       picture: sims[i] === null ? null : Math.round(sims[i]! * 1000) / 1000,
       printings: printingsOf(card, c.catalog === 'pokemon-jp' ? 'pokemon' : c.catalog),
+      ...(listCopy.has(`${c.catalog}:${c.id}`) && { listCopy: true }),
       ...(stamped.has(`${c.catalog}:${c.id}`) && { stamped: true }),
       ...(holoTwin.has(`${c.catalog}:${c.id}`) && { holoTwin: true }),
     }]

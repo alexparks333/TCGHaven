@@ -18,12 +18,12 @@
 import fs from 'node:fs'
 import { shortlist, decide, trayVerdict, type Offered } from '../lib/scan/decide.ts'
 
-// Measured 2026-12-29 on the 142 scans (71 + 46 from a Magic deck + 25 Pokémon): with the picture AI
-// 103 added right, 0 wrong, 125 right card first; text only 83 / 0 / 102. The limits leave 2–3 scans of room (a catalog sync
+// Measured 2026-12-29 on the 179 scans (71 + 83 from three Magic decks + 25 Pokémon): with the picture AI
+// 133 added right, 0 wrong, 162 right card first; text only 107 / 0 / 132. The limits leave 2–3 scans of room (a catalog sync
 // can shift a close call). Raise them as the scanner gets better; lowering one means accepting a worse scanner.
 const LIMITS = {
-  picture: { maxWrongAdds: 0, minAddedRight: 100, minRightFirst: 122 },
-  textOnly: { maxWrongAdds: 0, minAddedRight: 80, minRightFirst: 99 },
+  picture: { maxWrongAdds: 0, minAddedRight: 130, minRightFirst: 159 },
+  textOnly: { maxWrongAdds: 0, minAddedRight: 104, minRightFirst: 129 },
 }
 
 const GAMES = ['pokemon', 'lorcana', 'riftbound', 'onepiece', 'mtg', 'yugioh', 'swu', 'gundam', 'fab', 'digimon', 'palworld', 'cyberpunk']

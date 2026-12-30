@@ -654,4 +654,49 @@ assert.deepEqual(top([L('the', 0.5)]), [])
   assert.equal(copy(0.56, 0.66), 'pick')
 }
 
+// From two more Magic decks (2026-12-29)
+{
+  const magic: ScanCatalog = {
+    key: 'mtg',
+    cards: [
+      { id: 'ori-201', name: 'Titanic Growth', number: '201', set: 'ori' }, { id: 'ori-288', name: 'Terra Stomper', number: '288', set: 'ori' },
+      { id: 'm15-284', name: 'Terra Stomper', number: '284', set: 'm15' }, { id: 'm14-89', name: 'Child of Night', number: '89', set: 'm14' },
+      { id: 'm10-88', name: 'Child of Night', number: '88', set: 'm10' }, { id: 'ddp-4', name: 'Kabira Vindicator', number: '4', set: 'ddp' },
+      { id: 'ddp-5', name: 'Knight of Cliffhaven', number: '5', set: 'ddp' }, { id: 'ddp-27', name: 'Veteran Warleader', number: '27', set: 'ddp' },
+      { id: 'ddp-35', name: 'Plains', number: '35', set: 'ddp' }, { id: 'ddp-36', name: 'Plains', number: '36', set: 'ddp' }, { id: 'zen-230', name: 'Plains', number: '230', set: 'zen' },
+    ],
+    sets: [
+      { id: 'ori', name: 'Magic Origins', total: 288, printedTotal: 272, year: 2015 }, { id: 'm15', name: 'Magic 2015', total: 284, printedTotal: 269, year: 2014 },
+      { id: 'm14', name: 'Magic 2014', total: 249, printedTotal: 249, year: 2013 }, { id: 'm10', name: 'Magic 2010', total: 249, printedTotal: 249, year: 2009 },
+      { id: 'ddp', name: 'Duel Decks: Zendikar vs. Eldrazi', total: 80, year: 2015 }, { id: 'zen', name: 'Zendikar', total: 249, printedTotal: 249, year: 2009 },
+    ],
+  }
+  const swu: ScanCatalog = { key: 'swu', cards: [{ id: 'sor-272', name: 'Chirrut Imwe', number: '272', set: 'SOR' }] }
+  const read = (...ls: OcrLine[]) => matchScan(readClues(ls), [magic, swu])
+  // The dot between set code and language misread
+  for (const code of ['ORI -EN', 'OR\u0130\u2022EN', 'ORI: EN']) assert.equal(read(L('Titanic Growth', 0.05, 0.04), L('201/272 C', 0.93), L(code, 0.95))[0].score, 100, code)
+  // The number cut off: its set size and year name the set, and a stray "Sor" doesn't make it Star Wars
+  const stomper = read(L('Terra Stomper', 0.05, 0.04), L('/272 R', 0.92), L('2015 Wizards of the Coast', 0.93), L('Sor', 0.97))
+  assert.equal(stomper[0].id, 'ori-288')
+  assert.equal(stomper[0].exact, false)
+  // The number misread: the set is still right, but it is never sure on its own
+  const child = read(L('Child of Night', 0.05, 0.04), L('2013 Wizards of the Coast 80/249', 0.95))
+  assert.equal(child[0].id, 'm14-89')
+  assert.equal(child[0].exact, false)
+  // The end of a cut-off year isn't the card's number
+  assert.notEqual(read(L('DDP \u2022 EN', 0.95), L('5 Wizards of the Coast', 0.95), L('G04/080 U', 0.93))[0]?.id, 'ddp-5')
+  // Half the name, a set code one letter off, number and size right
+  assert.equal(read(L('ran Warleader', 0.05, 0.04), L('027/080 R', 0.93), L('DOP \u2022 EN', 0.95))[0].id, 'ddp-27')
+  // A basic land with only its set read: that set's lands tie, for the picture to settle
+  const land = read(L('Plains', 0.05, 0.04), L('DDP \u2022 EN', 0.95))
+  assert.deepEqual(land.slice(0, 2).map((c) => c.id).sort(), ['ddp-35', 'ddp-36'])
+  assert.equal(land[0].score, land[1].score)
+
+  // The List's reprint (its number is the original's) gives way to the original, not to another card
+  const list = (name: string) => decide([{ key: 'm14', name: 'Sporemound', score: 59, exact: false }, { key: 'list', name, score: 59, exact: false, listCopy: true }], undefined, [0.837, 0.842])
+  assert.equal(list('Sporemound').ranked[0].key, 'm14')
+  assert.equal(list('Sporemound').status, 'matched')
+  assert.equal(list('Another Card').status, 'pick')
+}
+
 console.log('scan matching: all tests passed')

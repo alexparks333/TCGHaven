@@ -199,6 +199,23 @@ underneath in a pile, and cards read upside down.
   name, number and size were read. A League / World Championship copy doesn't either, when the
   picture likes it at least 0.08 less than the plain card.
 
+## Lessons from two more Magic decks (2026-12-29)
+
+155 scans: 117 added, 23 asked, 15 dropped on the phone; after these fixes 128 / 17 / 10.
+- **The dot in "ORI • EN" misread** ("ORI -EN", "DDP: EN", "ORİ•EN", "OGWIEN") still names the set.
+- **The number unread or misread, the name clear**: the set code, or the set's size with its year
+  ("80/249 © 2013") or with a code one letter off, puts that set's card first. It is never `exact`:
+  it is added only when the picture agrees. A set's basic lands tie, and the picture picks.
+- **Half a name** ("ran Warleader") is enough with number, size and a code one letter off.
+- **"5 Wizards of the Coast" is the end of 2015**, not card 5. When a number is read with the set's
+  own size, no other digit low on the card counts as the number.
+- **A stray code never beats a clear name**: "Sor" + 272 off Magic's Terra Stomper came back as Star
+  Wars SOR #272. With another card's name on top, a Star Wars code + number scores half.
+- **The List's reprints** ("M14-196") differ by a tiny symbol: the original comes first, and its
+  reprint doesn't hold it up (`listCopy`). A real List copy has to be picked by hand.
+- **Token sets aren't in the catalog** (`MTG_EXCLUDED_SET_TYPES`), so a Magic 2014 Saproling token can't
+  match. A Duel Decks token can: it is numbered in its own set.
+
 ## When a server isn't ready: "busy", never a guess (2026-11-13)
 
 A server keeps each game's catalog in memory. On 2026-11-13, right after two deploys, some fresh
@@ -216,14 +233,14 @@ answered. Three guards now:
 ## The real-scan check (every deploy)
 
 `.github/workflows/checks.yml` starts the production build and runs **64 real iPhone scans**
-through it (`npm run test:realscans -- <url>`, `scripts/scanner-realscans.mts`) — 142 since
-2026-12-29 (a 109-card session's hard cases, then 46 from a Magic deck and 25 Pokémon). Each scan is judged
+through it (`npm run test:realscans -- <url>`, `scripts/scanner-realscans.mts`) — 179 since
+2026-12-29 (a 109-card session's hard cases, then 83 from three Magic decks and 25 Pokémon). Each scan is judged
 exactly as the phone would (`decide.ts` `shortlist` → `decide` → `trayVerdict`, shared with
 `scanner.ts`), searching all 12 games. The deploy is blocked when:
 - any scan would be **added as the wrong card**;
-- fewer than 100 are added right, or fewer than 122 have the right card first (2026-12-29: 103 and 125).
+- fewer than 130 are added right, or fewer than 159 have the right card first (2026-12-29: 133 and 162).
 
-Text only (83 / 102 measured; limits 80 / 99) when the test file's fingerprints come from a different
+Text only (107 / 132 measured; limits 104 / 129) when the test file's fingerprints come from a different
 model than the published one, e.g. right after a retrain. The test file
 (`scripts/scanner-realscans.json`) holds each scan's OCR text, its AI fingerprint and the right card
 — no photos. Rebuild it after publishing a new model, or after adding scans to
